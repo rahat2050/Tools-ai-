@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tools AI</title>
+<meta name="description" content="Private AI tools — background removal and more, running in your browser or on the server.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%230f766e'/><text x='50' y='68' font-size='52' text-anchor='middle'>✂️</text></svg>">
+<link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+<header class="site">
+  <div class="wrap bar">
+    <a class="brand" href="/"><span class="logo">✂️</span><span>Tools AI</span></a>
+    <nav>
+      <a class="navlink active" href="/" data-i18n="nav.tools">Tools</a>
+      <a class="navlink" href="/roadmap.html" data-i18n="nav.roadmap">Roadmap</a>
+      <button class="iconbtn" id="langBtn" title="language">বাং</button>
+      <button class="iconbtn" id="themeBtn" title="theme">◐</button>
+      <button class="iconbtn" id="settingsBtn" data-i18n="global.title">Global settings</button>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="hero">
+    <h1 data-i18n="hero.title">AI tools that run where you want them to</h1>
+    <p id="svcTagline">Private AI tools.</p>
+    <div class="pillrow">
+      <span class="pill ok">v<span id="svcVersion">0.2.0</span></span>
+      <span class="pill">ISNet-small · 42 MB · sha256-verified</span>
+      <span class="pill">onnxruntime-web 1.31.1 WASM</span>
+      <span class="pill">zero-dependency Node server</span>
+    </div>
+  </section>
+
+  <section class="grid" id="toolGrid" aria-live="polite"></section>
+</main>
+
+<footer class="site">
+  <div class="wrap">
+    <span data-i18n="footer.built">Built as a zero-dependency Node service + static app.</span>
+    <span class="spacer"></span>
+    <span data-i18n="footer.model">Model: ISNet-small (quantized) · Runtime: onnxruntime-web 1.31.1 WASM</span>
+  </div>
+</footer>
+
+<div id="toasts"></div>
+<script type="module" src="/js/dashboard.js"></script>
+</body>
+</html>

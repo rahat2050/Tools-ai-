@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Roadmap — Tools AI</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%230f766e'/><text x='50' y='68' font-size='52' text-anchor='middle'>✂️</text></svg>">
+<link rel="stylesheet" href="/css/app.css">
+<style>
+  .rm-section { margin: 26px 0 8px; }
+  .rm-section h2 { font-size: 19px; margin: 0 0 4px; display: flex; align-items: center; gap: 10px; }
+  .rm-section p.sub { color: var(--muted); margin: 0 0 14px; font-size: 13.5px; }
+  .rm-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+  .rm-item {
+    background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 12px 14px; display: flex; gap: 12px; align-items: flex-start; box-shadow: var(--shadow);
+  }
+  .rm-item .dot { width: 9px; height: 9px; border-radius: 50%; margin-top: 6px; flex: none; }
+  .rm-item.done .dot { background: var(--ok); }
+  .rm-item.now .dot { background: var(--accent-2); }
+  .rm-item.later .dot { background: var(--muted); }
+  .rm-item .cat { font-size: 11px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; color: var(--muted); }
+  .rm-item .what { font-size: 14px; }
+  .rm-item .why { font-size: 12.5px; color: var(--muted); }
+  .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 22px; }
+</style>
+</head>
+<body>
+<header class="site">
+  <div class="wrap bar">
+    <a class="brand" href="/"><span class="logo">✂️</span><span>Tools AI</span></a>
+    <nav>
+      <a class="navlink" href="/" data-i18n="nav.tools">Tools</a>
+      <a class="navlink active" href="/roadmap.html" data-i18n="nav.roadmap">Roadmap</a>
+      <button class="iconbtn" id="langBtn" title="language">বাং</button>
+      <button class="iconbtn" id="themeBtn" title="theme">◐</button>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="hero">
+    <h1 data-i18n="roadmap.title">Service improvement roadmap</h1>
+    <p data-i18n="roadmap.sub">What is done, what is next, and what is later. Updated each release.</p>
+  </section>
+
+  <div class="rm-section">
+    <h2><span class="badge live" data-i18n="roadmap.done">Shipped</span> v0.2.0 — this release</h2>
+    <p class="sub">Performance · reliability · control</p>
+    <ul class="rm-list">
+      <li class="rm-item done"><span class="dot"></span><div><div class="cat">reliability</div><div class="what">Hybrid inference: local WASM when the browser is cross-origin isolated, server API otherwise</div><div class="why">The tool now works in every browser context, including framed previews that block SharedArrayBuffer.</div></div></li>
+      <li class="rm-item done"><span class="dot"></span><div><div class="cat">api</div><div class="what">Public inference endpoint <code>POST /api/infer/remove-bg</code> (raw RGBA in → uint16 mask out)</div><div class="why">Headless and batch usage without a browser; same checksum-verified model as local mode.</div></div></li>
+      <li class="rm-item done"><span class="dot"></span><div><div class="cat">performance</div><div class="what">Browser model cache (Cache API) + sha256-verified 3-part model assembly served as one file</div><div class="why">The 42 MB model downloads once; repeat visits load instantly and tampering is impossible.</div></div></li>
+      <li class="rm-item done"><span class="dot"></span><div><div class="cat">control</div><div class="what">Per-tool enable/disable switch and schema-driven settings drawer on the dashboard</div><div class="why">Users decide which tools exist for them and how every parameter behaves; stored locally only.</div></div></li>
+      <li class="rm-item done"><span class="dot"></span><div><div class="cat">control</div><div class="what">Live mask controls: threshold, edge feather, alpha gamma, presets, run-mode and thread selectors</div><div class="why">Quality tuning without re-running inference; execution power is user-selectable.</div></div></li>
+      <li class="rm-item done"><span class="dot"></span><div><div class="cat">control</div><div class="what">Settings export/import (JSON), global reset, model-cache clear</div><div class="why">Your configuration is portable and disposable on your terms.</div></div></li>
+      <li class="rm-item done"><span class="dot"></span><div><div class="cat">ux</div><div class="what">English/বাংলা interface, light/dark theme, drag-drop + clipboard paste, compare slider, keyboard shortcuts</div><div class="why">Faster input loop and a UI that matches the user's language and eyes.</div></div></li>
+      <li class="rm-item done"><span class="dot"></span><div><div class="cat">config</div><div class="what">Tool registry in <code>config/tools.json</code> — adding or retiring a tool is a config change</div><div class="why">The dashboard, settings schema and docs all derive from one source of truth.</div></div></li>
+      <li class="rm-item done"><span class="dot"></span><div><div class="cat">security</div><div class="what">COOP/COEP (required by the threaded WASM runtime), strict CSP, nosniff, path-traversal guards, zero npm dependencies</div><div class="why">Smaller attack surface; the server has no supply chain to poison.</div></div></li>
+      <li class="rm-item done"><span class="dot"></span><div><div class="cat">reliability</div><div class="what"><code>/api/health</code> + request/inference counters and structured server logs</div><div class="why">Observability from day one, without a metrics stack.</div></div></li>
+    </ul>
+  </div>
+
+  <div class="cols">
+    <div class="rm-section">
+      <h2><span class="badge" data-i18n="roadmap.now">In progress / next</span> v0.3</h2>
+      <p class="sub">Next release</p>
+      <ul class="rm-list">
+        <li class="rm-item now"><span class="dot"></span><div><div class="cat">features</div><div class="what">Batch mode: queue several images, one-click ZIP export</div><div class="why">The most requested workflow for product photos.</div></div></li>
+        <li class="rm-item now"><span class="dot"></span><div><div class="cat">quality</div><div class="what">Edge refinement: color decontamination + optional alpha matting for hair</div><div class="why">Removes background color fringe on cut edges.</div></div></li>
+        <li class="rm-item now"><span class="dot"></span><div><div class="cat">features</div><div class="what">Second model: 2×/4× ESPCN upscaler on the same runtime → "Image Upscaler" tool goes live</div><div class="why">Reuses the ORT plumbing; first planned tool from the registry.</div></div></li>
+        <li class="rm-item now"><span class="dot"></span><div><div class="cat">api</div><div class="what">Server-side image decoding (pure-JS PNG) + fetch-by-URL input</div><div class="why">API users stop needing a browser-side decode step.</div></div></li>
+        <li class="rm-item now"><span class="dot"></span><div><div class="cat">performance</div><div class="what">WebGPU execution provider when available (jsep WASM build)</div><div class="why">10× faster masks on modern GPUs; falls back to WASM automatically.</div></div></li>
+        <li class="rm-item now"><span class="dot"></span><div><div class="cat">reliability</div><div class="what">PWA: service worker so tools keep working offline after first load</div><div class="why">Flaky networks stop blocking work.</div></div></li>
+        <li class="rm-item now"><span class="dot"></span><div><div class="cat">devex</div><div class="what">CI smoke test: assemble model, verify sha256, run one inference, diff against reference mask</div><div class="why">Catches model/runtime regressions before release.</div></div></li>
+      </ul>
+    </div>
+
+    <div class="rm-section">
+      <h2><span class="badge soon" data-i18n="roadmap.later">Later</span> v0.4+</h2>
+      <p class="sub">Bigger bets</p>
+      <ul class="rm-list">
+        <li class="rm-item later"><span class="dot"></span><div><div class="cat">features</div><div class="what">ID Photo Maker + Face/Plate Blur tools (registry entries already reserved)</div><div class="why">Composites built on segmentation; detection model ships with the tool.</div></div></li>
+        <li class="rm-item later"><span class="dot"></span><div><div class="cat">performance</div><div class="what">Tiled/streaming inference for images above 40 MP</div><div class="why">Current pipeline caps input; tiles keep memory flat.</div></div></li>
+        <li class="rm-item later"><span class="dot"></span><div><div class="cat">platform</div><div class="what">Optional accounts with encrypted settings sync; metered hosting for server inference</div><div class="why">Cross-device convenience without sacrificing local-first privacy.</div></div></li>
+        <li class="rm-item later"><span class="dot"></span><div><div class="cat">platform</div><div class="what">Plugin SDK so third parties add tools on the same verified runtime</div><div class="why">The registry becomes an ecosystem, not just a list.</div></div></li>
+        <li class="rm-item later"><span class="dot"></span><div><div class="cat">infra</div><div class="what">CDN for model assets + Docker image for self-hosting</div><div class="why">Faster cold starts anywhere; one-command deployment.</div></div></li>
+        <li class="rm-item later"><span class="dot"></span><div><div class="cat">quality</div><div class="what">Accessibility audit (WCAG AA) and opt-in perf telemetry across devices</div><div class="why">Usable by everyone; measured, not guessed, performance.</div></div></li>
+      </ul>
+    </div>
+  </div>
+</main>
+
+<footer class="site">
+  <div class="wrap"><span data-i18n="footer.built">Built as a zero-dependency Node service + static app.</span></div>
+</footer>
+
+<div id="toasts"></div>
+<script type="module" src="/js/roadmap.js"></script>
+</body>
+</html>

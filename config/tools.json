@@ -1,0 +1,212 @@
+{
+  "schemaVersion": 2,
+  "service": {
+    "name": "Tools AI",
+    "tagline": "Private AI tools — inference runs in your browser when possible, on our server when not.",
+    "taglineBn": "প্রাইভেট AI টুল — সম্ভব হলে ইনফারেন্স চলে আপনার ব্রাউজারে, নাহলে সার্ভারে।",
+    "version": "0.2.0"
+  },
+  "models": {
+    "isnet-small": {
+      "label": "ISNet-small (salient object segmentation)",
+      "file": "/v1/isnet-small.onnx",
+      "bytes": 44342436,
+      "sha256": "7001d60734fdc112dd9c062635fb59cd401fb82a9d4213134bce4dbd655c803a",
+      "parts": ["isnet-small.part00", "isnet-small.part01", "isnet-small.part02"],
+      "input": { "name": "input", "shape": [1, 3, 1024, 1024], "normalization": "scale-0-1", "layout": "NCHW" },
+      "output": { "name": "output", "shape": [1, 1, 1024, 1024], "range": [0, 1], "activation": "sigmoid-applied" },
+      "runtime": {
+        "ort": "1.31.1",
+        "files": [
+          { "name": "ort-wasm-simd-threaded.wasm", "size": 14848852 },
+          { "name": "ort-wasm-simd-threaded.mjs", "size": 24738 }
+        ]
+      }
+    }
+  },
+  "tools": [
+    {
+      "id": "remove-bg",
+      "status": "available",
+      "page": "/tools/remove-bg.html",
+      "icon": "✂️",
+      "name": "Background Remover",
+      "nameBn": "ব্যাকগ্রাউন্ড রিমুভার",
+      "description": "Cut the subject out of a photo and export a transparent PNG/WebP/JPEG. Runs on WASM in your browser, or on the server if your browser blocks it.",
+      "descriptionBn": "ছবি থেকে সাবজেক্ট কেটে transparent PNG/WebP/JPEG বানান। WASM দিয়ে ব্রাউজারে চলে, না পারলে সার্ভারে।",
+      "model": "isnet-small",
+      "tags": ["image", "segmentation", "alpha"],
+      "settings": [
+        {
+          "key": "runMode",
+          "group": "execution",
+          "type": "select",
+          "label": "Run on",
+          "labelBn": "চালু হবে",
+          "default": "auto",
+          "options": [
+            { "value": "auto", "label": "Auto (local if possible)", "labelBn": "অটো (সম্ভব হলে লোকাল)" },
+            { "value": "local", "label": "Local — WASM in browser", "labelBn": "লোকাল — ব্রাউজারে WASM" },
+            { "value": "server", "label": "Server — API inference", "labelBn": "সার্ভার — API ইনফারেন্স" }
+          ],
+          "hint": "Local keeps your image private. Server works even when the browser lacks cross-origin isolation.",
+          "hintBn": "লোকালে ছবি প্রাইভেট থাকে। ব্রাউজার ক্রস-অরিজিন আইসোলেশন না দিলে সার্ভার মোড কাজ করে।"
+        },
+        {
+          "key": "threads",
+          "group": "execution",
+          "type": "select",
+          "label": "WASM threads (local)",
+          "labelBn": "WASM থ্রেড (লোকাল)",
+          "default": "auto",
+          "options": [
+            { "value": "auto", "label": "Auto", "labelBn": "অটো" },
+            { "value": "1", "label": "1", "labelBn": "১" },
+            { "value": "2", "label": "2", "labelBn": "২" },
+            { "value": "4", "label": "4", "labelBn": "৪" }
+          ],
+          "hint": "More threads = faster inference, more CPU. Only affects local mode.",
+          "hintBn": "বেশি থ্রেড = দ্রুত ইনফারেন্স, বেশি CPU। শুধু লোকাল মোড়ে প্রভাব ফেলে।"
+        },
+        {
+          "key": "threshold",
+          "group": "mask",
+          "type": "slider",
+          "label": "Foreground threshold",
+          "labelBn": "ফোরগ্রাউন্ড থ্রেশহোল্ড",
+          "default": 0.5,
+          "min": 0.05,
+          "max": 0.95,
+          "step": 0.01,
+          "hint": "Higher = only confident foreground pixels survive.",
+          "hintBn": "বেশি মান = শুধু নিশ্চিত ফোরগ্রাউন্ড পিক্সেল থাকবে।"
+        },
+        {
+          "key": "feather",
+          "group": "mask",
+          "type": "slider",
+          "label": "Edge feather",
+          "labelBn": "এজ ফিদার",
+          "default": 0.08,
+          "min": 0,
+          "max": 0.4,
+          "step": 0.01,
+          "hint": "Soft transition band around the cut edge — good for hair/fur.",
+          "hintBn": "কাটা প্রান্তের নরম ট্রানজিশন — চুল/পশমের জন্য ভালো।"
+        },
+        {
+          "key": "gamma",
+          "group": "mask",
+          "type": "slider",
+          "label": "Alpha gamma",
+          "labelBn": "আলফা গামা",
+          "default": 1,
+          "min": 0.4,
+          "max": 2.2,
+          "step": 0.05,
+          "hint": "<1 fattens edges, >1 sharpens them.",
+          "hintBn": "<১ এজ মোটা করে, >১ ধারালো করে।"
+        },
+        {
+          "key": "background",
+          "group": "output",
+          "type": "select",
+          "label": "Background",
+          "labelBn": "ব্যাকগ্রাউন্ড",
+          "default": "transparent",
+          "options": [
+            { "value": "transparent", "label": "Transparent", "labelBn": "ট্রান্সপারেন্ট" },
+            { "value": "white", "label": "White", "labelBn": "সাদা" },
+            { "value": "black", "label": "Black", "labelBn": "কালো" },
+            { "value": "custom", "label": "Custom color…", "labelBn": "কাস্টম রঙ…" }
+          ]
+        },
+        {
+          "key": "bgColor",
+          "group": "output",
+          "type": "color",
+          "label": "Custom background color",
+          "labelBn": "কাস্টম ব্যাকগ্রাউন্ড রঙ",
+          "default": "#16a34a",
+          "hint": "Used when Background = Custom color.",
+          "hintBn": "ব্যাকগ্রাউন্ড = কাস্টম রঙ হলে ব্যবহৃত হয়।"
+        },
+        {
+          "key": "format",
+          "group": "output",
+          "type": "select",
+          "label": "Export format",
+          "labelBn": "এক্সপোর্ট ফরম্যাট",
+          "default": "png",
+          "options": [
+            { "value": "png", "label": "PNG (lossless + alpha)", "labelBn": "PNG (লসলেস + আলফা)" },
+            { "value": "webp", "label": "WebP (small + alpha)", "labelBn": "WebP (ছোট + আলফা)" },
+            { "value": "jpeg", "label": "JPEG (no alpha)", "labelBn": "JPEG (আলফা নেই)" }
+          ]
+        },
+        {
+          "key": "quality",
+          "group": "output",
+          "type": "slider",
+          "label": "Export quality",
+          "labelBn": "এক্সপোর্ট কোয়ালিটি",
+          "default": 0.92,
+          "min": 0.5,
+          "max": 1,
+          "step": 0.01,
+          "hint": "Applies to WebP/JPEG.",
+          "hintBn": "WebP/JPEG-এর জন্য প্রযোজ্য।"
+        },
+        {
+          "key": "maxScale",
+          "group": "output",
+          "type": "select",
+          "label": "Output size",
+          "labelBn": "আউটপুট সাইজ",
+          "default": "original",
+          "options": [
+            { "value": "original", "label": "Original resolution", "labelBn": "মূল রেজোলিউশন" },
+            { "value": "1024", "label": "Max 1024 px", "labelBn": "সর্বোচ্চ ১০২৪ পিক্সেল" },
+            { "value": "512", "label": "Max 512 px", "labelBn": "সর্বোচ্চ ৫১২ পিক্সেল" }
+          ]
+        }
+      ],
+      "presets": [
+        { "id": "balanced", "label": "Balanced", "labelBn": "ব্যালান্সড", "values": { "threshold": 0.5, "feather": 0.08, "gamma": 1 } },
+        { "id": "crisp", "label": "Crisp edges", "labelBn": "ধারালো প্রান্ত", "values": { "threshold": 0.55, "feather": 0.02, "gamma": 1.4 } },
+        { "id": "soft", "label": "Soft / hair", "labelBn": "নরম / চুল", "values": { "threshold": 0.42, "feather": 0.22, "gamma": 0.9 } },
+        { "id": "strict", "label": "Strict cut", "labelBn": "কঠিন কাট", "values": { "threshold": 0.7, "feather": 0.05, "gamma": 1.2 } }
+      ]
+    },
+    {
+      "id": "id-photo",
+      "status": "planned",
+      "icon": "🪪",
+      "name": "ID Photo Maker",
+      "nameBn": "আইডি ফটো মেকার",
+      "description": "Crop to passport/ID ratios on a plain background, with print-sheet layout. Uses Background Remover as its first step.",
+      "descriptionBn": "পাসপোর্ট/আইডি অনুপাতে ক্রপ, সাদা ব্যাকগ্রাউন্ড, প্রিন্ট শিট লেআউট। প্রথম ধাপেব্যাকগ্রাউন্ড রিমুভার ব্যবহার করে।",
+      "tags": ["image", "composite"]
+    },
+    {
+      "id": "upscale",
+      "status": "planned",
+      "icon": "🔍",
+      "name": "Image Upscaler",
+      "nameBn": "ইমেজ আপস্কেলার",
+      "description": "2×/4× upscale with a lightweight super-resolution model, running on the same WASM runtime.",
+      "descriptionBn": "লাইটওয়েট সুপার-রেজোলিউশন মডেল দিয়ে ২×/৪× আপস্কেল, একই WASM রানটাইমে।",
+      "tags": ["image", "enhance"]
+    },
+    {
+      "id": "face-blur",
+      "status": "planned",
+      "icon": "🙈",
+      "name": "Face / Plate Blur",
+      "nameBn": "মুখ / প্লেট ব্লার",
+      "description": "Detect and blur faces or license plates before sharing photos. Detection model ships with the tool.",
+      "descriptionBn": "শেয়ার করার আগে মুখ বা লাইসেন্স প্লেট ব্লার। ডিটেকশন মডেল টুলের সাথেই আসবে।",
+      "tags": ["image", "privacy"]
+    }
+  ]
+}
