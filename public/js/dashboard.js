@@ -363,6 +363,7 @@ async function boot() {
   });
   $('#settingsBtn').addEventListener('click', () => openGlobalDrawer(null));
 
+  store.registerSW();
   const registry = await store.getRegistry();
   renderTools(registry);
   $('#svcVersion').textContent = registry.service.version;

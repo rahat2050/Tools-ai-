@@ -4,7 +4,7 @@
     "name": "Tools AI",
     "tagline": "Private AI tools — inference runs in your browser when possible, on our server when not.",
     "taglineBn": "প্রাইভেট AI টুল — সম্ভব হলে ইনফারেন্স চলে আপনার ব্রাউজারে, নাহলে সার্ভারে।",
-    "version": "0.2.0"
+    "version": "0.3.0"
   },
   "models": {
     "isnet-small": {
@@ -106,6 +106,16 @@
           "step": 0.05,
           "hint": "<1 fattens edges, >1 sharpens them.",
           "hintBn": "<১ এজ মোটা করে, >১ ধারালো করে।"
+        },
+        {
+          "key": "decontaminate",
+          "group": "mask",
+          "type": "toggle",
+          "label": "Decontaminate edges",
+          "labelBn": "এজ ডিকন্টামিনেট",
+          "default": false,
+          "hint": "Remove background-colour fringe from semi-transparent edge pixels.",
+          "hintBn": "আধা-স্বচ্ছ প্রান্ত পিক্সেল থেকে ব্যাকগ্রাউন্ড রঙের ফ্রিঞ্জ সরায়।"
         },
         {
           "key": "background",

@@ -86,6 +86,27 @@ function buildControl(s, value, onChange, refs) {
     input.type = 'color';
     input.value = value;
     input.addEventListener('input', () => onChange(input.value));
+  } else if (s.type === 'toggle') {
+    const row = document.createElement('div');
+    row.className = 'ctl-row';
+    const sw = document.createElement('label');
+    sw.className = 'switch';
+    input = document.createElement('input');
+    input.type = 'checkbox';
+    input.checked = !!value;
+    const track = document.createElement('span');
+    track.className = 'track';
+    input.addEventListener('change', () => onChange(input.checked));
+    sw.appendChild(input);
+    sw.appendChild(track);
+    const txt = document.createElement('span');
+    txt.style.fontSize = '13px';
+    txt.textContent = pick(s, 'hint') || '';
+    row.appendChild(sw);
+    row.appendChild(txt);
+    wrap.appendChild(row);
+    refs[s.key] = { sync(v) { input.checked = !!v; } };
+    return wrap;
   } else {
     input = document.createElement('input');
     input.type = 'text';

@@ -45,7 +45,7 @@
           <p style="font-size:12.5px" data-i18n="rb.dropHint">PNG · JPEG · WebP — processed locally unless you choose Server mode</p>
         </div>
       </div>
-      <input type="file" id="fileInput" accept="image/png,image/jpeg,image/webp" class="hidden">
+      <input type="file" id="fileInput" accept="image/png,image/jpeg,image/webp" multiple class="hidden">
 
       <div id="workspace" class="hidden" style="display:flex;flex-direction:column;gap:14px">
         <div class="ctl-row" style="flex-wrap:wrap">
@@ -68,6 +68,17 @@
           <div class="layer-top" id="compareTop"><img id="compareCut" alt="cutout"></div>
           <div class="handle" id="compareHandle"></div>
         </div>
+      </div>
+
+      <div id="batchPanel" class="hidden">
+        <div class="ctl-row" style="flex-wrap:wrap;margin:6px 0 10px">
+          <strong data-i18n="rb.batch.title">Batch queue</strong>
+          <span class="statusline" id="batchProgress" style="min-width:0"></span>
+          <span class="spacer"></span>
+          <button class="iconbtn primary" id="batchRunBtn" data-i18n="rb.batch.runAll">Run all</button>
+          <button class="iconbtn hidden" id="zipBtn" data-i18n="rb.batch.zip">Download ZIP</button>
+        </div>
+        <div id="batchGrid" class="batchgrid"></div>
       </div>
     </section>
   </div>

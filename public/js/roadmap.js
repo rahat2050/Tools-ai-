@@ -3,6 +3,7 @@ import { setLang, getLang, t } from './i18n.js';
 import * as store from './store.js';
 
 store.loadAll();
+store.registerSW();
 document.documentElement.dataset.theme = store.getGlobal('theme') === 'dark' ? 'dark' : 'light';
 setLang(store.getGlobal('lang') || 'en');
 

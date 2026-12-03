@@ -1,27 +1,30 @@
-/* Tools AI — Background Remover tool page */
+/* Tools AI — Background Remover tool page (single image + batch mode) */
 import { t, pick, setLang, getLang } from './i18n.js';
 import * as store from './store.js';
 import { renderControls } from './controls.js';
+import { makeZip } from './zip.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const MODEL_S = 1024;
+const MAX_BATCH = 12;
 
 const state = {
   registry: null,
   tool: null,
   settings: null,
-  bitmap: null, // original ImageBitmap
+  bitmap: null,
   origUrl: null,
-  mask: null, // Float32Array MODEL_S*MODEL_S
+  mask: null,
   outBlob: null,
   outUrl: null,
   busy: false,
   view: 'result',
   sessionPromise: null,
-  lastMode: null,
-  lastMs: 0,
+  cmpPct: 50,
+  batch: { items: [], running: false },
 };
 
+/* ---------------------------------------------------------- ui helpers */
 function toast(msg, kind) {
   const box = $('#toasts');
   const el = document.createElement('div');
@@ -37,7 +40,7 @@ function setProgress(pct) {
   $('#progress > div').style.width = Math.max(0, Math.min(100, pct)) + '%';
 }
 
-/* ------------------------------------------------------- environment probes */
+/* ---------------------------------------------------------- environment */
 function localCapable() {
   return typeof SharedArrayBuffer !== 'undefined' && !!globalThis.crossOriginIsolated;
 }
@@ -47,7 +50,7 @@ function threadCount(choice) {
   return Math.max(1, Math.min(4, hc));
 }
 
-/* ------------------------------------------------------- local ORT engine */
+/* ---------------------------------------------------------- local ORT engine */
 async function getLocalSession(onModelProgress) {
   if (!state.sessionPromise) {
     state.sessionPromise = (async () => {
@@ -65,16 +68,8 @@ async function getLocalSession(onModelProgress) {
   return state.sessionPromise;
 }
 
-async function runLocal(onProgress) {
-  const { ort, session } = await getLocalSession(onProgress);
-  const data = preprocessRGBA(currentRGBA());
-  const out = await session.run({ input: new ort.Tensor('float32', data, [1, 3, MODEL_S, MODEL_S]) }, ['output']);
-  return Float32Array.from(out.output.data);
-}
-
-/* current image stretched to MODEL_S², as RGBA Uint8ClampedArray */
 let preCanvas = null;
-function currentRGBA() {
+function currentRGBA(bitmap) {
   if (!preCanvas) {
     preCanvas = document.createElement('canvas');
     preCanvas.width = MODEL_S;
@@ -82,7 +77,7 @@ function currentRGBA() {
   }
   const ctx = preCanvas.getContext('2d', { willReadFrequently: true });
   ctx.clearRect(0, 0, MODEL_S, MODEL_S);
-  ctx.drawImage(state.bitmap, 0, 0, MODEL_S, MODEL_S);
+  ctx.drawImage(bitmap, 0, 0, MODEL_S, MODEL_S);
   return ctx.getImageData(0, 0, MODEL_S, MODEL_S).data;
 }
 function preprocessRGBA(rgba) {
@@ -96,9 +91,16 @@ function preprocessRGBA(rgba) {
   return data;
 }
 
-/* ------------------------------------------------------- server inference */
+async function runLocal(onProgress) {
+  const { ort, session } = await getLocalSession(onProgress);
+  const data = preprocessRGBA(currentRGBA(state.bitmap));
+  const out = await session.run({ input: new ort.Tensor('float32', data, [1, 3, MODEL_S, MODEL_S]) }, ['output']);
+  return Float32Array.from(out.output.data);
+}
+
+/* ---------------------------------------------------------- server inference */
 async function runServer() {
-  const rgba = currentRGBA();
+  const rgba = currentRGBA(state.bitmap);
   const res = await fetch('/api/infer/remove-bg?w=' + MODEL_S + '&h=' + MODEL_S, {
     method: 'POST',
     headers: { 'Content-Type': 'application/octet-stream' },
@@ -118,10 +120,64 @@ async function runServer() {
   return mask;
 }
 
-/* ------------------------------------------------------- mask -> alpha -> output */
-function buildAlphaCanvas() {
+/** Run inference for `bitmap` using current execution settings. Returns {mask, mode, ms}. */
+async function inferMask(bitmap, onProgress) {
+  state.bitmap = bitmap;
+  const mode = state.settings.runMode;
+  const t0 = performance.now();
+  let mask = null;
+  let usedMode = mode;
+  if (mode !== 'server' && (mode === 'local' || localCapable())) {
+    try {
+      if (onProgress) onProgress('local');
+      mask = await runLocal((p) => onProgress && onProgress('local', p));
+      usedMode = 'local';
+    } catch (err) {
+      if (mode === 'local') throw err;
+      console.warn('local inference failed, falling back to server:', err);
+      toast(t('rb.status.fallback'));
+      usedMode = 'server';
+    }
+  }
+  if (!mask) {
+    if (onProgress) onProgress('server');
+    mask = await runServer();
+  }
+  state.bitmap = bitmap;
+  return { mask, mode: usedMode, ms: Math.round(performance.now() - t0) };
+}
+
+/* ---------------------------------------------------------- mask -> output */
+const bgCache = new WeakMap();
+function estimateBackground(bitmap) {
+  if (bgCache.has(bitmap)) return bgCache.get(bitmap);
+  const w = bitmap.width;
+  const h = bitmap.height;
+  const band = Math.max(4, Math.round(Math.min(w, h) * 0.03));
+  const cv = document.createElement('canvas');
+  cv.width = w;
+  cv.height = h;
+  const ctx = cv.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(bitmap, 0, 0);
+  const strips = [
+    ctx.getImageData(0, 0, w, band),
+    ctx.getImageData(0, h - band, w, band),
+    ctx.getImageData(0, 0, band, h),
+    ctx.getImageData(w - band, 0, band, h),
+  ];
+  let r = 0, g = 0, b = 0, n = 0;
+  for (const s of strips) {
+    for (let i = 0; i < s.data.length; i += 4) {
+      r += s.data[i]; g += s.data[i + 1]; b += s.data[i + 2]; n++;
+    }
+  }
+  const bg = [r / n, g / n, b / n];
+  bgCache.set(bitmap, bg);
+  return bg;
+}
+
+function buildAlphaCanvas(mask) {
   const s = state.settings;
-  const mask = state.mask;
   const alpha = new Uint8ClampedArray(MODEL_S * MODEL_S);
   const th = s.threshold;
   const f = Math.max(0.004, s.feather);
@@ -141,19 +197,18 @@ function buildAlphaCanvas() {
   const ctx = cv.getContext('2d');
   const img = ctx.createImageData(MODEL_S, MODEL_S);
   for (let i = 0; i < alpha.length; i++) {
-    const v = alpha[i];
     img.data[i * 4] = 255;
     img.data[i * 4 + 1] = 255;
     img.data[i * 4 + 2] = 255;
-    img.data[i * 4 + 3] = v;
+    img.data[i * 4 + 3] = alpha[i];
   }
   ctx.putImageData(img, 0, 0);
   return cv;
 }
 
-function targetSize() {
-  const w = state.bitmap.width;
-  const h = state.bitmap.height;
+function targetSizeFor(bitmap) {
+  const w = bitmap.width;
+  const h = bitmap.height;
   const cap = state.settings.maxScale;
   if (cap === 'original') return { w, h };
   const max = Number(cap);
@@ -161,8 +216,24 @@ function targetSize() {
   return { w: Math.max(1, Math.round(w * scale)), h: Math.max(1, Math.round(h * scale)) };
 }
 
-function composite() {
-  const { w, h } = targetSize();
+/** Remove background-colour fringe from semi-transparent edge pixels. */
+function decontaminate(ctx, w, h, bitmap) {
+  const B = estimateBackground(bitmap);
+  const img = ctx.getImageData(0, 0, w, h);
+  const d = img.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const a = d[i + 3] / 255;
+    if (a <= 0.03 || a >= 0.97) continue;
+    for (let c = 0; c < 3; c++) {
+      const v = (d[i + c] - B[c] * (1 - a)) / a;
+      d[i + c] = v < 0 ? 0 : v > 255 ? 255 : v;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+}
+
+function compositeFor(bitmap, mask) {
+  const { w, h } = targetSizeFor(bitmap);
   const cv = document.createElement('canvas');
   cv.width = w;
   cv.height = h;
@@ -174,36 +245,26 @@ function composite() {
   }
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(state.bitmap, 0, 0, w, h);
+  ctx.drawImage(bitmap, 0, 0, w, h);
   ctx.globalCompositeOperation = 'destination-in';
-  ctx.drawImage(buildAlphaCanvas(), 0, 0, w, h);
+  ctx.drawImage(buildAlphaCanvas(mask), 0, 0, w, h);
   ctx.globalCompositeOperation = 'source-over';
+  if (state.settings.decontaminate) decontaminate(ctx, w, h, bitmap);
   return cv;
 }
 
-function hexToRgb(hex) {
-  const m = /^#?([0-9a-f]{6})$/i.exec(hex || '');
-  return m ? m[1] : '16a34a';
-}
-
-async function renderOutput() {
-  if (!state.mask || !state.bitmap) return;
-  const cv = composite();
+async function blobFor(bitmap, mask) {
+  const cv = compositeFor(bitmap, mask);
   const fmt = state.settings.format;
   const mime = fmt === 'jpeg' ? 'image/jpeg' : fmt === 'webp' ? 'image/webp' : 'image/png';
-  const blob = await new Promise((res) => cv.toBlob(res, mime, state.settings.quality));
-  if (state.outUrl) URL.revokeObjectURL(state.outUrl);
-  state.outBlob = blob;
-  state.outUrl = URL.createObjectURL(blob);
-  $('#resultImg').src = state.outUrl;
-  $('#compareCut').src = state.outUrl;
-  $('#compareOrig').src = state.origUrl;
-  $('#downloadBtn').classList.remove('hidden');
-  $('#downloadBtn').textContent = t('rb.download') + ` (${(blob.size / 1024).toFixed(0)} KB ${fmt.toUpperCase()})`;
-  $('#viewTabs').classList.remove('hidden');
-  setView(state.view);
+  return new Promise((res) => cv.toBlob(res, mime, state.settings.quality));
 }
 
+function extFor(fmt) {
+  return fmt === 'jpeg' ? 'jpg' : fmt;
+}
+
+/* ---------------------------------------------------------- single-image view */
 function setView(v) {
   state.view = v;
   for (const b of document.querySelectorAll('#viewTabs button')) b.classList.toggle('active', b.dataset.view === v);
@@ -212,14 +273,27 @@ function setView(v) {
   $('#viewCompare').classList.toggle('hidden', v !== 'compare');
   if (v === 'compare') applyCmp();
 }
-
 function applyCmp() {
   const pct = state.cmpPct ?? 50;
   $('#compareTop').style.clipPath = `inset(0 ${100 - pct}% 0 0)`;
   $('#compareHandle').style.left = pct + '%';
 }
 
-/* ------------------------------------------------------- run pipeline */
+async function renderOutput() {
+  if (!state.mask || !state.bitmap) return;
+  const blob = await blobFor(state.bitmap, state.mask);
+  if (state.outUrl) URL.revokeObjectURL(state.outUrl);
+  state.outBlob = blob;
+  state.outUrl = URL.createObjectURL(blob);
+  $('#resultImg').src = state.outUrl;
+  $('#compareCut').src = state.outUrl;
+  $('#downloadBtn').classList.remove('hidden');
+  $('#downloadBtn').textContent = `${t('rb.download')} (${(blob.size / 1024).toFixed(0)} KB ${state.settings.format.toUpperCase()})`;
+  $('#viewTabs').classList.remove('hidden');
+  setView(state.view);
+}
+
+/* ---------------------------------------------------------- single run */
 async function run() {
   if (!state.bitmap) return toast(t('rb.err.noImage'), 'err');
   if (state.busy) return;
@@ -230,35 +304,16 @@ async function run() {
   $('#runBtn').disabled = true;
   setProgress(0);
   try {
-    const mode = state.settings.runMode;
-    let mask = null;
-    let usedMode = mode;
-    const t0 = performance.now();
-    if (mode !== 'server') {
-      if (mode === 'local' || localCapable()) {
-        try {
-          setStatus('rb.status.running', { mode: 'local WASM' });
-          setProgress(30);
-          mask = await runLocal((p) => setProgress(10 + p * 0.6));
-          setProgress(90);
-        } catch (err) {
-          if (mode === 'local') throw err;
-          console.warn('local inference failed, falling back to server:', err);
-          toast(t('rb.status.fallback'));
-          usedMode = 'server';
-        }
-      }
-    }
-    if (!mask || usedMode === 'server') {
-      setStatus('rb.status.running', { mode: 'server API' });
-      setProgress(70);
-      mask = await runServer();
-    }
+    const { mask, mode, ms } = await inferMask(state.bitmap, (m, p) => {
+      setStatus('rb.status.running', { mode: m === 'local' ? 'local WASM' : 'server API' });
+      setProgress(m === 'local' ? 10 + (p || 0) * 0.6 : 70);
+    });
     state.mask = mask;
-    state.lastMode = usedMode;
-    state.lastMs = Math.round(performance.now() - t0);
     setProgress(100);
-    setStatus('rb.status.done', { ms: state.lastMs, mode: usedMode === 'local' ? `local WASM · ${threadCount(state.settings.threads)} threads` : 'server API' });
+    setStatus('rb.status.done', {
+      ms,
+      mode: mode === 'local' ? `local WASM · ${threadCount(state.settings.threads)} threads` : 'server API',
+    });
     await renderOutput();
     setTimeout(() => setProgress(0), 900);
   } catch (err) {
@@ -273,14 +328,142 @@ async function run() {
   }
 }
 
-/* ------------------------------------------------------- image loading */
-async function loadFile(file) {
-  if (!file || !/^image\/(png|jpeg|jpg|webp)$/.test(file.type)) return toast(t('rb.notImage'), 'err');
-  if (file.size > 40 * 1024 * 1024) return toast(t('rb.fileTooBig'), 'err');
+/* ---------------------------------------------------------- batch mode */
+function renderBatch() {
+  const panel = $('#batchPanel');
+  const grid = $('#batchGrid');
+  if (!state.batch.items.length) {
+    panel.classList.add('hidden');
+    return;
+  }
+  panel.classList.remove('hidden');
+  grid.innerHTML = '';
+  const done = state.batch.items.filter((i) => i.blobUrl).length;
+  $('#batchProgress').textContent = `${done}/${state.batch.items.length} · ${state.batch.running ? t('rb.batch.running') : ''}`;
+  $('#zipBtn').classList.toggle('hidden', done === 0);
+  for (const item of state.batch.items) {
+    const card = document.createElement('div');
+    card.className = 'bitem';
+    const thumb = document.createElement('img');
+    thumb.className = 'bthumb checker';
+    thumb.src = item.blobUrl || item.thumbUrl;
+    card.appendChild(thumb);
+    const meta = document.createElement('div');
+    meta.className = 'bmeta';
+    const nm = document.createElement('div');
+    nm.className = 'bname';
+    nm.textContent = item.name;
+    nm.title = item.name;
+    const st = document.createElement('div');
+    st.className = 'bstatus ' + item.status;
+    st.textContent = item.status === 'done' ? '✓' : item.status === 'error' ? '✗ ' + (item.err || '') : item.status;
+    meta.appendChild(nm);
+    meta.appendChild(st);
+    card.appendChild(meta);
+    const dl = document.createElement('a');
+    dl.className = 'iconbtn' + (item.blobUrl ? '' : ' hidden');
+    dl.href = item.blobUrl || '#';
+    dl.download = item.name.replace(/\.[a-z]+$/i, '') + `-cutout.${extFor(state.settings.format)}`;
+    dl.textContent = '↓';
+    card.appendChild(dl);
+    grid.appendChild(card);
+  }
+}
+
+async function runBatch() {
+  if (state.batch.running) return;
+  if (state.settings.runMode === 'local' && !localCapable()) {
+    return toast(t('rb.err.localUnavailable'), 'err');
+  }
+  state.batch.running = true;
+  renderBatch();
+  let ok = 0;
+  for (const item of state.batch.items) {
+    if (item.blobUrl) continue;
+    item.status = t('rb.batch.pending');
+    try {
+      const { mask } = await inferMask(item.bitmap, (m, p) => {
+        item.status = m === 'local' ? `local ${p || 0}%` : t('rb.batch.serverPct');
+        renderBatch();
+      });
+      item.mask = mask;
+      const blob = await blobFor(item.bitmap, mask);
+      item.blobUrl = URL.createObjectURL(blob);
+      item.status = 'done';
+      ok++;
+    } catch (err) {
+      console.error('batch item failed', err);
+      item.status = 'error';
+      item.err = (err.message || String(err)).slice(0, 40);
+    }
+    renderBatch();
+  }
+  state.batch.running = false;
+  renderBatch();
+  toast(t('rb.batch.done', { ok, total: state.batch.items.length }), ok ? 'ok' : 'err');
+}
+
+async function downloadZip() {
+  const done = state.batch.items.filter((i) => i.blobUrl);
+  if (!done.length) return;
+  const entries = [];
+  for (let i = 0; i < done.length; i++) {
+    const item = done[i];
+    const buf = new Uint8Array(await (await fetch(item.blobUrl)).arrayBuffer());
+    entries.push({ name: String(i + 1).padStart(2, '0') + '-' + item.name.replace(/\.[a-z]+$/i, '') + `-cutout.${extFor(state.settings.format)}`, data: buf });
+  }
+  const zip = makeZip(entries);
+  const blob = new Blob([zip], { type: 'application/zip' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `background-removed-batch-${entries.length}.zip`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+
+/* ---------------------------------------------------------- image loading */
+async function loadOne(file) {
   const bmp = await createImageBitmap(file);
-  if (bmp.width * bmp.height > 40_000_000) return toast(t('rb.fileTooBig'), 'err');
+  if (bmp.width * bmp.height > 40_000_000) throw new Error(t('rb.fileTooBig'));
   installImage(bmp);
-  toast(pick({ name: file.name }, 'name'), 'ok');
+}
+async function loadFiles(fileList) {
+  const files = Array.from(fileList || []).filter((f) => /^image\/(png|jpeg|jpg|webp)$/.test(f.type));
+  if (!files.length) return toast(t('rb.notImage'), 'err');
+  if (files.length === 1) {
+    try {
+      await loadOne(files[0]);
+    } catch (e) {
+      toast(e.message, 'err');
+    }
+    return;
+  }
+  // batch mode
+  const items = [];
+  for (const f of files.slice(0, MAX_BATCH)) {
+    try {
+      const bmp = await createImageBitmap(f);
+      const tc = document.createElement('canvas');
+      tc.width = 96;
+      tc.height = 96;
+      tc.getContext('2d').drawImage(bmp, 0, 0, 96, 96);
+      items.push({
+        name: f.name,
+        bitmap: bmp,
+        thumbUrl: tc.toDataURL('image/png'),
+        status: t('rb.batch.queued'),
+        blobUrl: null,
+        mask: null,
+      });
+    } catch {
+      /* skip unreadable file */
+    }
+  }
+  if (files.length > MAX_BATCH) toast(t('rb.batch.max', { n: MAX_BATCH }), 'err');
+  state.batch.items = items;
+  $('#dropzone').classList.add('hidden');
+  renderBatch();
+  if (items.length) toast(t('rb.batch.loaded', { n: items.length }), 'ok');
 }
 function installImage(bmp) {
   state.bitmap = bmp;
@@ -304,15 +487,12 @@ function installImage(bmp) {
   setStatus('rb.status.idle');
 }
 
-/* ------------------------------------------------------- boot */
+/* ---------------------------------------------------------- boot */
 async function boot() {
   store.loadAll();
   document.documentElement.dataset.theme = store.getGlobal('theme') === 'dark' ? 'dark' : 'light';
   setLang(store.getGlobal('lang') || 'en');
 
-  const registry = await store.getRegistry();
-  state.registry = registry;
-  state.tool = registry.tools.find((x) => x.id === 'remove-bg');
   $('#langBtn').textContent = getLang() === 'bn' ? 'EN' : 'বাং';
   $('#langBtn').addEventListener('click', () => {
     store.setGlobal('lang', getLang() === 'bn' ? 'en' : 'bn');
@@ -323,6 +503,10 @@ async function boot() {
     store.setGlobal('theme', next);
     document.documentElement.dataset.theme = next;
   });
+
+  const registry = await store.getRegistry();
+  state.registry = registry;
+  state.tool = registry.tools.find((x) => x.id === 'remove-bg');
   if (!store.isToolEnabled('remove-bg')) {
     document.body.innerHTML = `<div class="wrap" style="padding:4rem 20px"><h1>😴</h1><p>${t('tools.disabled')}</p><p><a href="/">← ${t('tool.back')}</a></p></div>`;
     return;
@@ -334,14 +518,14 @@ async function boot() {
   $('#toolDesc').textContent = pick(state.tool, 'description');
   for (const el of document.querySelectorAll('[data-i18n]')) el.textContent = t(el.dataset.i18n);
 
-  // sidebar controls
-  const ctrl = renderControls($('#sideControls'), state.tool.settings, state.settings, {
-    onChange: (key, value) => {
-      store.setToolSetting('remove-bg', key, value);
-      if (!['runMode', 'threads'].includes(key)) renderOutput().catch(console.error);
-    },
-  });
-  // presets
+  const onSettingChange = (key, value) => {
+    store.setToolSetting('remove-bg', key, value);
+    if (['runMode', 'threads'].includes(key)) return;
+    renderOutput().catch(console.error);
+    reRenderBatch().catch(console.error);
+  };
+  const ctrl = renderControls($('#sideControls'), state.tool.settings, state.settings, { onChange: onSettingChange });
+
   const presetRow = $('#presetRow');
   for (const p of state.tool.presets || []) {
     const b = document.createElement('button');
@@ -352,40 +536,40 @@ async function boot() {
       Object.assign(state.settings, p.values);
       for (const [k, v] of Object.entries(p.values)) ctrl.setValue(k, v);
       renderOutput().catch(console.error);
+      reRenderBatch().catch(console.error);
     });
     presetRow.appendChild(b);
   }
-  const resetBtn = $('#resetBtn');
-  resetBtn.addEventListener('click', () => {
+  $('#resetBtn').addEventListener('click', () => {
     store.resetTool('remove-bg');
     state.settings = store.effectiveSettings(state.tool);
     $('#sideControls').innerHTML = '';
-    renderControls($('#sideControls'), state.tool.settings, state.settings, {
-      onChange: (key, value) => {
-        store.setToolSetting('remove-bg', key, value);
-        if (!['runMode', 'threads'].includes(key)) renderOutput().catch(console.error);
-      },
-    });
+    renderControls($('#sideControls'), state.tool.settings, state.settings, { onChange: onSettingChange });
     renderOutput().catch(console.error);
+    reRenderBatch().catch(console.error);
   });
 
-  // dropzone + paste
+  // dropzone + paste + file input
   const dz = $('#dropzone');
   const fi = $('#fileInput');
   dz.addEventListener('click', () => fi.click());
-  fi.addEventListener('change', () => loadFile(fi.files[0]));
+  fi.addEventListener('change', () => loadFiles(fi.files));
   for (const ev of ['dragover', 'dragenter']) dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.add('drag'); });
   for (const ev of ['dragleave', 'drop']) dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.remove('drag'); });
-  dz.addEventListener('drop', (e) => loadFile(e.dataTransfer.files[0]));
+  dz.addEventListener('drop', (e) => loadFiles(e.dataTransfer.files));
   window.addEventListener('paste', (e) => {
     for (const item of e.clipboardData?.items || []) {
       if (item.type.startsWith('image/')) {
-        loadFile(item.getAsFile());
+        loadFiles([item.getAsFile()]);
         toast(t('rb.paste'), 'ok');
         break;
       }
     }
   });
+
+  // batch controls
+  $('#batchRunBtn').addEventListener('click', runBatch);
+  $('#zipBtn').addEventListener('click', downloadZip);
 
   // view tabs
   for (const b of document.querySelectorAll('#viewTabs button')) {
@@ -411,9 +595,8 @@ async function boot() {
   $('#downloadBtn').addEventListener('click', () => {
     if (!state.outBlob) return;
     const a = document.createElement('a');
-    const ext = state.settings.format === 'jpeg' ? 'jpg' : state.settings.format;
     a.href = state.outUrl;
-    a.download = `background-removed-${Date.now()}.${ext}`;
+    a.download = `background-removed-${Date.now()}.${extFor(state.settings.format)}`;
     a.click();
   });
   window.addEventListener('keydown', (e) => {
@@ -435,6 +618,17 @@ async function boot() {
   $('#sideControls').appendChild(envLine);
 
   setStatus('rb.status.idle');
+  store.registerSW();
+}
+
+async function reRenderBatch() {
+  for (const item of state.batch.items) {
+    if (!item.mask) continue;
+    const blob = await blobFor(item.bitmap, item.mask);
+    if (item.blobUrl) URL.revokeObjectURL(item.blobUrl);
+    item.blobUrl = URL.createObjectURL(blob);
+  }
+  if (state.batch.items.length) renderBatch();
 }
 
 boot().catch((e) => {

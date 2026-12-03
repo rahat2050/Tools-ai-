@@ -45,7 +45,19 @@
   </section>
 
   <div class="rm-section">
-    <h2><span class="badge live" data-i18n="roadmap.done">Shipped</span> v0.2.0 — this release</h2>
+    <h2><span class="badge live" data-i18n="roadmap.done">Shipped</span> v0.3.0 — this release</h2>
+    <p class="sub">Features · quality · reach</p>
+    <ul class="rm-list">
+      <li class="rm-item done"><span class="dot"></span><div><div class="cat">features</div><div class="what">Batch mode: queue up to 12 images, sequential inference with per-item status, one-click ZIP export</div><div class="why">Product-photo workflows no longer need one upload per image.</div></div></li>
+      <li class="rm-item done"><span class="dot"></span><div><div class="cat">quality</div><div class="what">Edge decontamination: background-colour fringe removed from semi-transparent edge pixels</div><div class="why">Cuts no longer carry a halo of the old background colour.</div></div></li>
+      <li class="rm-item done"><span class="dot"></span><div><div class="cat">api</div><div class="what">Server accepts <code>image/png</code> directly (pure-JS PNG decoder, 8/16-bit, non-interlaced)</div><div class="why">API users upload files instead of decoding pixels in a browser first.</div></div></li>
+      <li class="rm-item done"><span class="dot"></span><div><div class="cat">reliability</div><div class="what">PWA: service worker precaches the app shell and runtime binaries; works offline after first visit</div><div class="why">Flaky networks stop blocking work; repeat visits start instantly.</div></div></li>
+      <li class="rm-item done"><span class="dot"></span><div><div class="cat">devex</div><div class="what">CI: GitHub Actions workflow runs syntax checks + the model/inference smoke test on every push</div><div class="why">Model or runtime regressions fail the build before release.</div></div></li>
+    </ul>
+  </div>
+
+  <div class="rm-section">
+    <h2><span class="badge live">Shipped</span> v0.2.0</h2>
     <p class="sub">Performance · reliability · control</p>
     <ul class="rm-list">
       <li class="rm-item done"><span class="dot"></span><div><div class="cat">reliability</div><div class="what">Hybrid inference: local WASM when the browser is cross-origin isolated, server API otherwise</div><div class="why">The tool now works in every browser context, including framed previews that block SharedArrayBuffer.</div></div></li>
@@ -63,16 +75,14 @@
 
   <div class="cols">
     <div class="rm-section">
-      <h2><span class="badge" data-i18n="roadmap.now">In progress / next</span> v0.3</h2>
+      <h2><span class="badge" data-i18n="roadmap.now">In progress / next</span> v0.4</h2>
       <p class="sub">Next release</p>
       <ul class="rm-list">
-        <li class="rm-item now"><span class="dot"></span><div><div class="cat">features</div><div class="what">Batch mode: queue several images, one-click ZIP export</div><div class="why">The most requested workflow for product photos.</div></div></li>
-        <li class="rm-item now"><span class="dot"></span><div><div class="cat">quality</div><div class="what">Edge refinement: color decontamination + optional alpha matting for hair</div><div class="why">Removes background color fringe on cut edges.</div></div></li>
         <li class="rm-item now"><span class="dot"></span><div><div class="cat">features</div><div class="what">Second model: 2×/4× ESPCN upscaler on the same runtime → "Image Upscaler" tool goes live</div><div class="why">Reuses the ORT plumbing; first planned tool from the registry.</div></div></li>
-        <li class="rm-item now"><span class="dot"></span><div><div class="cat">api</div><div class="what">Server-side image decoding (pure-JS PNG) + fetch-by-URL input</div><div class="why">API users stop needing a browser-side decode step.</div></div></li>
+        <li class="rm-item now"><span class="dot"></span><div><div class="cat">quality</div><div class="what">Alpha matting for fine hair strands (guided filter refinement)</div><div class="why">Decontamination shipped in v0.3; matting is the remaining hair-edge step.</div></div></li>
+        <li class="rm-item now"><span class="dot"></span><div><div class="cat">api</div><div class="what">Fetch-by-URL input for the inference API (with SSRF guards)</div><div class="why">PNG decode shipped in v0.3; URL input is the last API ergonomics step.</div></div></li>
         <li class="rm-item now"><span class="dot"></span><div><div class="cat">performance</div><div class="what">WebGPU execution provider when available (jsep WASM build)</div><div class="why">10× faster masks on modern GPUs; falls back to WASM automatically.</div></div></li>
-        <li class="rm-item now"><span class="dot"></span><div><div class="cat">reliability</div><div class="what">PWA: service worker so tools keep working offline after first load</div><div class="why">Flaky networks stop blocking work.</div></div></li>
-        <li class="rm-item now"><span class="dot"></span><div><div class="cat">devex</div><div class="what">CI smoke test: assemble model, verify sha256, run one inference, diff against reference mask</div><div class="why">Catches model/runtime regressions before release.</div></div></li>
+        <li class="rm-item now"><span class="dot"></span><div><div class="cat">features</div><div class="what">Batch on the server: multi-image ZIP endpoint for headless pipelines</div><div class="why">Mirrors the browser batch mode for API users.</div></div></li>
       </ul>
     </div>
 

@@ -200,6 +200,15 @@ header.site nav a.navlink.active { color: var(--accent); background: var(--accen
 .progress { height: 6px; border-radius: 999px; background: var(--panel-2); overflow: hidden; }
 .progress > div { height: 100%; width: 0%; background: linear-gradient(90deg, var(--accent), var(--accent-2)); transition: width .15s; }
 .kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 5px; padding: 1px 5px; background: var(--panel-2); }
+.batchgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 10px; }
+.bitem { position: relative; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); overflow: hidden; display: flex; flex-direction: column; }
+.bthumb { width: 100%; height: 96px; object-fit: cover; display: block; }
+.bmeta { padding: 6px 8px; display: flex; flex-direction: column; gap: 2px; }
+.bname { font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bstatus { font-size: 11px; font-family: var(--mono); color: var(--muted); }
+.bstatus.done { color: var(--ok); }
+.bstatus.error { color: var(--danger); }
+.bitem .iconbtn { position: absolute; top: 6px; right: 6px; padding: 2px 8px; background: color-mix(in srgb, var(--panel) 85%, transparent); }
 footer.site { border-top: 1px solid var(--border); padding: 22px 0 34px; color: var(--muted); font-size: 13px; }
 footer.site .wrap { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; }
 .hidden { display: none !important; }

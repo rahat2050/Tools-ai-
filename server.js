@@ -18,6 +18,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import os from 'node:os';
+import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -183,6 +184,117 @@ function rgbaToInput(rgba, w, h) {
   return data;
 }
 
+/* ------------------------------------------------------- pure-JS PNG decode */
+/** Decode 8/16-bit, non-interlaced PNG (color types 0/2/3/6) to RGBA8. */
+function decodePNG(buf) {
+  const bad = (m) => Object.assign(new Error(m), { code: 400 });
+  if (buf.length < 8 || buf.readUInt32BE(0) !== 0x89504e47) throw bad('not a PNG');
+  let off = 8;
+  let ihdr = null;
+  let plte = null;
+  let trns = null;
+  const idat = [];
+  while (off + 8 <= buf.length) {
+    const len = buf.readUInt32BE(off);
+    const type = buf.toString('ascii', off + 4, off + 8);
+    const data = buf.subarray(off + 8, off + 8 + len);
+    if (type === 'IHDR') {
+      ihdr = { w: data.readUInt32BE(0), h: data.readUInt32BE(4), depth: data[8], ct: data[9], interlace: data[12] };
+    } else if (type === 'PLTE') plte = Buffer.from(data);
+    else if (type === 'tRNS') trns = Buffer.from(data);
+    else if (type === 'IDAT') idat.push(Buffer.from(data));
+    else if (type === 'IEND') break;
+    off += 12 + len;
+  }
+  if (!ihdr) throw bad('PNG missing IHDR');
+  const { w, h, depth, ct, interlace } = ihdr;
+  if (interlace) throw bad('interlaced PNG not supported');
+  if (![1, 2, 4, 8, 16].includes(depth)) throw bad('PNG bit depth ' + depth + ' not supported');
+  const channels = { 0: 1, 2: 3, 3: 1, 6: 4 }[ct];
+  if (!channels) throw bad('PNG color type ' + ct + ' not supported');
+  if (!w || !h || w * h > MAX_INFER_PIXELS) throw bad('PNG dimensions too large');
+
+  const raw = zlib.inflateSync(Buffer.concat(idat));
+  const bytesPerSample = Math.max(1, depth / 8); // 1 for depth<8 (packed), 1 or 2
+  const rowBytes = Math.ceil((w * channels * depth) / 8); // packed scanline bytes
+  const bpp = Math.max(1, Math.floor((channels * depth) / 8)); // filter unit in bytes
+  if (raw.length < h * (rowBytes + 1)) throw bad('PNG data truncated');
+
+  // unfilter scanlines (operates on the packed byte stream, per PNG spec)
+  const unf = Buffer.alloc(h * rowBytes);
+  let prev = Buffer.alloc(rowBytes);
+  for (let y = 0; y < h; y++) {
+    const base = y * (rowBytes + 1);
+    const filter = raw[base];
+    const line = raw.subarray(base + 1, base + 1 + rowBytes);
+    const cur = unf.subarray(y * rowBytes, (y + 1) * rowBytes);
+    for (let x = 0; x < rowBytes; x++) {
+      const a = x >= bpp ? cur[x - bpp] : 0;
+      const b = prev[x];
+      const c = x >= bpp ? prev[x - bpp] : 0;
+      let v = line[x];
+      if (filter === 1) v = (v + a) & 255;
+      else if (filter === 2) v = (v + b) & 255;
+      else if (filter === 3) v = (v + ((a + b) >> 1)) & 255;
+      else if (filter === 4) {
+        const p = a + b - c;
+        const pa = Math.abs(p - a);
+        const pb = Math.abs(p - b);
+        const pc = Math.abs(p - c);
+        v = (v + (pa <= pb && pa <= pc ? a : pb <= pc ? b : c)) & 255;
+      } else if (filter !== 0) throw bad('PNG filter ' + filter);
+      cur[x] = v;
+    }
+    prev = Buffer.from(cur);
+  }
+
+  // normalize to one 8-bit sample per channel
+  const smp = Buffer.alloc(w * h * channels);
+  for (let i = 0; i < w * h * channels; i++) {
+    if (depth === 16) smp[i] = unf[i * 2 + 1]; // high byte
+    else if (depth === 8) smp[i] = unf[i];
+    else {
+      // sub-byte: pack bits MSB-first across the scanline
+      const px = Math.floor(i / channels);
+      const ch = i % channels;
+      const bitPos = (px * channels + ch) * depth;
+      const byteIdx = bitPos >> 3;
+      const shift = 8 - depth - (bitPos & 7);
+      smp[i] = (unf[byteIdx] >> shift) & ((1 << depth) - 1);
+    }
+  }
+
+  // expand to RGBA8
+  const rgba = Buffer.alloc(w * h * 4);
+  for (let i = 0; i < w * h; i++) {
+    const di = i * 4;
+    if (ct === 0) {
+      const g = smp[i];
+      rgba[di] = rgba[di + 1] = rgba[di + 2] = g;
+      rgba[di + 3] = 255;
+    } else if (ct === 2) {
+      rgba[di] = smp[i * 3];
+      rgba[di + 1] = smp[i * 3 + 1];
+      rgba[di + 2] = smp[i * 3 + 2];
+      rgba[di + 3] = 255;
+    } else if (ct === 6) {
+      rgba[di] = smp[i * 4];
+      rgba[di + 1] = smp[i * 4 + 1];
+      rgba[di + 2] = smp[i * 4 + 2];
+      rgba[di + 3] = smp[i * 4 + 3];
+    } else {
+      // palette
+      const idx = smp[i];
+      if (!plte || idx * 3 + 2 >= plte.length) throw bad('PNG palette mismatch');
+      rgba[di] = plte[idx * 3];
+      rgba[di + 1] = plte[idx * 3 + 1];
+      rgba[di + 2] = plte[idx * 3 + 2];
+      rgba[di + 3] = trns && idx < trns.length ? trns[idx] : 255;
+    }
+  }
+  return { w, h, rgba };
+}
+
 /* ------------------------------------------------------- request handlers */
 function readBody(req, limit) {
   return new Promise((resolve, reject) => {
@@ -203,14 +315,26 @@ function readBody(req, limit) {
 }
 
 async function handleInfer(req, res, url) {
-  const w = Number(url.searchParams.get('w'));
-  const h = Number(url.searchParams.get('h'));
-  if (!Number.isInteger(w) || !Number.isInteger(h) || w <= 0 || h <= 0 || w * h > MAX_INFER_PIXELS) {
-    return sendJSON(res, 400, { error: 'valid ?w=&h= required (max ' + MAX_INFER_PIXELS + ' px)' });
-  }
-  const rgba = await readBody(req, w * h * 4 + 1024);
-  if (rgba.length !== w * h * 4) {
-    return sendJSON(res, 400, { error: `expected ${w * h * 4} bytes of RGBA, got ${rgba.length}` });
+  const ctype = String(req.headers['content-type'] || '').split(';')[0].trim();
+  let w;
+  let h;
+  let rgba;
+  if (ctype === 'image/png') {
+    const body = await readBody(req, MAX_INFER_PIXELS * 4 + 1024 * 1024);
+    const decoded = decodePNG(body);
+    w = decoded.w;
+    h = decoded.h;
+    rgba = decoded.rgba;
+  } else {
+    w = Number(url.searchParams.get('w'));
+    h = Number(url.searchParams.get('h'));
+    if (!Number.isInteger(w) || !Number.isInteger(h) || w <= 0 || h <= 0 || w * h > MAX_INFER_PIXELS) {
+      return sendJSON(res, 400, { error: 'valid ?w=&h= required (max ' + MAX_INFER_PIXELS + ' px), or POST image/png' });
+    }
+    rgba = await readBody(req, w * h * 4 + 1024);
+    if (rgba.length !== w * h * 4) {
+      return sendJSON(res, 400, { error: `expected ${w * h * 4} bytes of RGBA, got ${rgba.length}` });
+    }
   }
   const t0 = Date.now();
   const maskU16 = await queueInfer(async () => {
@@ -272,7 +396,7 @@ const server = http.createServer(async (req, res) => {
         return sendJSON(res, 200, {
           ok: true,
           service: 'tools-ai',
-          version: '0.2.0',
+          version: '0.3.0',
           uptimeSec: Math.round((Date.now() - stats.startedAt) / 1000),
           isolation: { crossOriginIsolatedHint: true },
           engine: engineInfo,

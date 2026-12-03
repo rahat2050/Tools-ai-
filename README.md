@@ -20,8 +20,9 @@ Requires Node ≥ 18. No npm install — the server has zero dependencies.
 |-------|----------|
 | Global | language (EN/বাংলা), theme, model caching on/off + cache clear, settings export/import/reset |
 | Per tool | enable/disable the tool entirely; every parameter via a schema-driven drawer |
-| Per run | run mode (auto / local WASM / server API), WASM threads, threshold, edge feather, alpha gamma, background, export format + quality, output size cap, mask presets |
-| API | `POST /api/infer/remove-bg` for headless/batch use |
+| Per run | run mode (auto / local WASM / server API), WASM threads, threshold, edge feather, alpha gamma, edge decontamination, background, export format + quality, output size cap, mask presets |
+| Batch | queue up to 12 images, sequential inference with per-item status, one-click ZIP download |
+| API | `POST /api/infer/remove-bg` (raw RGBA or PNG) for headless/batch use |
 
 Settings live in `localStorage` only. Nothing is uploaded unless you pick Server mode.
 
@@ -30,7 +31,8 @@ Settings live in `localStorage` only. Nothing is uploaded unless you pick Server
 ```
 server.js               zero-dependency HTTP server: static app, model assembly, inference API
 config/tools.json       tool registry + settings schema + presets (single source of truth)
-public/                 static web app (dashboard, tool pages, roadmap)
+public/                 static web app (dashboard, tool pages, roadmap, service worker)
+public/sw.js            PWA service worker: offline shell + runtime-binary cache
 public/vendor/          onnxruntime-web 1.31.1 browser bundle (wasm EP)
 v1/                     versioned assets: isnet-small.onnx split in 3 parts + ORT WASM runtime + manifest.json
 vendor/                   onnxruntime-web node entry + ort-common used by the server-side engine
@@ -44,7 +46,7 @@ docs/IMPROVEMENTS.md    the service improvement roadmap
 | GET | `/api/health` | — | service, engine, model-cache and request stats |
 | GET | `/api/tools` | — | tool registry (config/tools.json) |
 | GET | `/v1/isnet-small.onnx` | — | 3-part model assembled + sha256-verified (42 MB) |
-| POST | `/api/infer/remove-bg?w=&h=` | raw RGBA bytes, `w×h×4` | `application/octet-stream`, uint16 mask `1024×1024` (value/65535 = foreground probability) |
+| POST | `/api/infer/remove-bg?w=&h=` | raw RGBA bytes (`w×h×4`), **or** `Content-Type: image/png` with the PNG body | `application/octet-stream`, uint16 mask `1024×1024` (value/65535 = foreground probability) |
 
 Example (client decodes+stretches to 1024², server runs the model):
 

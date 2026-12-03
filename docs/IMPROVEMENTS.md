@@ -18,28 +18,36 @@ Status legend: ✅ shipped · 🚧 in progress / next · ⏳ later.
 | 9 | security | ✅ COOP/COEP headers (required by threaded WASM), strict CSP, nosniff, path-traversal guards, zero npm dependencies | Small attack surface; no supply chain to poison |
 | 10 | reliability | ✅ `/api/health` + request/inference counters + structured logs | Observability without a metrics stack |
 
-## v0.3 — in progress / next
+## v0.3.0 — shipped
 
 | # | Area | Improvement | Why it matters |
 |---|------|-------------|----------------|
-| 11 | features | 🚧 Batch mode: queue several images, one-click ZIP export | Most requested workflow for product photos |
-| 12 | quality | 🚧 Edge refinement: color decontamination + optional alpha matting for hair | Removes background fringe on cut edges |
-| 13 | features | 🚧 Second model: 2×/4× ESPCN upscaler on the same runtime → "Image Upscaler" goes live | Reuses ORT plumbing; first planned registry tool |
-| 14 | api | 🚧 Server-side image decoding (pure-JS PNG) + fetch-by-URL input | API users skip the browser-side decode step |
-| 15 | performance | 🚧 WebGPU execution provider when available (jsep WASM build) | ~10× faster masks on modern GPUs; auto-fallback to WASM |
-| 16 | reliability | 🚧 PWA service worker so tools work offline after first load | Flaky networks stop blocking work |
-| 17 | devex | 🚧 CI smoke test: assemble model, verify sha256, run one inference, diff vs reference mask | Catches model/runtime regressions pre-release |
+| 11 | features | ✅ Batch mode: queue up to 12 images, sequential inference, per-item status, one-click ZIP export | Product-photo workflows without one upload per image |
+| 12 | quality | ✅ Edge decontamination: background-colour fringe removed from semi-transparent edge pixels | Cuts no longer carry a halo of the old background |
+| 13 | api | ✅ Server accepts `image/png` directly (pure-JS PNG decoder: 8/16-bit, non-interlaced, color types 0/2/3/6) | API users upload files, not decoded pixel buffers |
+| 14 | reliability | ✅ PWA: service worker precaches app shell + runtime binaries; offline after first visit | Flaky networks stop blocking work |
+| 15 | devex | ✅ CI: GitHub Actions runs syntax checks + model/inference smoke test on every push | Regressions fail the build before release |
+
+## v0.4 — in progress / next
+
+| # | Area | Improvement | Why it matters |
+|---|------|-------------|----------------|
+| 16 | features | 🚧 Second model: 2×/4× ESPCN upscaler on the same runtime → "Image Upscaler" goes live | Reuses ORT plumbing; first planned registry tool |
+| 17 | quality | 🚧 Alpha matting for fine hair strands (guided filter refinement) | Decontamination shipped; matting is the remaining hair-edge step |
+| 18 | api | 🚧 Fetch-by-URL input for the inference API (with SSRF guards) | PNG decode shipped; URL input is the last ergonomics step |
+| 19 | performance | 🚧 WebGPU execution provider when available (jsep WASM build) | ~10× faster masks on modern GPUs; auto-fallback to WASM |
+| 20 | features | 🚧 Server-side batch: multi-image ZIP endpoint for headless pipelines | Mirrors browser batch mode for API users |
 
 ## v0.4+ — later
 
 | # | Area | Improvement | Why it matters |
 |---|------|-------------|----------------|
-| 18 | features | ⏳ ID Photo Maker + Face/Plate Blur (registry entries reserved) | Composites built on segmentation |
-| 19 | performance | ⏳ Tiled/streaming inference above 40 MP | Keeps memory flat on huge inputs |
-| 20 | platform | ⏳ Optional accounts with encrypted settings sync; metered hosting for server inference | Cross-device convenience without losing local-first privacy |
-| 21 | platform | ⏳ Plugin SDK for third-party tools on the verified runtime | Registry becomes an ecosystem |
-| 22 | infra | ⏳ CDN for model assets + Docker image for self-hosting | Faster cold starts; one-command deploy |
-| 23 | quality | ⏳ WCAG AA accessibility audit + opt-in perf telemetry | Usable by everyone; measured performance |
+| 21 | features | ⏳ ID Photo Maker + Face/Plate Blur (registry entries reserved) | Composites built on segmentation |
+| 22 | performance | ⏳ Tiled/streaming inference above 40 MP | Keeps memory flat on huge inputs |
+| 23 | platform | ⏳ Optional accounts with encrypted settings sync; metered hosting for server inference | Cross-device convenience without losing local-first privacy |
+| 24 | platform | ⏳ Plugin SDK for third-party tools on the verified runtime | Registry becomes an ecosystem |
+| 25 | infra | ⏳ CDN for model assets + Docker image for self-hosting | Faster cold starts; one-command deploy |
+| 26 | quality | ⏳ WCAG AA accessibility audit + opt-in perf telemetry | Usable by everyone; measured performance |
 
 ## How to add an item
 
