@@ -46,8 +46,12 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== location.origin) return;
 
-  // heavy runtime binaries: cache-first
-  if (url.pathname.startsWith('/v1/') || url.pathname.startsWith('/vendor/')) {
+  // heavy runtime binaries: cache-first.
+  // NOTE: the assembled model (/v1/isnet-small.onnx) is deliberately excluded —
+  // the app owns it in 'toolsai-model-v1' with progress UI; caching it here too would double storage.
+  const isRuntimeBinary =
+    url.pathname.startsWith('/vendor/') || (url.pathname.startsWith('/v1/') && /\.(wasm|mjs)$/.test(url.pathname));
+  if (isRuntimeBinary) {
     event.respondWith(
       (async () => {
         const cache = await caches.open(RUNTIME_CACHE);
