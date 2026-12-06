@@ -597,20 +597,44 @@ function decodeJPEG(buf) {
     }
   }
 
-  /* ---- marker loop ---- */
-  let pos = 2;
-  while (pos + 1 < buf.length) {
-    if (buf[pos] !== 0xff) { pos++; continue; }
-    const marker = buf[pos + 1];
-    if (marker === 0xff) { pos++; continue; } // fill byte
-    if (marker === 0x00) { pos += 2; continue; } // stuffed byte outside a scan
-    pos += 2;
+  /* ---- marker loop (pre-scanned index) ----
+   * Progressive JPEGs may have DHT/DQT markers interleaved between SOS scans.
+   * The bit reader can consume marker bytes as scan data (treating 0xFF XX as
+   * unstuffed data), so using reader.pos to find the next marker would skip
+   * over intervening DHT/DQT markers. Pre-scanning all marker positions avoids
+   * this problem entirely.
+   */
+  const markers = [];
+  let mp = 2;
+  while (mp + 1 < buf.length) {
+    if (buf[mp] !== 0xff) { mp++; continue; }
+    const m = buf[mp + 1];
+    if (m === 0xff) { mp++; continue; } // fill byte
+    if (m === 0x00) { mp += 2; continue; } // stuffed byte
+    const mpos = mp;
+    mp += 2;
+    if (m === 0xd9) { markers.push({ pos: mpos, marker: m }); break; } // EOI
+    if ((m >= 0xd0 && m <= 0xd7) || m === 0x01) continue; // RST / TEM
+    if (mp + 2 > buf.length) break;
+    const segLen = buf.readUInt16BE(mp);
+    markers.push({ pos: mpos, marker: m, segLen, data: mp });
+    mp += segLen;
+  }
+
+  let mi = 0;
+  while (mi < markers.length) {
+    const mrk = markers[mi];
+    const marker = mrk.marker;
+    const mpos = mrk.pos;
+
     if (marker === 0xd9) break; // EOI
-    if ((marker >= 0xd0 && marker <= 0xd7) || marker === 0x01) continue; // RST / TEM
-    if (pos + 2 > buf.length) break;
-    const segLen = buf.readUInt16BE(pos);
-    if (segLen < 2 || pos + segLen > buf.length) throw bad('truncated JPEG segment');
-    const seg = buf.subarray(pos + 2, pos + segLen);
+
+    let seg;
+    if (mrk.segLen !== undefined) {
+      // mrk.data points to the segment length field; skip it to get the data
+      seg = buf.subarray(mrk.data + 2, mrk.data + mrk.segLen);
+    }
+
     if (marker === 0xdb) { // DQT
       let p = 0;
       while (p < seg.length) {
@@ -621,7 +645,7 @@ function decodeJPEG(buf) {
         for (let i = 0; i < 64; i++) {
           const v = pq === 0 ? seg[p++] : seg.readUInt16BE(p);
           if (pq !== 0) p += 2;
-          tab[ZIGZAG[i]] = v; // stream order is zigzag; store raster
+          tab[ZIGZAG[i]] = v;
         }
         qt[tq] = tab;
       }
@@ -662,24 +686,20 @@ function decodeJPEG(buf) {
         c.scanned = false;
       }
     } else if (marker === 0xee && seg.length >= 12 && seg.toString('ascii', 0, 5) === 'Adobe') {
-      adobe = seg[11]; // color transform: 0=RGB/CMYK, 1=YCbCr, 2=YCCK
-    } else if (marker === 0xda) { // SOS: decode the scan, then resume after it
+      adobe = seg[11];
+    } else if (marker === 0xda) { // SOS: decode the scan
       const ns = seg[0];
       const scanComps = [];
       for (let i = 0; i < ns; i++) scanComps.push({ cs: seg[1 + i * 2], td: seg[2 + i * 2] >> 4, ta: seg[2 + i * 2] & 15 });
       const header = { comps: scanComps, ss: seg[1 + ns * 2], se: seg[2 + ns * 2], ah: seg[3 + ns * 2] >> 4, al: seg[3 + ns * 2] & 15 };
-      const reader = makeReader(pos + segLen);
+      const reader = makeReader(mrk.data + mrk.segLen);
       decodeScan(reader, header);
       scansDone++;
-      pos = reader.pos;
-      // Advance to the next real marker: skip stuffed 0xFF00 bytes that may appear
-      // after the scan's entropy-coded data.
-      while (pos + 1 < buf.length && !(buf[pos] === 0xff && buf[pos + 1] !== 0x00)) pos++;
-      continue;
     } else if (marker >= 0xc1 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc && marker !== 0xc9) {
       throw bad('unsupported JPEG SOF marker 0x' + marker.toString(16));
     }
-    pos += segLen;
+
+    mi++;
   }
   if (!sof) throw bad('JPEG missing SOF');
   if (sof.precision !== 8) throw bad('only 8-bit JPEG supported');
