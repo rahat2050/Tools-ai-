@@ -9,6 +9,9 @@
  *   GET  /api/tools               tool registry (server-side config)
  *   GET  /v1/isnet-small.onnx     3-part model assembled + sha256-verified
  *   POST /api/infer/remove-bg     raw RGBA bytes -> uint16 saliency mask (1024x1024)
+ *                                 also: image/png body, or JSON {"url": "https://…"}
+ *   POST /api/infer/remove-bg/batch  JSON {"items":[{"url"|"png"}]} -> ZIP of cutouts
+ *   POST /api/fetch-image         JSON {"url": "https://…"} -> image bytes (SSRF-guarded)
  *
  * Run: node server.js   (PORT / THREADS env optional)
  */
@@ -19,7 +22,10 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import os from 'node:os';
 import zlib from 'node:zlib';
+import dns from 'node:dns/promises';
+import net from 'node:net';
 import { fileURLToPath } from 'node:url';
+import { makeZip, crc32 } from './public/js/zip.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(ROOT, 'public');
@@ -295,6 +301,762 @@ function decodePNG(buf) {
   return { w, h, rgba };
 }
 
+/* ------------------------------------------------------- pure-JS JPEG decode */
+/** Zigzag scan order: ZIGZAG[k] = raster index of the k-th coefficient. */
+const ZIGZAG = [
+  0, 1, 8, 16, 9, 2, 3, 10, 17, 24, 32, 25, 18, 11, 4, 5, 12, 19, 26, 33, 40, 48, 41, 34, 27, 20, 13, 6, 7, 14, 21, 28,
+  35, 42, 49, 56, 57, 50, 43, 36, 29, 22, 15, 23, 30, 37, 44, 51, 58, 59, 52, 45, 38, 31, 39, 46, 53, 60, 61, 54, 47, 55, 62, 63,
+];
+
+/** Decode baseline & progressive JPEG (8-bit, 1 or 3 components, any sampling) to RGBA8. */
+function decodeJPEG(buf) {
+  const bad = (m) => Object.assign(new Error(m), { code: 400 });
+  if (buf.length < 4 || buf[0] !== 0xff || buf[1] !== 0xd8) throw bad('not a JPEG');
+
+  /* entropy bit reader: handles 0xFF00 stuffing, fill bytes, restart markers */
+  function makeReader(start) {
+    let pos = start;
+    let acc = 0;
+    let nbits = 0;
+    let marker = 0; // 0xD0-0xD7 restart, or other end-of-scan marker byte
+    function loadByte() {
+      if (pos >= buf.length) return 0xff; // EOF: pad with 1 bits
+      const b = buf[pos];
+      if (b !== 0xff) { pos++; return b; }
+      const nb = pos + 1 < buf.length ? buf[pos + 1] : 0xff;
+      if (nb === 0x00) { pos += 2; return 0xff; } // stuffed byte: 0xFF 0x00 -> 0xFF
+      if (nb === 0xff) { pos += 2; return 0xff; } // fill byte 0xFF 0xFF: skip both, return one 0xFF
+      // Unstuffed 0xFF in scan data: some encoders emit 0xFF XX without stuffing.
+      // Treat as stuffed data (skip XX, return 0xFF) rather than a marker, so the
+      // bit stream continues correctly. Real markers are handled by the caller.
+      pos += 2;
+      return 0xff;
+    }
+    function fill() {
+      while (nbits <= 24) {
+        const b = loadByte();
+        if (b < 0) return;
+        acc = (acc << 8) | b;
+        nbits += 8;
+      }
+    }
+    return {
+      get marker() { return marker; },
+      get pos() { return pos; },
+      get nbits() { return nbits; },
+      bits(n) {
+        if (n === 0) return 0;
+        if (nbits < n) fill();
+        if (nbits < n) { // marker / EOF reached: pad with 1 bits (JPEG convention)
+          acc = (acc << (n - nbits)) | ((1 << (n - nbits)) - 1);
+          nbits = n;
+        }
+        const v = (acc >>> (nbits - n)) & ((1 << n) - 1);
+        nbits -= n;
+        acc &= nbits ? (1 << nbits) - 1 : 0;
+        return v;
+      },
+      restart() {
+        nbits = 0; // drop encoder's 1-bit padding to the byte boundary
+        acc = 0;
+        // Advance to the restart marker (0xFFD0-0xFFD7), skipping any stuffed 0xFF00 bytes
+        while (pos + 1 < buf.length) {
+          if (buf[pos] === 0xff && buf[pos + 1] >= 0xd0 && buf[pos + 1] <= 0xd7) {
+            marker = buf[pos + 1];
+            pos += 2;
+            break;
+          }
+          pos++;
+        }
+        if (!(marker >= 0xd0 && marker <= 0xd7)) throw bad('expected restart marker in JPEG');
+        marker = 0;
+      },
+    };
+  }
+
+  function buildHuff(counts, symbols) {
+    const map = new Map();
+    let code = 0;
+    let k = 0;
+    for (let len = 1; len <= 16; len++) {
+      for (let i = 0; i < counts[len - 1]; i++) {
+        map.set((len << 16) | code, symbols[k++]);
+        code++;
+      }
+      code <<= 1;
+    }
+    return map;
+  }
+  function decodeSym(reader, map) {
+    let code = 0;
+    for (let len = 1; len <= 16; len++) {
+      code = (code << 1) | reader.bits(1);
+      const s = map.get((len << 16) | code);
+      if (s !== undefined) return s;
+    }
+    // Lenient: treat undecodable as EOB r=0 instead of throwing
+    return 0;
+  }
+  function receiveExtend(reader, s) {
+    if (s === 0) return 0;
+    const u = reader.bits(s);
+    return u < (1 << (s - 1)) ? u - ((1 << s) - 1) : u;
+  }
+
+  const qt = []; // quantization tables, raster order
+  const dcTabs = [];
+  const acTabs = [];
+  let restartInterval = 0;
+  let sof = null;
+  let adobe = -1;
+  let scansDone = 0;
+  let maxH = 1, maxV = 1, mcusX = 1, mcusY = 1; // set when SOF is parsed
+
+  /* ---- scan decoding (baseline interleaved + progressive single-component) ---- */
+    function decodeScan(reader, header) {
+    const { comps, ss, se, ah, al } = header;
+    const blk = new Int16Array(64);
+    // Progressive single-component scans are DC-only (se=0) or AC-only (ss>0).
+    // A 1-component scan with ss=0,se=63 is a baseline interleaved scan (grayscale).
+    if (comps.length === 1 && !(ss === 0 && se === 63)) {
+      const c = sof.comps.find((x) => x.id === comps[0].cs);
+      if (!c) throw bad('JPEG scan references unknown component');
+      const dcTab = dcTabs[comps[0].td];
+      const acTab = se > 0 ? acTabs[comps[0].ta] : null; // AC table only needed for AC scans
+      if (!dcTab) throw bad('JPEG missing Huffman table');
+      if (se > 0 && !acTab) throw bad('JPEG missing Huffman table');
+      if (ss === 0 && ah === 0) c.dcPred = 0;
+      const totalBlocks = c.blocksX * c.blocksY;
+      let eobrun = 0;
+      for (let b = 0; b < totalBlocks; b++) {
+        const base = b * 64;
+        if (ss === 0) {
+          if (ah === 0) {
+            const s = decodeSym(reader, dcTab);
+            c.dcPred += receiveExtend(reader, s);
+            c.coef[base] = c.dcPred >> al; // store quantized >> al (arithmetic shift preserves sign)
+          } else {
+            // DC refinement: shift left and add 1 refinement bit
+            c.coef[base] = (c.coef[base] << 1) | reader.bits(1);
+          }
+        } else if (ah === 0) {
+          // AC first scan
+          if (eobrun > 0) {
+            eobrun--;
+          } else {
+            let k = ss;
+            while (k <= se) {
+              const rs = decodeSym(reader, acTab);
+              const r = rs >> 4;
+              const s = rs & 15;
+              if (s === 0) {
+                if (r < 15) { // EOB run
+                  eobrun = (1 << r) + (r ? reader.bits(r) : 0);
+                  eobrun--; // current block is part of the run
+                  break;
+                }
+                k += 16; // ZRL
+              } else {
+                k += r;
+                if (k > se) throw bad('corrupt JPEG AC data');
+                c.coef[base + ZIGZAG[k]] = receiveExtend(reader, s) >> al;
+                k++;
+              }
+            }
+          }
+        } else {
+          // AC refinement scan: coef holds mag >> al from the first scan.
+          // Per the JPEG spec: at each position from ss to se, if the coefficient
+          // is already nonzero (from a previous scan), refine it with 1 bit.
+          // If it is zero, decode a Huffman symbol for a run of zeros followed
+          // by a new coefficient (or EOB/ZRL).
+          // An EOB run means no more coefficient data for the rest of this block
+          // and the next N blocks — skip those blocks entirely (no refinement bits).
+          let k = ss;
+          if (eobrun > 0) {
+            eobrun--;
+          } else {
+            while (k <= se) {
+              const v0 = c.coef[base + ZIGZAG[k]];
+              if (v0 !== 0) {
+                // Existing nonzero coefficient: refine with 1 bit
+                c.coef[base + ZIGZAG[k]] = (v0 << 1) | reader.bits(1);
+                k++;
+              } else {
+                // Zero coefficient: decode Huffman symbol for the run
+                const rs = decodeSym(reader, acTab);
+                const r = rs >> 4;
+                const s = rs & 15;
+                if (s === 0) {
+                  if (r < 15) { // EOB run
+                    eobrun = (1 << r) + (r ? reader.bits(r) : 0);
+                    eobrun--; // current block is part of the run
+                    break; // skip remaining positions in this block
+                  }
+                  // ZRL: 16 zero positions, refining any nonzeros along the way
+                  let z = 16;
+                  while (z > 0 && k <= se) {
+                    const v = c.coef[base + ZIGZAG[k]];
+                    if (v !== 0) { c.coef[base + ZIGZAG[k]] = (v << 1) | reader.bits(1); k++; }
+                    else { z--; k++; if (z === 0) break; }
+                  }
+                } else {
+                  // s > 0: r zeros starting at position k, then new coefficient at position k+r
+                  // Refine any nonzero coefficients encountered while skipping zeros.
+                  let skipped = 0;
+                  while (skipped < r) {
+                    if (k > se) break; // end of scan range: treat as EOB
+                    const v = c.coef[base + ZIGZAG[k]];
+                    if (v !== 0) { c.coef[base + ZIGZAG[k]] = (v << 1) | reader.bits(1); k++; }
+                    else { skipped++; k++; }
+                  }
+                  if (k > se) {
+                    // End of scan range: consume coefficient bits to keep reader synced
+                    if (s === 1) reader.bits(1); else receiveExtend(reader, s);
+                    break;
+                  }
+                  const newCoef = s === 1 ? (reader.bits(1) ? 1 : -1) : receiveExtend(reader, s);
+                  c.coef[base + ZIGZAG[k]] = newCoef;
+                  k++;
+                }
+              }
+            }
+          }
+        }
+        if (restartInterval > 0 && (b + 1) % restartInterval === 0 && b + 1 < totalBlocks) {
+          c.dcPred = 0;
+          reader.restart();
+        }
+      }
+      c.scanned = true;
+      return;
+    }
+
+    // interleaved scan (baseline): MCUs in raster order, all components
+    const scanComps = comps.map((sc) => {
+      const c = sof.comps.find((x) => x.id === sc.cs);
+      if (!c) throw bad('JPEG scan references unknown component');
+      const dcTab = dcTabs[sc.td];
+      const acTab = se > 0 ? acTabs[sc.ta] : null; // AC table only needed for AC scans
+      if (!dcTab) throw bad('JPEG missing Huffman table');
+      if (se > 0 && !acTab) throw bad('JPEG missing Huffman table');
+      c.dcPred = 0;
+      c.scanned = true;
+      return { c, dcTab, acTab };
+    });
+
+
+
+    let mcuCount = 0;
+    for (let my = 0; my < mcusY; my++) {
+      for (let mx = 0; mx < mcusX; mx++) {
+        for (const { c, dcTab, acTab } of scanComps) {
+          for (let j = 0; j < c.v; j++) {
+            for (let i = 0; i < c.h; i++) {
+              const bx = mx * c.h + i;
+              const by = my * c.v + j;
+              const base = (by * c.blocksX + bx) * 64;
+              if (ss === 0 && ah > 0) {
+                // DC refinement scan: shift in 1 refinement bit, DC only
+                c.coef[base] = (c.coef[base] << 1) | reader.bits(1);
+              } else {
+                blk.fill(0);
+                const s = decodeSym(reader, dcTab);
+                const dcVal = receiveExtend(reader, s);
+                c.dcPred += dcVal;
+                blk[0] = c.dcPred;
+                if (se > 0) {
+                  let k = 1;
+                  while (k <= 63) {
+                    const rs = decodeSym(reader, acTab);
+                    const r = rs >> 4;
+                    const sz = rs & 15;
+                    if (sz === 0) {
+                      if (r < 15) break; // EOB
+                      k += 16; // ZRL (may run past 63 -> block done)
+                    } else {
+                      k += r;
+                      if (k > 63) throw bad('corrupt JPEG AC data');
+                      const acv = receiveExtend(reader, sz);
+                      blk[ZIGZAG[k]] = acv;
+                      k++;
+                    }
+                  }
+                }
+                if (bx < c.blocksX && by < c.blocksY) c.coef.set(blk, base);
+              }
+            }
+          }
+        }
+        mcuCount++;
+        if (restartInterval > 0 && mcuCount % restartInterval === 0 && mcuCount < mcusX * mcusY) {
+          for (const { c } of scanComps) c.dcPred = 0;
+          reader.restart();
+        }
+      }
+    }
+  }
+
+  /* ---- marker loop ---- */
+  let pos = 2;
+  while (pos + 1 < buf.length) {
+    if (buf[pos] !== 0xff) { pos++; continue; }
+    const marker = buf[pos + 1];
+    if (marker === 0xff) { pos++; continue; } // fill byte
+    if (marker === 0x00) { pos += 2; continue; } // stuffed byte outside a scan
+    pos += 2;
+    if (marker === 0xd9) break; // EOI
+    if ((marker >= 0xd0 && marker <= 0xd7) || marker === 0x01) continue; // RST / TEM
+    if (pos + 2 > buf.length) break;
+    const segLen = buf.readUInt16BE(pos);
+    if (segLen < 2 || pos + segLen > buf.length) throw bad('truncated JPEG segment');
+    const seg = buf.subarray(pos + 2, pos + segLen);
+    if (marker === 0xdb) { // DQT
+      let p = 0;
+      while (p < seg.length) {
+        const pq = seg[p] >> 4;
+        const tq = seg[p] & 15;
+        p++;
+        const tab = new Uint16Array(64);
+        for (let i = 0; i < 64; i++) {
+          const v = pq === 0 ? seg[p++] : seg.readUInt16BE(p);
+          if (pq !== 0) p += 2;
+          tab[ZIGZAG[i]] = v; // stream order is zigzag; store raster
+        }
+        qt[tq] = tab;
+      }
+    } else if (marker === 0xc4) { // DHT
+      let p = 0;
+      while (p < seg.length) {
+        const cls = seg[p] >> 4;
+        const id = seg[p] & 15;
+        p++;
+        const counts = Array.from(seg.subarray(p, p + 16));
+        p += 16;
+        const total = counts.reduce((a, b) => a + b, 0);
+        const symbols = Array.from(seg.subarray(p, p + total));
+        p += total;
+        (cls === 0 ? dcTabs : acTabs)[id] = buildHuff(counts, symbols);
+      }
+    } else if (marker === 0xdd) { // DRI
+      restartInterval = seg.readUInt16BE(0);
+    } else if (marker === 0xc0 || marker === 0xc2) { // SOF0 / SOF2
+      const precision = seg[0];
+      const h = seg.readUInt16BE(1);
+      const w = seg.readUInt16BE(3);
+      const ncomp = seg[5];
+      const comps = [];
+      for (let i = 0; i < ncomp; i++) {
+        comps.push({ id: seg[6 + i * 3], h: seg[7 + i * 3] >> 4, v: seg[7 + i * 3] & 15, tq: seg[8 + i * 3] });
+      }
+      sof = { w, h, comps, progressive: marker === 0xc2, precision };
+      maxH = Math.max(...comps.map((c) => c.h));
+      maxV = Math.max(...comps.map((c) => c.v));
+      mcusX = Math.ceil(w / (8 * maxH));
+      mcusY = Math.ceil(h / (8 * maxV));
+      for (const c of comps) {
+        c.blocksX = Math.ceil(Math.ceil((w * c.h) / maxH) / 8);
+        c.blocksY = Math.ceil(Math.ceil((h * c.v) / maxV) / 8);
+        c.coef = new Int16Array(c.blocksX * c.blocksY * 64);
+        c.dcPred = 0;
+        c.scanned = false;
+      }
+    } else if (marker === 0xee && seg.length >= 12 && seg.toString('ascii', 0, 5) === 'Adobe') {
+      adobe = seg[11]; // color transform: 0=RGB/CMYK, 1=YCbCr, 2=YCCK
+    } else if (marker === 0xda) { // SOS: decode the scan, then resume after it
+      const ns = seg[0];
+      const scanComps = [];
+      for (let i = 0; i < ns; i++) scanComps.push({ cs: seg[1 + i * 2], td: seg[2 + i * 2] >> 4, ta: seg[2 + i * 2] & 15 });
+      const header = { comps: scanComps, ss: seg[1 + ns * 2], se: seg[2 + ns * 2], ah: seg[3 + ns * 2] >> 4, al: seg[3 + ns * 2] & 15 };
+      const reader = makeReader(pos + segLen);
+      decodeScan(reader, header);
+      scansDone++;
+      pos = reader.pos;
+      // Advance to the next real marker: skip stuffed 0xFF00 bytes that may appear
+      // after the scan's entropy-coded data.
+      while (pos + 1 < buf.length && !(buf[pos] === 0xff && buf[pos + 1] !== 0x00)) pos++;
+      continue;
+    } else if (marker >= 0xc1 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc && marker !== 0xc9) {
+      throw bad('unsupported JPEG SOF marker 0x' + marker.toString(16));
+    }
+    pos += segLen;
+  }
+  if (!sof) throw bad('JPEG missing SOF');
+  if (sof.precision !== 8) throw bad('only 8-bit JPEG supported');
+  if (!sof.w || !sof.h || sof.w * sof.h > MAX_INFER_PIXELS) throw bad('JPEG dimensions too large');
+  if (!scansDone) throw bad('JPEG missing SOS');
+  if (sof.comps.length === 4) throw bad('CMYK JPEG not supported');
+  if (sof.comps.length !== 1 && sof.comps.length !== 3) throw bad('unsupported JPEG component count');
+  for (const c of sof.comps) if (!c.scanned) throw bad('JPEG missing scan for a component');
+
+  return finishDecode();
+
+  function finishDecode() {
+    // float IDCT (separable, precomputed cosines)
+    const COS = [];
+    for (let i = 0; i < 8; i++) {
+      COS.push([]);
+      for (let j = 0; j < 8; j++) COS[i].push(Math.cos(((2 * i + 1) * j * Math.PI) / 16));
+    }
+    const CU = [Math.SQRT1_2, 1, 1, 1, 1, 1, 1, 1];
+    function idctBlock(coef, base, qtab, out, outOff, outStride) {
+      const tmp = new Array(64);
+      for (let i = 0; i < 64; i++) tmp[i] = coef[base + i] * qtab[i];
+      const rows = new Array(64);
+      for (let y = 0; y < 8; y++) {
+        for (let x = 0; x < 8; x++) {
+          let s = 0;
+          for (let u = 0; u < 8; u++) s += CU[u] * tmp[y * 8 + u] * COS[x][u];
+          rows[y * 8 + x] = s;
+        }
+      }
+      for (let y = 0; y < 8; y++) {
+        for (let x = 0; x < 8; x++) {
+          let s = 0;
+          for (let v = 0; v < 8; v++) s += CU[v] * rows[v * 8 + x] * COS[y][v];
+          const val = s / 4 + 128;
+          // libjpeg-style rounding: round half towards +infinity
+          const rounded = val < 0 ? 0 : val > 255 ? 255 : Math.floor(val + 0.5);
+          out[outOff + y * outStride + x] = rounded;
+        }
+      }
+    }
+
+    const { w, h } = sof;
+    for (const c of sof.comps) {
+      const qtab = qt[c.tq];
+      if (!qtab) throw bad('JPEG missing quantization table');
+      c.plane = new Uint8Array(c.blocksX * 8 * c.blocksY * 8);
+      for (let by = 0; by < c.blocksY; by++) {
+        for (let bx = 0; bx < c.blocksX; bx++) {
+          idctBlock(c.coef, (by * c.blocksX + bx) * 64, qtab, c.plane, by * c.blocksX * 64 + bx * 8, c.blocksX * 8);
+        }
+      }
+      c.coef = null;
+      c.pw = c.blocksX * 8;
+      c.colMap = new Int32Array(w);
+      for (let x = 0; x < w; x++) c.colMap[x] = Math.min(c.pw - 1, Math.floor((x * c.h) / maxH));
+      c.rowMap = new Int32Array(h);
+      for (let y = 0; y < h; y++) c.rowMap[y] = Math.min(c.blocksY * 8 - 1, Math.floor((y * c.v) / maxV));
+    }
+
+    const comps = sof.comps;
+    const isRGB = comps.length === 3 && (adobe === 0 || (comps[0].id === 82 && comps[1].id === 71 && comps[2].id === 66));
+    const clamp255 = (v) => (v < 0 ? 0 : v > 255 ? 255 : Math.round(v));
+    const rgba = Buffer.alloc(w * h * 4);
+
+    // Upsample a subsampled chroma plane to full resolution using libjpeg-style
+    // upsampling. Chroma sample j is centered at luma position j*R - (R-1)/2
+    // where R = hRatio/vRatio. For each output pixel, find the two nearest chroma
+    // samples and interpolate linearly by distance. This matches PIL/libjpeg.
+    // When hRatio/vRatio is 1 (4:4-4), the plane is already full-res: copy directly.
+    function upsamplePlane(plane, pw, ph, hRatio, vRatio, outW, outH) {
+      if (hRatio === 1 && vRatio === 1) {
+        // Already full resolution: copy directly
+        const out = new Uint8Array(outW * outH);
+        for (let y = 0; y < outH; y++) {
+          for (let x = 0; x < outW; x++) out[y * outW + x] = plane[y * pw + x];
+        }
+        return out;
+      }
+      const out = new Uint8Array(outW * outH);
+      // Libjpeg convention: chroma sample j is centered at output position
+      // j*R + (R-1)/2. Inverse: input_pos = output_pos/R - (R-1)/(2R).
+      // For R=2: input_pos = output_pos/2 - 0.25.
+      const xOff = hRatio === 2 ? 0.25 : 0;
+      const yOff = vRatio === 2 ? 0.25 : 0;
+      // Effective plane size (padded to block boundary may exceed actual need)
+      const effW = Math.ceil(outW / hRatio);
+      const effH = Math.ceil(outH / vRatio);
+      for (let y = 0; y < outH; y++) {
+        const cyPos = y / vRatio - yOff;
+        let jy = Math.floor(cyPos);
+        let fy;
+        if (jy < 0) { jy = 0; fy = 0; }
+        else if (jy >= effH - 1) { jy = effH - 1; fy = 1; }
+        else { fy = cyPos - jy; if (fy < 0) fy = 0; if (fy > 1) fy = 1; }
+        const fy0 = 1 - fy;
+        const fy1 = fy;
+        const rowOff0 = jy * pw;
+        const rowOff1 = Math.min(jy + 1, effH - 1) * pw;
+        const base = y * outW;
+        for (let x = 0; x < outW; x++) {
+          const cxPos = x / hRatio - xOff;
+          let jx = Math.floor(cxPos);
+          let fx;
+          if (jx < 0) { jx = 0; fx = 0; }
+          else if (jx >= effW - 1) { jx = effW - 1; fx = 1; }
+          else { fx = cxPos - jx; if (fx < 0) fx = 0; if (fx > 1) fx = 1; }
+          const fx0 = 1 - fx;
+          const fx1 = fx;
+          const x1 = Math.min(jx + 1, effW - 1);
+          const v00 = plane[rowOff0 + jx];
+          const v01 = plane[rowOff0 + x1];
+          const v10 = plane[rowOff1 + jx];
+          const v11 = plane[rowOff1 + x1];
+          const v0 = v00 * fx0 + v01 * fx1;
+          const v1 = v10 * fx0 + v11 * fx1;
+          out[base + x] = (v0 * fy0 + v1 * fy1) + 0.5 | 0;
+        }
+      }
+      return out;
+    }
+
+    if (comps.length === 1) {
+      const c = comps[0];
+      for (let y = 0; y < h; y++) {
+        const rowOff = c.rowMap[y] * c.pw;
+        for (let x = 0; x < w; x++) {
+          const v = c.plane[rowOff + c.colMap[x]];
+          const di = (y * w + x) * 4;
+          rgba[di] = rgba[di + 1] = rgba[di + 2] = v;
+          rgba[di + 3] = 255;
+        }
+      }
+    } else if (isRGB) {
+      const [cr, cg, cb] = comps;
+      for (let y = 0; y < h; y++) {
+        const ro = [cr.rowMap[y] * cr.pw, cg.rowMap[y] * cg.pw, cb.rowMap[y] * cb.pw];
+        for (let x = 0; x < w; x++) {
+          const di = (y * w + x) * 4;
+          rgba[di] = cr.plane[ro[0] + cr.colMap[x]];
+          rgba[di + 1] = cg.plane[ro[1] + cg.colMap[x]];
+          rgba[di + 2] = cb.plane[ro[2] + cb.colMap[x]];
+          rgba[di + 3] = 255;
+        }
+      }
+    } else {
+      const [cy, ccb, ccr] = comps;
+      const cbH = maxH / ccb.h, cbV = maxV / ccb.v;
+      const crH = maxH / ccr.h, crV = maxV / ccr.v;
+      const cbUp = upsamplePlane(ccb.plane, ccb.pw, ccb.blocksY * 8, cbH, cbV, w, h);
+      const crUp = upsamplePlane(ccr.plane, ccr.pw, ccr.blocksY * 8, crH, crV, w, h);
+      for (let y = 0; y < h; y++) {
+        const yOff = y * w;
+        const cyRowOff = cy.rowMap[y] * cy.pw;
+        for (let x = 0; x < w; x++) {
+          const di = (yOff + x) * 4;
+          const Y = cy.plane[cyRowOff + cy.colMap[x]];
+          const Cb = cbUp[yOff + x] - 128;
+          const Cr = crUp[yOff + x] - 128;
+          rgba[di] = clamp255(Y + 1.402 * Cr);
+          rgba[di + 1] = clamp255(Y - 0.344136 * Cb - 0.714136 * Cr);
+          rgba[di + 2] = clamp255(Y + 1.772 * Cb);
+          rgba[di + 3] = 255;
+        }
+      }
+    }
+    return { w, h, rgba };
+  }
+}
+
+/* ------------------------------------------------------- pure-JS PNG encode */
+/** Encode RGBA8 as a PNG (filter-0 rows, zlib level 6). */
+function encodePNG(w, h, rgba) {
+  const raw = Buffer.alloc(h * (w * 4 + 1));
+  for (let y = 0; y < h; y++) {
+    const rowStart = y * (w * 4 + 1);
+    raw[rowStart] = 0;
+    rgba.copy(raw, rowStart + 1, y * w * 4, (y + 1) * w * 4);
+  }
+  const idat = zlib.deflateSync(raw, { level: 6 });
+  const chunks = [];
+  const chunk = (type, data) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length);
+    const typeBuf = Buffer.from(type, 'ascii');
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(Buffer.concat([typeBuf, data])));
+    chunks.push(len, typeBuf, data, crc);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0);
+  ihdr.writeUInt32BE(h, 4);
+  ihdr[8] = 8; // bit depth
+  ihdr[9] = 6; // color type: truecolor + alpha
+  chunk('IHDR', ihdr);
+  chunk('IDAT', idat);
+  chunk('IEND', Buffer.alloc(0));
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), ...chunks]);
+}
+
+/** Decode an image buffer by magic bytes (PNG or JPEG) to RGBA8. */
+function decodeImageByMagic(buf) {
+  if (buf.length >= 8 && buf.readUInt32BE(0) === 0x89504e47) return decodePNG(buf);
+  if (buf.length >= 2 && buf[0] === 0xff && buf[1] === 0xd8) return decodeJPEG(buf);
+  throw Object.assign(new Error('unsupported image format (PNG or JPEG required)'), { code: 400 });
+}
+
+/* ------------------------------------------------------- inference helpers */
+/** Run ISNet on RGBA pixels; resolves to the raw float32 mask (1024x1024, [0,1]). */
+async function runMask(rgba, w, h) {
+  return queueInfer(async () => {
+    const { ort, session } = await getEngine();
+    const input = new ort.Tensor('float32', rgbaToInput(rgba, w, h), [1, 3, 1024, 1024]);
+    const out = await session.run({ input }, ['output']);
+    return out.output.data;
+  });
+}
+
+/** Apply a 1024x1024 float mask to an RGBA image at native resolution (mirrors the client). */
+function compositeRGBA(decoded, mask, settings) {
+  const { w, h, rgba } = decoded;
+  const S = 1024;
+  const th = settings.threshold;
+  const f = Math.max(0.004, settings.feather);
+  const lo = th - f;
+  const hi = th + f;
+  const g = settings.gamma;
+  const out = Buffer.alloc(w * h * 4);
+  for (let y = 0; y < h; y++) {
+    const sy = Math.min(S - 1, Math.max(0, ((y + 0.5) * S) / h - 0.5));
+    const y0 = Math.floor(sy);
+    const y1 = Math.min(S - 1, y0 + 1);
+    const fy = sy - y0;
+    for (let x = 0; x < w; x++) {
+      const sx = Math.min(S - 1, Math.max(0, ((x + 0.5) * S) / w - 0.5));
+      const x0 = Math.floor(sx);
+      const x1 = Math.min(S - 1, x0 + 1);
+      const fx = sx - x0;
+      const m =
+        mask[y0 * S + x0] * (1 - fx) * (1 - fy) +
+        mask[y0 * S + x1] * fx * (1 - fy) +
+        mask[y1 * S + x0] * (1 - fx) * fy +
+        mask[y1 * S + x1] * fx * fy;
+      let a = (m - lo) / (hi - lo);
+      a = a < 0 ? 0 : a > 1 ? 1 : a;
+      a = a * a * (3 - 2 * a); // smoothstep
+      if (g !== 1) a = Math.pow(a, g);
+      const si = (y * w + x) * 4;
+      out[si] = rgba[si];
+      out[si + 1] = rgba[si + 1];
+      out[si + 2] = rgba[si + 2];
+      out[si + 3] = Math.round(a * 255);
+    }
+  }
+  return out;
+}
+
+/* ------------------------------------------------------- SSRF-guarded fetch */
+/** True for loopback / private / link-local / reserved / multicast addresses. */
+function isPrivateIP(ip) {
+  const s = String(ip).split('%')[0].toLowerCase(); // strip IPv6 zone id
+  if (net.isIPv4(s)) {
+    const [a, b] = s.split('.').map(Number);
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 169 && b === 254) return true; // link-local (cloud metadata)
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && (b === 168 || b === 0 || b === 88)) return true; // LAN, IETF special, 6to4 relay
+    if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT shared space
+    if (a === 198 && b === 51) return true; // TEST-NET-2
+    if (a === 203 && b === 0) return true; // TEST-NET-3
+    if (a >= 224) return true; // multicast + reserved
+    return false;
+  }
+  if (net.isIPv6(s)) {
+    if (s === '::1' || s === '::') return true;
+    if (s.startsWith('::ffff:')) {
+      // IPv4-mapped: check the embedded v4 address (dotted or hex form)
+      const rest = s.slice(7);
+      if (rest.includes('.')) return isPrivateIP(rest);
+      const parts = rest.split(':').map((p) => parseInt(p, 16));
+      if (parts.length === 2 && parts.every((p) => Number.isFinite(p))) {
+        return isPrivateIP(`${parts[0] >> 8}.${parts[0] & 255}.${parts[1] >> 8}.${parts[1] & 255}`);
+      }
+      return true;
+    }
+    const hx = s.split(':');
+    const first = parseInt(hx[0] || '0', 16);
+    if ((first & 0xfe00) === 0xfc00) return true; // unique-local fc00::/7
+    if ((first & 0xffc0) === 0xfe80) return true; // link-local fe80::/10
+    if ((first & 0xff00) === 0xff00) return true; // multicast
+    if (first === 0x2001 && (hx[1] === 'db8' || hx[1] === '0' || hx[1] === '')) return true; // docs / Teredo
+    if (first === 0x2002) return true; // 6to4
+    if (s.startsWith('64:ff9b:')) return true; // NAT64 well-known prefix
+    if (s.startsWith('100::')) return true; // discard-only
+    return false;
+  }
+  return true; // unparseable -> block
+}
+
+const MAX_FETCH_BYTES = 20 * 1024 * 1024;
+const ALLOWED_IMAGE_CT = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/bmp', 'image/avif']);
+
+/**
+ * Fetch an image from a user-supplied URL with SSRF guards:
+ * http(s) only, no credentials, every resolved address must be public,
+ * <=3 redirects (each re-validated), 15s timeout, 20MB cap, image content-type only.
+ * NOTE: DNS is checked then the hostname is fetched (a TOCTOU window remains for
+ * actively-rebinding DNS; acceptable for a self-hosted tool, documented in README).
+ * Set TOOLS_AI_ALLOW_PRIVATE_FETCH=1 to skip the address check (local testing only).
+ */
+async function fetchImageBytes(urlStr, depth = 0) {
+  const bad = (m, code = 400) => Object.assign(new Error(m), { code });
+  if (depth > 3) throw bad('too many redirects', 502);
+  let u;
+  try {
+    u = new URL(urlStr);
+  } catch {
+    throw bad('invalid URL');
+  }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') throw bad('only http(s) URLs allowed');
+  if (u.username || u.password) throw bad('URLs with credentials not allowed');
+  const host = u.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  if (!process.env.TOOLS_AI_ALLOW_PRIVATE_FETCH) {
+    if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal')) {
+      throw bad('blocked host: ' + host);
+    }
+    let addrs;
+    try {
+      addrs = await dns.lookup(host, { all: true, verbatim: true });
+    } catch {
+      throw bad('DNS lookup failed for ' + host, 502);
+    }
+    if (!addrs.length) throw bad('DNS lookup failed for ' + host, 502);
+    for (const a of addrs) {
+      if (isPrivateIP(a.address)) throw bad('blocked: URL resolves to a private/reserved address');
+    }
+  }
+  let res;
+  try {
+    res = await fetch(u.href, {
+      redirect: 'manual',
+      signal: AbortSignal.timeout(15_000),
+      headers: { 'User-Agent': 'ToolsAI/0.4 (+fetch-by-url)', Accept: 'image/*' },
+    });
+  } catch (e) {
+    if (e.name === 'TimeoutError' || e.name === 'AbortError') throw bad('fetch timed out', 504);
+    throw bad('fetch failed: ' + e.message, 502);
+  }
+  if (res.status >= 300 && res.status < 400) {
+    const loc = res.headers.get('location');
+    if (!loc) throw bad('redirect without location', 502);
+    return fetchImageBytes(new URL(loc, u.href).href, depth + 1);
+  }
+  if (!res.ok) throw bad('upstream HTTP ' + res.status, 502);
+  const ct = (res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+  if (!ALLOWED_IMAGE_CT.has(ct)) throw bad('unsupported content-type: ' + (ct || '(none)'));
+  const reader = res.body.getReader();
+  const chunks = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.length;
+    if (total > MAX_FETCH_BYTES) {
+      try { await reader.cancel(); } catch {}
+      throw bad('image too large (max 20 MB)', 413);
+    }
+    chunks.push(Buffer.from(value));
+  }
+  return { buf: Buffer.concat(chunks), ct };
+}
+
+function sanitizeName(name) {
+  const clean = String(name || 'image').replace(/[^a-zA-Z0-9._-]/g, '_').replace(/^\.+/, '').slice(0, 60);
+  return clean || 'image';
+}
+
 /* ------------------------------------------------------- request handlers */
 function readBody(req, limit) {
   return new Promise((resolve, reject) => {
@@ -319,7 +1081,24 @@ async function handleInfer(req, res, url) {
   let w;
   let h;
   let rgba;
-  if (ctype === 'image/png') {
+  if (ctype === 'application/json') {
+    // fetch-by-URL: {"url": "https://…"} — server fetches (SSRF-guarded) + decodes PNG/JPEG
+    const body = await readBody(req, 64 * 1024);
+    let payload;
+    try {
+      payload = JSON.parse(body.toString('utf8'));
+    } catch {
+      return sendJSON(res, 400, { error: 'invalid JSON body' });
+    }
+    if (!payload || typeof payload.url !== 'string' || !payload.url) {
+      return sendJSON(res, 400, { error: 'expected {"url": "https://…"} (server fetches + decodes PNG/JPEG)' });
+    }
+    const { buf } = await fetchImageBytes(payload.url);
+    const decoded = decodeImageByMagic(buf);
+    w = decoded.w;
+    h = decoded.h;
+    rgba = decoded.rgba;
+  } else if (ctype === 'image/png') {
     const body = await readBody(req, MAX_INFER_PIXELS * 4 + 1024 * 1024);
     const decoded = decodePNG(body);
     w = decoded.w;
@@ -329,7 +1108,7 @@ async function handleInfer(req, res, url) {
     w = Number(url.searchParams.get('w'));
     h = Number(url.searchParams.get('h'));
     if (!Number.isInteger(w) || !Number.isInteger(h) || w <= 0 || h <= 0 || w * h > MAX_INFER_PIXELS) {
-      return sendJSON(res, 400, { error: 'valid ?w=&h= required (max ' + MAX_INFER_PIXELS + ' px), or POST image/png' });
+      return sendJSON(res, 400, { error: 'valid ?w=&h= required (max ' + MAX_INFER_PIXELS + ' px), or POST image/png, or JSON {"url": "https://…"}' });
     }
     rgba = await readBody(req, w * h * 4 + 1024);
     if (rgba.length !== w * h * 4) {
@@ -337,15 +1116,9 @@ async function handleInfer(req, res, url) {
     }
   }
   const t0 = Date.now();
-  const maskU16 = await queueInfer(async () => {
-    const { ort, session } = await getEngine();
-    const input = new ort.Tensor('float32', rgbaToInput(rgba, w, h), [1, 3, 1024, 1024]);
-    const out = await session.run({ input }, ['output']);
-    const f32 = out.output.data;
-    const u16 = new Uint16Array(f32.length);
-    for (let i = 0; i < f32.length; i++) u16[i] = Math.round(Math.min(1, Math.max(0, f32[i])) * 65535);
-    return u16;
-  });
+  const f32 = await runMask(rgba, w, h);
+  const maskU16 = new Uint16Array(f32.length);
+  for (let i = 0; i < f32.length; i++) maskU16[i] = Math.round(Math.min(1, Math.max(0, f32[i])) * 65535);
   const ms = Date.now() - t0;
   stats.inferRequests += 1;
   stats.inferMsTotal += ms;
@@ -360,6 +1133,94 @@ async function handleInfer(req, res, url) {
     'Cache-Control': 'no-store',
   });
   res.end(Buffer.from(maskU16.buffer, maskU16.byteOffset, maskU16.byteLength));
+}
+
+/** POST /api/fetch-image — SSRF-guarded image proxy for the "load from URL" UI flow. */
+async function handleFetchImage(req, res) {
+  const body = await readBody(req, 64 * 1024);
+  let payload;
+  try {
+    payload = JSON.parse(body.toString('utf8'));
+  } catch {
+    return sendJSON(res, 400, { error: 'invalid JSON body' });
+  }
+  if (!payload || typeof payload.url !== 'string' || !payload.url) {
+    return sendJSON(res, 400, { error: 'expected {"url": "https://…"}' });
+  }
+  const { buf, ct } = await fetchImageBytes(payload.url);
+  securityHeaders(res);
+  res.writeHead(200, {
+    'Content-Type': ct,
+    'Content-Length': buf.length,
+    'Cache-Control': 'no-store',
+  });
+  res.end(buf);
+}
+
+/**
+ * POST /api/infer/remove-bg/batch — server-side batch:
+ * {"items":[{"url":"https://…"} | {"name":"x","png":"<base64>"}], "settings":{...}}
+ * Returns a ZIP of RGBA PNG cutouts; per-item failures land in errors.json.
+ */
+async function handleBatch(req, res) {
+  const body = await readBody(req, 32 * 1024 * 1024);
+  let payload;
+  try {
+    payload = JSON.parse(body.toString('utf8'));
+  } catch {
+    return sendJSON(res, 400, { error: 'invalid JSON body' });
+  }
+  const items = payload && Array.isArray(payload.items) ? payload.items : null;
+  if (!items || !items.length || items.length > 12) {
+    return sendJSON(res, 400, { error: 'expected {"items": [...]} with 1..12 entries' });
+  }
+  const s = payload.settings || {};
+  const num = (v, dflt, lo, hi) => {
+    const n = Number(v);
+    return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : dflt;
+  };
+  const settings = {
+    threshold: num(s.threshold, 0.5, 0.05, 0.95),
+    feather: num(s.feather, 0.08, 0, 0.4),
+    gamma: num(s.gamma, 1, 0.4, 2.2),
+  };
+  const entries = [];
+  const errors = [];
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i] || {};
+    const name = sanitizeName(item.name || `image-${i + 1}`);
+    try {
+      let imgBuf;
+      if (typeof item.url === 'string' && item.url) {
+        imgBuf = (await fetchImageBytes(item.url)).buf;
+      } else if (typeof item.png === 'string' && item.png) {
+        imgBuf = Buffer.from(item.png, 'base64');
+      } else {
+        throw Object.assign(new Error('item needs "url" or "png"'), { code: 400 });
+      }
+      const decoded = decodeImageByMagic(imgBuf);
+      const mask = await runMask(decoded.rgba, decoded.w, decoded.h);
+      const out = compositeRGBA(decoded, mask, settings);
+      entries.push({ name: `${String(i + 1).padStart(2, '0')}-${name}.png`, data: encodePNG(decoded.w, decoded.h, out) });
+      console.log(`[tools-ai] batch ${i + 1}/${items.length} ${name}: ${decoded.w}x${decoded.h} ok`);
+    } catch (e) {
+      console.error(`[tools-ai] batch item ${i + 1} (${name}) failed:`, e.message);
+      errors.push({ index: i, name, error: e.message });
+    }
+  }
+  if (errors.length) entries.push({ name: 'errors.json', data: Buffer.from(JSON.stringify(errors, null, 2)) });
+  if (!entries.length || (entries.length === 1 && errors.length)) {
+    return sendJSON(res, 400, { error: 'all batch items failed', errors });
+  }
+  const zip = makeZip(entries.map((e) => ({ name: e.name, data: new Uint8Array(e.data) })));
+  securityHeaders(res);
+  res.writeHead(200, {
+    'Content-Type': 'application/zip',
+    'Content-Length': zip.length,
+    'Content-Disposition': 'attachment; filename="tools-ai-batch.zip"',
+    'Cache-Control': 'no-store',
+  });
+  res.end(Buffer.from(zip));
 }
 
 function serveFile(res, filePath, cacheControl) {
@@ -425,6 +1286,12 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && pathname === '/api/infer/remove-bg') {
       return await handleInfer(req, res, url);
     }
+    if (req.method === 'POST' && pathname === '/api/infer/remove-bg/batch') {
+      return await handleBatch(req, res);
+    }
+    if (req.method === 'POST' && pathname === '/api/fetch-image') {
+      return await handleFetchImage(req, res);
+    }
 
     // static files
     let rel = pathname === '/' ? '/index.html' : pathname;
@@ -455,6 +1322,12 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, HOST, () => {
-  console.log(`[tools-ai] serving on http://${HOST}:${PORT} (root ${ROOT})`);
-});
+/* pure helpers exported for tests (importing this module does not start the server) */
+export { decodePNG, decodeJPEG, encodePNG, decodeImageByMagic, compositeRGBA, isPrivateIP, fetchImageBytes };
+
+const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain) {
+  server.listen(PORT, HOST, () => {
+    console.log(`[tools-ai] serving on http://${HOST}:${PORT} (root ${ROOT})`);
+  });
+}
