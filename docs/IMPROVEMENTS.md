@@ -32,7 +32,7 @@ Status legend: ✅ shipped · 🚧 in progress / next · ⏳ later.
 
 | # | Area | Improvement | Why it matters |
 |---|------|-------------|----------------|
-| 16 | features | 🚧 Second model: 2×/4× ESPCN upscaler on the same runtime → "Image Upscaler" goes live | Reuses ORT plumbing; first planned registry tool |
+| 16 | features | ✅ Second model: 2×/4× ESPCN upscaler on the same runtime → "Image Upscaler" goes live | Reuses ORT plumbing; first planned registry tool |
 | 17 | quality | 🚧 Alpha matting for fine hair strands (guided filter refinement) | Decontamination shipped; matting is the remaining hair-edge step |
 | 18 | api | 🚧 Fetch-by-URL input for the inference API (with SSRF guards) | PNG decode shipped; URL input is the last ergonomics step |
 | 19 | performance | 🚧 WebGPU execution provider when available (jsep WASM build) | ~10× faster masks on modern GPUs; auto-fallback to WASM |

@@ -88,15 +88,18 @@ function sendJSON(res, code, obj) {
 /* ------------------------------------------------------- model assembly */
 let modelBuffer = null;
 let modelMeta = null;
+let upscaleBuffer = null;
+let upscaleMeta = null;
 
 async function getModel() {
   if (modelBuffer) return modelBuffer;
+  const m = manifest.models.isnet-small;
   mkdirSync(CACHE_DIR, { recursive: true });
   const diskPath = path.join(CACHE_DIR, 'isnet-small.onnx');
   if (existsSync(diskPath)) {
     const buf = await readFile(diskPath);
     const hash = crypto.createHash('sha256').update(buf).digest('hex');
-    if (hash === manifest.model.sha256 && buf.length === manifest.model.size) {
+    if (hash === m.sha256 && buf.length === m.size) {
       modelBuffer = buf;
       modelMeta = { source: 'disk-cache', bytes: buf.length, sha256: hash };
       return modelBuffer;
@@ -104,12 +107,12 @@ async function getModel() {
   }
   const t0 = Date.now();
   const chunks = [];
-  for (const part of manifest.model.parts) {
+  for (const part of m.parts) {
     chunks.push(await readFile(path.join(V1_DIR, part)));
   }
   modelBuffer = Buffer.concat(chunks);
   const hash = crypto.createHash('sha256').update(modelBuffer).digest('hex');
-  if (hash !== manifest.model.sha256 || modelBuffer.length !== manifest.model.size) {
+  if (hash !== m.sha256 || modelBuffer.length !== m.size) {
     modelBuffer = null;
     throw Object.assign(new Error('model checksum mismatch'), { code: 500 });
   }
@@ -119,9 +122,27 @@ async function getModel() {
   return modelBuffer;
 }
 
+/** Load the ESPCN x4 upscaler model (single ONNX file, no multipart assembly). */
+async function getUpscaleModel() {
+  if (upscaleBuffer) return upscaleBuffer;
+  const m = manifest.models['espcn-x4'];
+  const buf = await readFile(path.join(V1_DIR, m.file));
+  const hash = crypto.createHash('sha256').update(buf).digest('hex');
+  if (hash !== m.sha256 || buf.length !== m.size) {
+    upscaleBuffer = null;
+    throw Object.assign(new Error('upscale model checksum mismatch'), { code: 500 });
+  }
+  upscaleBuffer = buf;
+  upscaleMeta = { source: 'file', bytes: buf.length, sha256: hash };
+  console.log(`[tools-ai] upscale model loaded (${buf.length} bytes, sha256=${hash.slice(0,16)})`);
+  return upscaleBuffer;
+}
+
 /* ------------------------------------------------------- ORT node engine */
 let ortSessionPromise = null;
+let ortUpscaleSessionPromise = null;
 let engineInfo = { loaded: false };
+let upscaleEngineInfo = { loaded: false };
 
 async function getEngine() {
   if (!ortSessionPromise) {
@@ -150,6 +171,35 @@ async function getEngine() {
     });
   }
   return ortSessionPromise;
+}
+
+async function getUpscaleEngine() {
+  if (!ortUpscaleSessionPromise) {
+    ortUpscaleSessionPromise = (async () => {
+      const t0 = Date.now();
+      const ort = await import('./vendor/ort.node.min.mjs');
+      const threads = Number(process.env.THREADS || Math.min(4, os.cpus().length));
+      ort.env.wasm.wasmPaths = V1_DIR + path.sep;
+      ort.env.wasm.numThreads = Math.max(1, threads);
+      const bytes = await getUpscaleModel();
+      const session = await ort.InferenceSession.create(new Uint8Array(bytes));
+      upscaleEngineInfo = {
+        loaded: true,
+        ort: '1.31.1',
+        backend: 'wasm',
+        threads: Math.max(1, threads),
+        inputNames: session.inputNames,
+        outputNames: session.outputNames,
+        loadMs: Date.now() - t0,
+      };
+      console.log(`[tools-ai] upscale ORT engine ready in ${upscaleEngineInfo.loadMs}ms (threads=${upscaleEngineInfo.threads})`);
+      return { ort, session };
+    })().catch((err) => {
+      ortUpscaleSessionPromise = null; // allow retry
+      throw err;
+    });
+  }
+  return ortUpscaleSessionPromise;
 }
 
 /* serialize inferences so concurrent requests cannot OOM the WASM heap */
@@ -1065,6 +1115,72 @@ function compositeRGBA(decoded, mask, settings) {
   return out;
 }
 
+/* ------------------------------------------------------- upscale preprocessing/inference */
+/** RGBA (w*h*4) -> NCHW float32, bilinear to model input size, [0,1].
+ * This ESPCN model expects [1,1,200,200] NCHW (grayscale, fixed 200x200).
+ * Output is [1,1,800,800] (4x). We replicate the single channel across RGB.
+ */
+const UPSCALE_IN = 200;
+const UPSCALE_SCALE = 4;
+
+function rgbaToUpscaleInput(rgba, w, h) {
+  const iw = UPSCALE_IN;
+  const ih = UPSCALE_IN;
+  const data = new Float32Array(iw * ih);
+  for (let y = 0; y < ih; y++) {
+    const sy = Math.min(h - 1, Math.max(0, ((y + 0.5) * h) / ih - 0.5));
+    const y0 = Math.floor(sy);
+    const y1 = Math.min(h - 1, y0 + 1);
+    const fy = sy - y0;
+    for (let x = 0; x < iw; x++) {
+      const sx = Math.min(w - 1, Math.max(0, ((x + 0.5) * w) / iw - 0.5));
+      const x0 = Math.floor(sx);
+      const x1 = Math.min(w - 1, x0 + 1);
+      const fx = sx - x0;
+      const i00 = (y0 * w + x0) * 4;
+      const i10 = (y0 * w + x1) * 4;
+      const i01 = (y1 * w + x0) * 4;
+      const i11 = (y1 * w + x1) * 4;
+      const di = y * iw + x;
+      // luminance -> single channel
+      const a = 0.299 * rgba[i00] + 0.587 * rgba[i00 + 1] + 0.114 * rgba[i00 + 2];
+      const b = 0.299 * rgba[i10] + 0.587 * rgba[i10 + 1] + 0.114 * rgba[i10 + 2];
+      const c = 0.299 * rgba[i01] + 0.587 * rgba[i01 + 1] + 0.114 * rgba[i01 + 2];
+      const d = 0.299 * rgba[i11] + 0.587 * rgba[i11 + 1] + 0.114 * rgba[i11 + 2];
+      const v = (a * (1 - fx) + b * fx) * (1 - fy) + (c * (1 - fx) + d * fx) * fy;
+      data[di] = v / 255;
+    }
+  }
+  return { data, w: iw, h: ih };
+}
+
+/** Run ESPCN x4 upscale on RGBA pixels; resolves to upscaled RGBA8 (w*4, h*4). */
+async function runUpscale(rgba, w, h) {
+  return queueInfer(async () => {
+    const { ort, session } = await getUpscaleEngine();
+    const { data, w: iw, h: ih } = rgbaToUpscaleInput(rgba, w, h);
+    const input = new ort.Tensor('float32', data, [1, 1, ih, iw]);
+    const out = await session.run({ 'input.1': input }, session.outputNames);
+    const f32 = out[session.outputNames[0]].data;
+    // f32 is [1, 1, ih*4, iw*4] in [0,1]; replicate across RGB
+    const ow = iw * UPSCALE_SCALE;
+    const oh = ih * UPSCALE_SCALE;
+    const outBuf = Buffer.alloc(ow * oh * 4);
+    let oi = 0;
+    for (let y = 0; y < oh; y++) {
+      for (let x = 0; x < ow; x++) {
+        const v = Math.round(f32[y * ow + x] * 255);
+        const c = v < 0 ? 0 : v > 255 ? 255 : v;
+        outBuf[oi++] = c; // R
+        outBuf[oi++] = c; // G
+        outBuf[oi++] = c; // B
+        outBuf[oi++] = 255; // A
+      }
+    }
+    return { w: ow, h: oh, rgba: outBuf };
+  });
+}
+
 /* ------------------------------------------------------- SSRF-guarded fetch */
 /** True for loopback / private / link-local / reserved / multicast addresses. */
 function isPrivateIP(ip) {
@@ -1285,6 +1401,59 @@ async function handleFetchImage(req, res) {
   res.end(buf);
 }
 
+/** POST /api/infer/upscale — server-side 4x upscale via ESPCN.
+ * Accepts image/png or JSON {"url": "https://…"} (SSRF-guarded fetch + decode).
+ * Returns upscaled image/png (input capped at 512px max dim -> 2048px output max).
+ */
+async function handleUpscale(req, res, url) {
+  const ctype = String(req.headers['content-type'] || '').split(';')[0].trim();
+  let w;
+  let h;
+  let rgba;
+  if (ctype === 'application/json') {
+    const body = await readBody(req, 64 * 1024);
+    let payload;
+    try {
+      payload = JSON.parse(body.toString('utf8'));
+    } catch {
+      return sendJSON(res, 400, { error: 'invalid JSON body' });
+    }
+    if (!payload || typeof payload.url !== 'string' || !payload.url) {
+      return sendJSON(res, 400, { error: 'expected {"url": "https://…"}' });
+    }
+    const { buf } = await fetchImageBytes(payload.url);
+    const decoded = decodeImageByMagic(buf);
+    w = decoded.w;
+    h = decoded.h;
+    rgba = decoded.rgba;
+  } else if (ctype === 'image/png') {
+    const body = await readBody(req, MAX_INFER_PIXELS * 4 + 1024 * 1024);
+    const decoded = decodePNG(body);
+    w = decoded.w;
+    h = decoded.h;
+    rgba = decoded.rgba;
+  } else {
+    return sendJSON(res, 400, { error: 'POST image/png or JSON {"url": "https://…"}' });
+  }
+  const t0 = Date.now();
+  const { w: ow, h: oh, rgba: outRgba } = await runUpscale(rgba, w, h);
+  const png = encodePNG(ow, oh, outRgba);
+  const ms = Date.now() - t0;
+  stats.inferRequests += 1;
+  stats.inferMsTotal += ms;
+  console.log(`[tools-ai] upscale ${w}x${h} -> ${ow}x${oh} in ${ms}ms`);
+  securityHeaders(res);
+  res.writeHead(200, {
+    'Content-Type': 'image/png',
+    'Content-Length': png.length,
+    'X-Upscale-Width': String(ow),
+    'X-Upscale-Height': String(oh),
+    'X-Infer-Ms': String(ms),
+    'Cache-Control': 'no-store',
+  });
+  res.end(png);
+}
+
 /**
  * POST /api/infer/remove-bg/batch — server-side batch:
  * {"items":[{"url":"https://…"} | {"name":"x","png":"<base64>"}], "settings":{...}}
@@ -1389,7 +1558,9 @@ const server = http.createServer(async (req, res) => {
           uptimeSec: Math.round((Date.now() - stats.startedAt) / 1000),
           isolation: { crossOriginIsolatedHint: true },
           engine: engineInfo,
+          upscaleEngine: upscaleEngineInfo,
           model: modelMeta ? { ...modelMeta, cached: true } : { cached: false },
+          upscaleModel: upscaleMeta ? { ...upscaleMeta, cached: true } : { cached: false },
           stats,
         });
       }
@@ -1405,7 +1576,20 @@ const server = http.createServer(async (req, res) => {
           'Content-Type': 'application/octet-stream',
           'Content-Length': buf.length,
           'Cache-Control': 'public, max-age=604800, immutable',
-          ETag: `W/"${manifest.model.sha256.slice(0, 16)}"`,
+          ETag: `W/"${manifest.models.isnet-small.sha256.slice(0, 16)}"`,
+        });
+        if (req.method === 'HEAD') return res.end();
+        return res.end(buf);
+      }
+      if (pathname === '/v1/espcn_x4.onnx') {
+        const buf = await getUpscaleModel();
+        stats.modelServed += 1;
+        securityHeaders(res);
+        res.writeHead(200, {
+          'Content-Type': 'application/octet-stream',
+          'Content-Length': buf.length,
+          'Cache-Control': 'public, max-age=604800, immutable',
+          ETag: `W/\"${manifest.models['espcn-x4'].sha256.slice(0, 16)}\"`,
         });
         if (req.method === 'HEAD') return res.end();
         return res.end(buf);
@@ -1413,6 +1597,9 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === 'POST' && pathname === '/api/infer/remove-bg') {
       return await handleInfer(req, res, url);
+    }
+    if (req.method === 'POST' && pathname === '/api/infer/upscale') {
+      return await handleUpscale(req, res, url);
     }
     if (req.method === 'POST' && pathname === '/api/infer/remove-bg/batch') {
       return await handleBatch(req, res);

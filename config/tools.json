@@ -200,13 +200,30 @@
     },
     {
       "id": "upscale",
-      "status": "planned",
+      "status": "available",
       "icon": "🔍",
       "name": "Image Upscaler",
       "nameBn": "ইমেজ আপস্কেলার",
-      "description": "2×/4× upscale with a lightweight super-resolution model, running on the same WASM runtime.",
-      "descriptionBn": "লাইটওয়েট সুপার-রেজোলিউশন মডেল দিয়ে ২×/৪× আপস্কেল, একই WASM রানটাইমে।",
-      "tags": ["image", "enhance"]
+      "description": "4× upscale with ESPCN super-resolution, running server-side via ONNX Runtime.",
+      "descriptionBn": "ESPCN সুপার-রেজোলিউশন দিয়ে ৪× আপস্কেল, সার্ভারে ONNX রানটাইমের মাধ্যমে।",
+      "model": "espcn-x4",
+      "tags": ["image", "enhance"],
+      "settings": [
+        {
+          "key": "maxIn",
+          "group": "execution",
+          "type": "select",
+          "label": "Max input dimension",
+          "labelBn": "সর্বোচ্চ ইনপুট মাত্রা",
+          "default": "512",
+          "options": [
+            { "value": "256", "label": "256 px", "labelBn": "২৫৬ পিক্সেল" },
+            { "value": "512", "label": "512 px", "labelBn": "৫১২ পিক্সেল" }
+          ],
+          "hint": "Input is capped before 4× upscale; output = input × 4.",
+          "hintBn": "ইনপুট ক্যাপ করা হয় ৪× আপস্কেলের আগে; আউটপুট = ইনপুট × ৪।"
+        }
+      ]
     },
     {
       "id": "face-blur",
