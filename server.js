@@ -717,42 +717,141 @@ function decodeJPEG(buf) {
   return finishDecode();
 
   function finishDecode() {
-    // Separable float IDCT with level shift.
-    // Matches PIL within ±2 on virtually all pixels (±3 on a few edge pixels).
-    const COS = [];
-    for (let i = 0; i < 8; i++) {
-      COS.push([]);
-      for (let j = 0; j < 8; j++) COS[i].push(Math.cos(((2 * i + 1) * j * Math.PI) / 16));
-    }
-    const CU = [Math.SQRT1_2, 1, 1, 1, 1, 1, 1, 1];
+    // libjpeg jpeg_idct_islow (AAN integer IDCT) — matches PIL's integer IDCT.
+    const CONST_BITS = 13, PASS1_BITS = 2;
+    const FIX_0_298631336 = 2446, FIX_0_390180644 = 3196;
+    const FIX_0_541196100 = 4433, FIX_0_765366865 = 6270, FIX_0_899976223 = 7373;
+    const FIX_1_175875602 = 9633, FIX_1_501321110 = 12299, FIX_1_847759065 = 15137;
+    const FIX_1_961570560 = 16069, FIX_2_053119869 = 16819, FIX_2_562915447 = 20995;
+    const FIX_3_072711026 = 25172;
+    // MULTIPLY: pure integer multiplication (no rounding)
+    function MULTIPLY(v, c) { return v * c; }
+    // DESCALE: (x + (1 << (n-1))) >> n — rounding right shift
+    function DESCLE(x, n) { return Math.floor(x / (1 << n) + 0.5); }
+    function clamp8(v) { return v < 0 ? 0 : v > 255 ? 255 : v; }
+
     function idctBlock(coef, base, qtab, out, outOff, outStride) {
-      const tmp = new Float64Array(64);
-      for (let i = 0; i < 64; i++) tmp[i] = coef[base + i] * qtab[i];
-      const col = new Float64Array(64);
-      for (let v = 0; v < 8; v++) {
-        for (let x = 0; x < 8; x++) {
-          let sum = 0;
-          for (let u = 0; u < 8; u++) {
-            const fuv = tmp[v * 8 + u];
-            if (fuv === 0) continue;
-            sum += CU[u] * COS[x][u] * fuv;
-          }
-          col[x * 8 + v] = sum;
+      // Dequantize in natural (raster) order — all integer arithmetic
+      // Use Float64Array to hold exact integers (JS numbers are exact to 2^53,
+      // avoiding Int32Array overflow in AAN intermediate values).
+      const f = new Float64Array(64);
+      for (let i = 0; i < 64; i++) f[i] = coef[base + i] * qtab[i];
+      const ws = new Float64Array(64);
+
+      // ---- Pass 1: columns -> ws ----
+      for (let c = 0; c < 8; c++) {
+        const f0 = f[c], f1 = f[8+c], f2 = f[16+c], f3 = f[24+c];
+        const f4 = f[32+c], f5 = f[40+c], f6 = f[48+c], f7 = f[56+c];
+
+        // DC-only short circuit
+        if (f1===0 && f2===0 && f3===0 && f4===0 && f5===0 && f6===0 && f7===0) {
+          const dcval = f0 * 4; // << PASS1_BITS
+          for (let r = 0; r < 8; r++) ws[r*8+c] = dcval;
+          continue;
         }
+
+        // Even part
+        let z2 = f2, z3 = f6;
+        let z1 = MULTIPLY(z2 + z3, FIX_0_541196100);
+        let tmp2 = z1 + MULTIPLY(z3, -FIX_1_847759065);
+        let tmp3 = z1 + MULTIPLY(z2, FIX_0_765366865);
+
+        z2 = f0; z3 = f4;
+        let tmp0 = (z2 + z3) * 8192; // << CONST_BITS
+        let tmp1 = (z2 - z3) * 8192;
+
+        let tmp10 = tmp0 + tmp3, tmp13 = tmp0 - tmp3;
+        let tmp11 = tmp1 + tmp2, tmp12 = tmp1 - tmp2;
+
+        // Odd part
+        tmp0 = f7; tmp1 = f5; tmp2 = f3; tmp3 = f1;
+        z1 = tmp0 + tmp3;
+        z2 = tmp1 + tmp2;
+        z3 = tmp0 + tmp2;
+        let z4 = tmp1 + tmp3;
+        let z5 = MULTIPLY(z3 + z4, FIX_1_175875602);
+        tmp0 = MULTIPLY(tmp0, FIX_0_298631336);
+        tmp1 = MULTIPLY(tmp1, FIX_2_053119869);
+        tmp2 = MULTIPLY(tmp2, FIX_3_072711026);
+        tmp3 = MULTIPLY(tmp3, FIX_1_501321110);
+        z1 = MULTIPLY(z1, -FIX_0_899976223);
+        z2 = MULTIPLY(z2, -FIX_2_562915447);
+        z3 = MULTIPLY(z3, -FIX_1_961570560);
+        z4 = MULTIPLY(z4, -FIX_0_390180644);
+        z3 += z5; z4 += z5;
+        tmp0 += z1 + z3;
+        tmp1 += z2 + z4;
+        tmp2 += z2 + z3;
+        tmp3 += z1 + z4;
+
+        ws[0*8+c] = DESCLE(tmp10 + tmp3, CONST_BITS - PASS1_BITS);   // >> 11
+        ws[7*8+c] = DESCLE(tmp10 - tmp3, CONST_BITS - PASS1_BITS);
+        ws[1*8+c] = DESCLE(tmp11 + tmp2, CONST_BITS - PASS1_BITS);
+        ws[6*8+c] = DESCLE(tmp11 - tmp2, CONST_BITS - PASS1_BITS);
+        ws[2*8+c] = DESCLE(tmp12 + tmp1, CONST_BITS - PASS1_BITS);
+        ws[5*8+c] = DESCLE(tmp12 - tmp1, CONST_BITS - PASS1_BITS);
+        ws[3*8+c] = DESCLE(tmp13 + tmp0, CONST_BITS - PASS1_BITS);
+        ws[4*8+c] = DESCLE(tmp13 - tmp0, CONST_BITS - PASS1_BITS);
       }
-      for (let y = 0; y < 8; y++) {
-        for (let x = 0; x < 8; x++) {
-          let sum = 0;
-          const cx = x * 8;
-          for (let v = 0; v < 8; v++) {
-            const gxv = col[cx + v];
-            if (gxv === 0) continue;
-            sum += CU[v] * COS[y][v] * gxv;
-          }
-          const val = sum / 4 + 128;
-          const v = Math.round(val);
-          out[outOff + y * outStride + x] = v < 0 ? 0 : v > 255 ? 255 : v;
+
+      // ---- Pass 2: rows -> output ----
+      for (let r = 0; r < 8; r++) {
+        const w0 = ws[r*8+0], w1 = ws[r*8+1], w2 = ws[r*8+2], w3 = ws[r*8+3];
+        const w4 = ws[r*8+4], w5 = ws[r*8+5], w6 = ws[r*8+6], w7 = ws[r*8+7];
+
+        // DC-only short circuit
+        if (w1===0 && w2===0 && w3===0 && w4===0 && w5===0 && w6===0 && w7===0) {
+          const v = DESCLE(w0, PASS1_BITS + 3) + 128; // / 32, + level shift
+          const cv = clamp8(v);
+          const o = outOff + r * outStride;
+          for (let c = 0; c < 8; c++) out[o+c] = cv;
+          continue;
         }
+
+        // Even part
+        let z2 = w2, z3 = w6;
+        let z1 = MULTIPLY(z2 + z3, FIX_0_541196100);
+        let tmp2 = z1 + MULTIPLY(z3, -FIX_1_847759065);
+        let tmp3 = z1 + MULTIPLY(z2, FIX_0_765366865);
+
+        z2 = w0; z3 = w4;
+        let tmp0 = (z2 + z3) * 8192; // << CONST_BITS
+        let tmp1 = (z2 - z3) * 8192;
+
+        let tmp10 = tmp0 + tmp3, tmp13 = tmp0 - tmp3;
+        let tmp11 = tmp1 + tmp2, tmp12 = tmp1 - tmp2;
+
+        // Odd part
+        tmp0 = w7; tmp1 = w5; tmp2 = w3; tmp3 = w1;
+        z1 = tmp0 + tmp3;
+        z2 = tmp1 + tmp2;
+        z3 = tmp0 + tmp2;
+        let z4 = tmp1 + tmp3;
+        let z5 = MULTIPLY(z3 + z4, FIX_1_175875602);
+        tmp0 = MULTIPLY(tmp0, FIX_0_298631336);
+        tmp1 = MULTIPLY(tmp1, FIX_2_053119869);
+        tmp2 = MULTIPLY(tmp2, FIX_3_072711026);
+        tmp3 = MULTIPLY(tmp3, FIX_1_501321110);
+        z1 = MULTIPLY(z1, -FIX_0_899976223);
+        z2 = MULTIPLY(z2, -FIX_2_562915447);
+        z3 = MULTIPLY(z3, -FIX_1_961570560);
+        z4 = MULTIPLY(z4, -FIX_0_390180644);
+        z3 += z5; z4 += z5;
+        tmp0 += z1 + z3;
+        tmp1 += z2 + z4;
+        tmp2 += z2 + z3;
+        tmp3 += z1 + z4;
+
+        const DESC = CONST_BITS + PASS1_BITS + 3; // 18
+        const o = outOff + r * outStride;
+        out[o+0] = clamp8(DESCLE(tmp10 + tmp3, DESC) + 128);
+        out[o+7] = clamp8(DESCLE(tmp10 - tmp3, DESC) + 128);
+        out[o+1] = clamp8(DESCLE(tmp11 + tmp2, DESC) + 128);
+        out[o+6] = clamp8(DESCLE(tmp11 - tmp2, DESC) + 128);
+        out[o+2] = clamp8(DESCLE(tmp12 + tmp1, DESC) + 128);
+        out[o+5] = clamp8(DESCLE(tmp12 - tmp1, DESC) + 128);
+        out[o+3] = clamp8(DESCLE(tmp13 + tmp0, DESC) + 128);
+        out[o+4] = clamp8(DESCLE(tmp13 - tmp0, DESC) + 128);
       }
     }
 
