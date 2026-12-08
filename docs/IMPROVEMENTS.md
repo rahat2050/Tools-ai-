@@ -46,7 +46,7 @@ Status legend: ✅ shipped · 🚧 in progress / next · ⏳ later.
 | 22 | performance | ✅ Tiled/streaming inference above 40 MP | Images up to 160 MP processed in overlapping 2048×2048 tiles with blended seams |
 | 23 | platform | ⏳ Optional accounts with encrypted settings sync; metered hosting for server inference | Cross-device convenience without losing local-first privacy |
 | 24 | platform | ⏳ Plugin SDK for third-party tools on the verified runtime | Registry becomes an ecosystem |
-| 25 | infra | ⏳ CDN for model assets + Docker image for self-hosting | Faster cold starts; one-command deploy |
+| 25 | infra | ✅ Docker image for self-hosting | `Dockerfile` + `.dockerignore` — `docker run -p 3000:3000 tools-ai` |
 | 26 | quality | ⏳ WCAG AA accessibility audit + opt-in perf telemetry | Usable by everyone; measured performance |
 
 ## How to add an item
