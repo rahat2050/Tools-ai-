@@ -209,6 +209,66 @@ function queueInfer(fn) {
   return run;
 }
 
+/* Module-level error helper (used by plugin SDK which runs at module scope) */
+const pluginError = (m, code = 400) => Object.assign(new Error(m), { code });
+
+/* ------------------------------------------------------- plugin SDK */
+/** Third-party tool registry. Plugins appear alongside built-in tools
+ * in /api/tools and can be executed via /api/infer/plugin/<id>.
+ * All plugin tools run on the same verified ISNet-small runtime.
+ */
+const plugins = new Map(); // id -> { definition, registeredAt }
+
+/** Validate and register a plugin tool definition.
+ * Returns the normalized tool object or throws a 400 error.
+ */
+function registerPlugin(def) {
+  const errors = [];
+  if (!def || typeof def !== 'object') throw pluginError('plugin definition must be a JSON object', 400);
+  if (!def.id || typeof def.id !== 'string' || !/^[a-z0-9-]+$/.test(def.id)) {
+    errors.push('id must be lowercase alphanumeric with hyphens');
+  }
+  if (!def.name || typeof def.name !== 'string' || def.name.length > 60) {
+    errors.push('name is required (max 60 chars)');
+  }
+  if (!def.model || def.model !== 'isnet-small') {
+    errors.push('model must be "isnet-small" (only verified runtime supported)');
+  }
+  if (def.settings !== undefined && !Array.isArray(def.settings)) errors.push('settings must be an array');
+  if (def.tags !== undefined && !Array.isArray(def.tags)) errors.push('tags must be an array');
+  if (errors.length) throw pluginError(errors.join('; '), 400);
+
+  const plugin = {
+    id: def.id,
+    name: def.name,
+    nameBn: def.nameBn || '',
+    description: def.description || '',
+    descriptionBn: def.descriptionBn || '',
+    model: 'isnet-small',
+    tags: def.tags || ['image'],
+    settings: Array.isArray(def.settings) ? def.settings : [],
+    presets: Array.isArray(def.presets) ? def.presets : [],
+    status: 'available',
+    icon: def.icon || '🧩',
+    page: `/tools/plugin-${def.id}`,
+    plugin: true,
+    registeredAt: new Date().toISOString(),
+  };
+  plugins.set(def.id, plugin);
+  console.log(`[tools-ai] plugin registered: ${def.id}`);
+  return plugin;
+}
+
+/** Run inference for a plugin tool. Uses the same ISNet pipeline as
+ * remove-bg, with the plugin's own settings for compositing.
+ */
+async function runPluginInfer(pluginId, rgba, w, h, settings) {
+  const plugin = plugins.get(pluginId);
+  if (!plugin) throw pluginError(`unknown plugin: ${pluginId}`, 404);
+  const f32 = w * h > DIRECT_LIMIT ? await tileInfer(rgba, w, h) : await runMask(rgba, w, h);
+  return { f32, w, h, plugin };
+}
+
 /* RGBA (w*h*4) -> NCHW float32 1024x1024, bilinear, [0,1] */
 function rgbaToInput(rgba, w, h) {
   const S = 1024;
@@ -1675,6 +1735,69 @@ async function handleInfer(req, res, url) {
   res.end(Buffer.from(maskU16.buffer, maskU16.byteOffset, maskU16.byteLength));
 }
 
+/** POST /api/infer/plugin/<id> — run inference for a registered plugin tool.
+ * Accepts image/png body or JSON {"url": "https://…"} (SSRF-guarded).
+ * Returns composited RGBA8 PNG (image/png) using the plugin's own settings.
+ */
+async function handlePluginInfer(req, res, url, pluginId) {
+  const plugin = plugins.get(pluginId);
+  if (!plugin) return sendJSON(res, 404, { error: `unknown plugin: ${pluginId}` });
+
+  const ctype = String(req.headers['content-type'] || '').split(';')[0].trim();
+  let w, h, rgba;
+
+  if (ctype === 'application/json') {
+    const body = await readBody(req, 64 * 1024);
+    let payload;
+    try { payload = JSON.parse(body.toString('utf8')); } catch { return sendJSON(res, 400, { error: 'invalid JSON body' }); }
+    if (!payload || typeof payload.url !== 'string' || !payload.url) {
+      return sendJSON(res, 400, { error: 'expected {"url": "https://…"}' });
+    }
+    const { buf } = await fetchImageBytes(payload.url);
+    const decoded = decodeImageByMagic(buf);
+    w = decoded.w; h = decoded.h; rgba = decoded.rgba;
+  } else if (ctype === 'image/png') {
+    const body = await readBody(req, ABSOLUTE_LIMIT * 4 + 1024 * 1024);
+    const decoded = decodePNG(body);
+    w = decoded.w; h = decoded.h; rgba = decoded.rgba;
+  } else {
+    return sendJSON(res, 400, { error: 'POST image/png or JSON {"url": "https://…"}' });
+  }
+
+  const t0 = Date.now();
+  const { f32, w: fw, h: fh } = await runPluginInfer(pluginId, rgba, w, h, {});
+  const ms = Date.now() - t0;
+  stats.inferRequests += 1;
+  stats.inferMsTotal += ms;
+
+  // Composite using settings from URL query params (or defaults)
+  const num = (v, dflt, lo2, hi2) => {
+    const n = Number(v);
+    return Number.isFinite(n) ? Math.min(hi2, Math.max(lo2, n)) : dflt;
+  };
+  // settings come from URL query params for plugin inference
+  const psettings = {
+    threshold: num(url.searchParams.get('threshold'), 0.5, 0.05, 0.95),
+    feather: num(url.searchParams.get('feather'), 0.08, 0, 0.4),
+    gamma: num(url.searchParams.get('gamma'), 1, 0.4, 2.2),
+    matting: url.searchParams.get('matting') === '1',
+    decontaminate: url.searchParams.get('decontaminate') === '1',
+  };
+
+  const decoded = { w: fw, h: fh, rgba };
+  const out = compositeRGBA(decoded, f32, psettings);
+  const png = encodePNG(fw, fh, out);
+  securityHeaders(res);
+  res.writeHead(200, {
+    'Content-Type': 'image/png',
+    'Content-Length': png.length,
+    'X-Plugin': pluginId,
+    'X-Infer-Ms': String(ms),
+    'Cache-Control': 'no-store',
+  });
+  res.end(png);
+}
+
 /** POST /api/fetch-image — SSRF-guarded image proxy for the "load from URL" UI flow. */
 async function handleFetchImage(req, res) {
   const body = await readBody(req, 64 * 1024);
@@ -1863,8 +1986,15 @@ const server = http.createServer(async (req, res) => {
         });
       }
       if (pathname === '/api/tools') {
-        const tools = JSON.parse(readFileSync(path.join(ROOT, 'config', 'tools.json'), 'utf8'));
-        return sendJSON(res, 200, tools);
+        const registry = JSON.parse(readFileSync(path.join(ROOT, 'config', 'tools.json'), 'utf8'));
+        const pluginList = Array.from(plugins.values()).map(p => ({
+          id: p.id, name: p.name, nameBn: p.nameBn, description: p.description,
+          descriptionBn: p.descriptionBn, model: p.model, tags: p.tags,
+          settings: p.settings, presets: p.presets, status: p.status,
+          icon: p.icon, page: p.page, plugin: true,
+        }));
+        registry.tools = [...registry.tools, ...pluginList];
+        return sendJSON(res, 200, registry);
       }
       if (pathname === '/v1/isnet-small.onnx') {
         const buf = await getModel();
@@ -1904,6 +2034,39 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === 'POST' && pathname === '/api/fetch-image') {
       return await handleFetchImage(req, res);
+    }
+    // -------- plugin SDK routes --------
+    if (req.method === 'GET' && pathname === '/api/plugins') {
+      const list = Array.from(plugins.values()).map(p => ({
+        id: p.id, name: p.name, nameBn: p.nameBn, description: p.description,
+        descriptionBn: p.descriptionBn, model: p.model, tags: p.tags,
+        settings: p.settings, presets: p.presets, status: p.status,
+        icon: p.icon, page: p.page, plugin: true, registeredAt: p.registeredAt,
+      }));
+      return sendJSON(res, 200, { plugins: list, count: list.length });
+    }
+    if (req.method === 'POST' && pathname === '/api/plugins/register') {
+      const body = await readBody(req, 64 * 1024);
+      let def;
+      try { def = JSON.parse(body.toString('utf8')); } catch { return sendJSON(res, 400, { error: 'invalid JSON body' }); }
+      try {
+        const plugin = registerPlugin(def);
+        return sendJSON(res, 201, { ok: true, plugin });
+      } catch (err) {
+        const code = err.code && Number(err.code) >= 400 ? Number(err.code) : 500;
+        return sendJSON(res, code, { error: err.message || 'registration failed' });
+      }
+    }
+    const pluginDel = pathname.match(/^\/api\/plugins\/([a-z0-9-]+)$/);
+    if (req.method === 'DELETE' && pluginDel) {
+      const id = pluginDel[1];
+      if (!plugins.has(id)) return sendJSON(res, 404, { error: `unknown plugin: ${id}` });
+      plugins.delete(id);
+      return sendJSON(res, 200, { ok: true, id });
+    }
+    const pluginInfer = pathname.match(/^\/api\/infer\/plugin\/([a-z0-9-]+)$/);
+    if (req.method === 'POST' && pluginInfer) {
+      return await handlePluginInfer(req, res, url, pluginInfer[1]);
     }
 
     // static files
