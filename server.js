@@ -33,7 +33,6 @@ const V1_DIR = path.join(ROOT, 'v1');
 const CACHE_DIR = path.join(ROOT, '.cache');
 const PORT = Number(process.env.PORT || 3000);
 const HOST = '0.0.0.0';
-const MAX_INFER_PIXELS = 40_000_000;
 const INFER_TIMEOUT_MS = 180_000;
 
 const MIME = {
@@ -268,7 +267,7 @@ function decodePNG(buf) {
   if (![1, 2, 4, 8, 16].includes(depth)) throw bad('PNG bit depth ' + depth + ' not supported');
   const channels = { 0: 1, 2: 3, 3: 1, 6: 4 }[ct];
   if (!channels) throw bad('PNG color type ' + ct + ' not supported');
-  if (!w || !h || w * h > MAX_INFER_PIXELS) throw bad('PNG dimensions too large');
+  if (!w || !h || w * h > ABSOLUTE_LIMIT) throw bad('PNG dimensions too large');
 
   const raw = zlib.inflateSync(Buffer.concat(idat));
   const bytesPerSample = Math.max(1, depth / 8); // 1 for depth<8 (packed), 1 or 2
@@ -758,7 +757,7 @@ function decodeJPEG(buf) {
   }
   if (!sof) throw bad('JPEG missing SOF');
   if (sof.precision !== 8) throw bad('only 8-bit JPEG supported');
-  if (!sof.w || !sof.h || sof.w * sof.h > MAX_INFER_PIXELS) throw bad('JPEG dimensions too large');
+  if (!sof.w || !sof.h || sof.w * sof.h > ABSOLUTE_LIMIT) throw bad('JPEG dimensions too large');
   if (!scansDone) throw bad('JPEG missing SOS');
   if (sof.comps.length === 4) throw bad('CMYK JPEG not supported');
   if (sof.comps.length !== 1 && sof.comps.length !== 3) throw bad('unsupported JPEG component count');
@@ -1074,6 +1073,106 @@ async function runMask(rgba, w, h) {
     const out = await session.run({ input }, ['output']);
     return out.output.data;
   });
+}
+
+/* ------------------------------------------------------- tiled inference (>40 MP) */
+/** Hard caps. Images up to DIRECT_LIMIT run in one pass; larger images
+ * (up to ABSOLUTE_LIMIT) are processed in overlapping tiles and stitched. */
+const DIRECT_LIMIT = 40_000_000;      // 40 MP — single-pass inference
+const ABSOLUTE_LIMIT = 160_000_000;   // 160 MP — tiled inference cap
+const TILE_SIZE = 2048;               // per-tile pixel dimension
+const TILE_OVERLAP = 64;              // overlap pixels between tiles for blending
+
+/** Bilinear upscale a 1024×1024 float32 mask to W×H. */
+function upscaleMask1024(mask1024, W, H) {
+  const S = 1024;
+  const out = new Float32Array(W * H);
+  for (let y = 0; y < H; y++) {
+    const sy = Math.min(S - 1, Math.max(0, ((y + 0.5) * S) / H - 0.5));
+    const y0 = Math.floor(sy);
+    const y1 = Math.min(S - 1, y0 + 1);
+    const fy = sy - y0;
+    const baseY = y * W;
+    for (let x = 0; x < W; x++) {
+      const sx = Math.min(S - 1, Math.max(0, ((x + 0.5) * S) / W - 0.5));
+      const x0 = Math.floor(sx);
+      const x1 = Math.min(S - 1, x0 + 1);
+      const fx = sx - x0;
+      const m =
+        mask1024[y0 * S + x0] * (1 - fx) * (1 - fy) +
+        mask1024[y0 * S + x1] * fx * (1 - fy) +
+        mask1024[y1 * S + x0] * (1 - fx) * fy +
+        mask1024[y1 * S + x1] * fx * fy;
+      out[baseY + x] = m;
+    }
+  }
+  return out;
+}
+
+/** Tiled inference for images larger than DIRECT_LIMIT.
+ * Splits into overlapping TILE_SIZE×TILE_SIZE tiles, runs runMask on each,
+ * upscales each 1024×1024 mask back to tile size, and stitches with
+ * linear blending at overlaps so seams are invisible.
+ */
+async function tileInfer(rgba, w, h) {
+  const ts = TILE_SIZE;
+  const ov = TILE_OVERLAP;
+  const step = ts - ov;
+  const cols = Math.max(1, Math.ceil((w - ov) / step));
+  const rows = Math.max(1, Math.ceil((h - ov) / step));
+
+  const acc = new Float32Array(w * h).fill(0);
+  const wsum = new Float32Array(w * h).fill(0);
+
+  for (let r = 0; r < rows; r++) {
+    const ty = Math.min(r * step, h - ts);
+    for (let c = 0; c < cols; c++) {
+      const tx = Math.min(c * step, w - ts);
+      const tw = Math.min(ts, w - tx);
+      const th = Math.min(ts, h - ty);
+
+      // Extract tile RGBA (row-major copy)
+      const tileRgba = new Uint8ClampedArray(tw * th * 4);
+      for (let y = 0; y < th; y++) {
+        const src = ((ty + y) * w + tx) * 4;
+        tileRgba.set(rgba.subarray(src, src + tw * 4), y * tw * 4);
+      }
+
+      // Inference on tile -> 1024×1024 mask, then upscale to tile size
+      const mask1024 = await runMask(tileRgba, tw, th);
+      const maskTile = upscaleMask1024(mask1024, tw, th);
+
+      // Weight mask: full weight in center, tapering to 0 at overlap edges
+      const weight = new Float32Array(tw * th);
+      for (let y = 0; y < th; y++) {
+        const dy = Math.min(y, th - 1 - y, ov);
+        const wy = dy < ov ? dy / ov : 1;
+        const baseT = y * tw;
+        for (let x = 0; x < tw; x++) {
+          const dx = Math.min(x, tw - 1 - x, ov);
+          const wx = dx < ov ? dx / ov : 1;
+          weight[baseT + x] = wx * wy;
+        }
+      }
+
+      // Accumulate into full-res buffers
+      for (let y = 0; y < th; y++) {
+        const base = (ty + y) * w + tx;
+        const baseT = y * tw;
+        for (let x = 0; x < tw; x++) {
+          acc[base + x] += maskTile[baseT + x] * weight[baseT + x];
+          wsum[base + x] += weight[baseT + x];
+        }
+      }
+    }
+  }
+
+  // Normalize accumulated masks by weight sum
+  const out = new Float32Array(w * h);
+  for (let i = 0; i < w * h; i++) {
+    out[i] = wsum[i] > 0 ? acc[i] / wsum[i] : 0;
+  }
+  return out;
 }
 
 /* ------------------------------------------------------- alpha matting (guided filter) */
@@ -1512,7 +1611,7 @@ async function handleInfer(req, res, url) {
     h = decoded.h;
     rgba = decoded.rgba;
   } else if (ctype === 'image/png') {
-    const body = await readBody(req, MAX_INFER_PIXELS * 4 + 1024 * 1024);
+    const body = await readBody(req, ABSOLUTE_LIMIT * 4 + 1024 * 1024);
     const decoded = decodePNG(body);
     w = decoded.w;
     h = decoded.h;
@@ -1520,8 +1619,8 @@ async function handleInfer(req, res, url) {
   } else {
     w = Number(url.searchParams.get('w'));
     h = Number(url.searchParams.get('h'));
-    if (!Number.isInteger(w) || !Number.isInteger(h) || w <= 0 || h <= 0 || w * h > MAX_INFER_PIXELS) {
-      return sendJSON(res, 400, { error: 'valid ?w=&h= required (max ' + MAX_INFER_PIXELS + ' px), or POST image/png, or JSON {"url": "https://…"}' });
+    if (!Number.isInteger(w) || !Number.isInteger(h) || w <= 0 || h <= 0 || w * h > ABSOLUTE_LIMIT) {
+      return sendJSON(res, 400, { error: 'valid ?w=&h= required (max ' + ABSOLUTE_LIMIT + ' px), or POST image/png, or JSON {"url": "https://…"}' });
     }
     rgba = await readBody(req, w * h * 4 + 1024);
     if (rgba.length !== w * h * 4) {
@@ -1529,7 +1628,7 @@ async function handleInfer(req, res, url) {
     }
   }
   const t0 = Date.now();
-  const f32 = await runMask(rgba, w, h);
+  const f32 = w * h > DIRECT_LIMIT ? await tileInfer(rgba, w, h) : await runMask(rgba, w, h);
   const num = (v, dflt, lo2, hi2) => {
     const n = Number(v);
     return Number.isFinite(n) ? Math.min(hi2, Math.max(lo2, n)) : dflt;
@@ -1624,7 +1723,7 @@ async function handleUpscale(req, res, url) {
     h = decoded.h;
     rgba = decoded.rgba;
   } else if (ctype === 'image/png') {
-    const body = await readBody(req, MAX_INFER_PIXELS * 4 + 1024 * 1024);
+    const body = await readBody(req, ABSOLUTE_LIMIT * 4 + 1024 * 1024);
     const decoded = decodePNG(body);
     w = decoded.w;
     h = decoded.h;
@@ -1695,7 +1794,7 @@ async function handleBatch(req, res) {
         throw Object.assign(new Error('item needs "url" or "png"'), { code: 400 });
       }
       const decoded = decodeImageByMagic(imgBuf);
-      const mask = await runMask(decoded.rgba, decoded.w, decoded.h);
+      const mask = decoded.w * decoded.h > DIRECT_LIMIT ? await tileInfer(decoded.rgba, decoded.w, decoded.h) : await runMask(decoded.rgba, decoded.w, decoded.h);
       const out = compositeRGBA(decoded, mask, settings);
       entries.push({ name: `${String(i + 1).padStart(2, '0')}-${name}.png`, data: encodePNG(decoded.w, decoded.h, out) });
       console.log(`[tools-ai] batch ${i + 1}/${items.length} ${name}: ${decoded.w}x${decoded.h} ok`);

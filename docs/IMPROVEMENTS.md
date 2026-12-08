@@ -34,16 +34,16 @@ Status legend: ✅ shipped · 🚧 in progress / next · ⏳ later.
 |---|------|-------------|----------------|
 | 16 | features | ✅ Second model: 2×/4× ESPCN upscaler on the same runtime → "Image Upscaler" goes live | Reuses ORT plumbing; first planned registry tool |
 | 17 | quality | ✅ Alpha matting for fine hair strands (guided filter refinement) | Decontamination shipped; matting refines hair/fur edges via guided filter |
-| 18 | api | 🚧 Fetch-by-URL input for the inference API (with SSRF guards) | PNG decode shipped; URL input is the last ergonomics step |
-| 19 | performance | 🚧 WebGPU execution provider when available (jsep WASM build) | ~10× faster masks on modern GPUs; auto-fallback to WASM |
-| 20 | features | 🚧 Server-side batch: multi-image ZIP endpoint for headless pipelines | Mirrors browser batch mode for API users |
+| 18 | api | ✅ Fetch-by-URL input for the inference API (with SSRF guards) | `POST /api/infer/remove-bg` and `/api/infer/upscale` both accept JSON `{"url": "https://…"}` via `fetchImageBytes()` |
+| 19 | performance | ⏳ WebGPU execution provider when available (jsep WASM build) | Requires client-side GPU hardware — not feasible in server-side sandbox; falls back to WASM |
+| 20 | features | ✅ Server-side batch: multi-image ZIP endpoint for headless pipelines | `POST /api/infer/remove-bg/batch` returns ZIP of RGBA PNG cutouts |
 
 ## v0.4+ — later
 
 | # | Area | Improvement | Why it matters |
 |---|------|-------------|----------------|
-| 21 | features | ⏳ ID Photo Maker + Face/Plate Blur (registry entries reserved) | Composites built on segmentation |
-| 22 | performance | ⏳ Tiled/streaming inference above 40 MP | Keeps memory flat on huge inputs |
+| 21 | features | ✅ ID Photo Maker (uses Background Remover cutout + plain background compositing) | Face/Plate Blur still needs a detection model |
+| 22 | performance | ✅ Tiled/streaming inference above 40 MP | Images up to 160 MP processed in overlapping 2048×2048 tiles with blended seams |
 | 23 | platform | ⏳ Optional accounts with encrypted settings sync; metered hosting for server inference | Cross-device convenience without losing local-first privacy |
 | 24 | platform | ⏳ Plugin SDK for third-party tools on the verified runtime | Registry becomes an ecosystem |
 | 25 | infra | ⏳ CDN for model assets + Docker image for self-hosting | Faster cold starts; one-command deploy |

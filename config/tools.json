@@ -200,13 +200,81 @@
     },
     {
       "id": "id-photo",
-      "status": "planned",
+      "status": "available",
       "icon": "🪪",
       "name": "ID Photo Maker",
       "nameBn": "আইডি ফটো মেকার",
       "description": "Crop to passport/ID ratios on a plain background, with print-sheet layout. Uses Background Remover as its first step.",
-      "descriptionBn": "পাসপোর্ট/আইডি অনুপাতে ক্রপ, সাদা ব্যাকগ্রাউন্ড, প্রিন্ট শিট লেআউট। প্রথম ধাপেব্যাকগ্রাউন্ড রিমুভার ব্যবহার করে।",
-      "tags": ["image", "composite"]
+      "descriptionBn": "পাসপোর্ট/আইডি অনুপাতে ক্রপ, সাদা ব্যাকগ্রাউন্ড, প্রিন্ট শিট লেআউট। প্রথম ধাপে ব্যাকগ্রাউন্ড রিমুভার ব্যবহার করে।",
+      "model": "isnet-small",
+      "tags": ["image", "composite"],
+      "settings": [
+        {
+          "key": "idType",
+          "group": "layout",
+          "type": "select",
+          "label": "ID photo size",
+          "labelBn": "আইডি ফটোর আকার",
+          "default": "passport-us",
+          "options": [
+            { "value": "passport-us", "label": "US Passport 2×2 in (51×51 mm)", "labelBn": "ਯੂএস পਾਸਪੋਰਟ 2×2 ইঞ্চি (51×51 মিমি)" },
+            { "value": "passport-intl", "label": "International 35×45 mm", "labelBn": "আন্তর্জাতিক 35×45 মিমি" },
+            { "value": "india-passport", "label": "India Passport 35×35 mm", "labelBn": "ভারত পাসপোਰ্ট 35×35 মিমি" },
+            { "value": "visa", "label": "Visa 50×50 mm", "labelBn": "ভিসা 50×50 মিমি" },
+            { "value": "custom", "label": "Custom size", "labelBn": "কাস্টম আকার" }
+          ],
+          "hint": "Standard ID photo dimensions for different countries.",
+          "hintBn": "বিভিন্ন দেশের স্ট্যান্ডার্ড আইডি ফটো নাপ।"
+        },
+        {
+          "key": "bgColor",
+          "group": "layout",
+          "type": "select",
+          "label": "Background color",
+          "labelBn": "ব্যাকগ্রাউন্ড রঙ",
+          "default": "white",
+          "options": [
+            { "value": "white", "label": "White", "labelBn": "সাদা" },
+            { "value": "lightblue", "label": "Light blue", "labelBn": "হলকা নীল" },
+            { "value": "gray", "label": "Gray", "labelBn": "স্লেটি" }
+          ]
+        },
+        {
+          "key": "printSheet",
+          "group": "output",
+          "type": "toggle",
+          "label": "Print sheet (multiple per page)",
+          "labelBn": "প্রিন্ট শিট (এক পৃষ্ঠায় একাধিক)",
+          "default": false,
+          "hint": "Fit multiple ID photos on one A4/Letter page.",
+          "hintBn": "একটি A4/লেটার পৃষ্ঠায় একাধিক আইডি ফটো সাজান।"
+        },
+        {
+          "key": "format",
+          "group": "output",
+          "type": "select",
+          "label": "Export format",
+          "labelBn": "এক্সপোর্ট ফরম্যাট",
+          "default": "png",
+          "options": [
+            { "value": "png", "label": "PNG (lossless)", "labelBn": "PNG (লoslেস)" },
+            { "value": "jpeg", "label": "JPEG", "labelBn": "JPEG" }
+          ]
+        },
+        {
+          "key": "quality",
+          "group": "output",
+          "type": "slider",
+          "label": "Export quality",
+          "labelBn": "এক্সপোর্ট কোয়ালিটি",
+          "default": 0.92,
+          "min": 0.5,
+          "max": 1,
+          "step": 0.01,
+          "hint": "Applies to JPEG.",
+          "hintBn": "শুধু JPEG-এর জন্য প্রযোজ্য।"
+        }
+      ]
     },
     {
       "id": "upscale",
