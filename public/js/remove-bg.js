@@ -101,7 +101,17 @@ async function runLocal(onProgress) {
 /* ---------------------------------------------------------- server inference */
 async function runServer() {
   const rgba = currentRGBA(state.bitmap);
-  const res = await fetch('/api/infer/remove-bg?w=' + MODEL_S + '&h=' + MODEL_S, {
+  const s = state.settings;
+  const qs = new URLSearchParams({
+    w: MODEL_S,
+    h: MODEL_S,
+    threshold: s.threshold,
+    feather: s.feather,
+    gamma: s.gamma,
+    matting: s.matting ? '1' : '0',
+    decontaminate: s.decontaminate ? '1' : '0',
+  });
+  const res = await fetch('/api/infer/remove-bg?' + qs.toString(), {
     method: 'POST',
     headers: { 'Content-Type': 'application/octet-stream' },
     body: rgba,
@@ -113,11 +123,16 @@ async function runServer() {
     } catch {}
     throw new Error(msg);
   }
+  const ct = res.headers.get('content-type') || '';
+  if (ct.includes('image/png')) {
+    const blob = await res.blob();
+    return { mask: null, compositedBlob: blob };
+  }
   const buf = await res.arrayBuffer();
   const u16 = new Uint16Array(buf);
   const mask = new Float32Array(MODEL_S * MODEL_S);
   for (let i = 0; i < mask.length; i++) mask[i] = u16[i] / 65535;
-  return mask;
+  return { mask, compositedBlob: null };
 }
 
 /** Run inference for `bitmap` using current execution settings. Returns {mask, mode, ms}. */
@@ -139,12 +154,19 @@ async function inferMask(bitmap, onProgress) {
       usedMode = 'server';
     }
   }
+  let compositedBlob = null;
   if (!mask) {
     if (onProgress) onProgress('server');
-    mask = await runServer();
+    const serverResult = await runServer();
+    if (serverResult.compositedBlob) {
+      compositedBlob = serverResult.compositedBlob;
+      mask = null;
+    } else {
+      mask = serverResult.mask;
+    }
   }
   state.bitmap = bitmap;
-  return { mask, mode: usedMode, ms: Math.round(performance.now() - t0) };
+  return { mask, compositedBlob, mode: usedMode, ms: Math.round(performance.now() - t0) };
 }
 
 /* ---------------------------------------------------------- mask -> output */
@@ -280,8 +302,16 @@ function applyCmp() {
 }
 
 async function renderOutput() {
-  if (!state.mask || !state.bitmap) return;
-  const blob = await blobFor(state.bitmap, state.mask);
+  if (!state.bitmap) return;
+  let blob;
+  if (state.compositedBlob) {
+    // Server already composited an RGBA8 PNG with matting/decontamination.
+    blob = state.compositedBlob;
+  } else if (state.mask) {
+    blob = await blobFor(state.bitmap, state.mask);
+  } else {
+    return;
+  }
   if (state.outUrl) URL.revokeObjectURL(state.outUrl);
   state.outBlob = blob;
   state.outUrl = URL.createObjectURL(blob);
@@ -304,11 +334,12 @@ async function run() {
   $('#runBtn').disabled = true;
   setProgress(0);
   try {
-    const { mask, mode, ms } = await inferMask(state.bitmap, (m, p) => {
+    const { mask, compositedBlob, mode, ms } = await inferMask(state.bitmap, (m, p) => {
       setStatus('rb.status.running', { mode: m === 'local' ? 'local WASM' : 'server API' });
       setProgress(m === 'local' ? 10 + (p || 0) * 0.6 : 70);
     });
     state.mask = mask;
+    state.compositedBlob = compositedBlob || null;
     setProgress(100);
     setStatus('rb.status.done', {
       ms,
@@ -468,6 +499,7 @@ async function loadFiles(fileList) {
 function installImage(bmp) {
   state.bitmap = bmp;
   state.mask = null;
+  state.compositedBlob = null;
   state.outBlob = null;
   if (state.origUrl) URL.revokeObjectURL(state.origUrl);
   const cv = document.createElement('canvas');

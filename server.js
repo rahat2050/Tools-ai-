@@ -1234,7 +1234,54 @@ function compositeRGBA(decoded, mask, settings) {
       out[si + 3] = Math.round(a * 255);
     }
   }
+
+  // Decontaminate: strip estimated background color from semi-transparent fringes.
+  if (settings.decontaminate) {
+    const bg = estimateBackgroundRGBA(rgba, w, h);
+    decontaminateRGBA(out, rgba, w, h, bg);
+  }
+
   return out;
+}
+
+/** Estimate background RGBA from border strips of the image. */
+function estimateBackgroundRGBA(rgba, w, h) {
+  const band = Math.max(4, Math.round(Math.min(w, h) * 0.03));
+  let r = 0, g = 0, b = 0, a = 0, n = 0;
+  const add = (x, y) => {
+    const i = (y * w + x) * 4;
+    r += rgba[i]; g += rgba[i + 1]; b += rgba[i + 2]; a += rgba[i + 3]; n++;
+  };
+  // Top and bottom strips
+  for (let x = 0; x < w; x++) {
+    for (let y = 0; y < band; y++) { add(x, y); add(x, h - 1 - y); }
+  }
+  // Left and right strips (avoid double-counting corners)
+  for (let y = band; y < h - band; y++) {
+    for (let x = 0; x < band; x++) { add(x, y); add(w - 1 - x, y); }
+  }
+  return { r: r / n, g: g / n, b: b / n, a: a / n };
+}
+
+/** Remove estimated background color from semi-transparent edge fringes.
+ * For each pixel with alpha > 0, per channel: new = (px - bg*(1-a)) / a, clamped [0,255].
+ */
+function decontaminateRGBA(out, rgba, w, h, bg) {
+  const ba = bg.a / 255;
+  for (let i = 0; i < w * h; i++) {
+    const alpha = out[i * 4 + 3];
+    if (alpha <= 0) continue;
+    const invA = 1 - alpha / 255;
+    if (invA <= 0) continue;
+    const k = invA / (alpha / 255);
+    for (let c = 0; c < 3; c++) {
+      const px = rgba[i * 4 + c];
+      const bgc = [bg.r, bg.g, bg.b][c];
+      let v = (px - bgc * invA) / (alpha / 255);
+      v = v < 0 ? 0 : v > 255 ? 255 : v;
+      out[i * 4 + c] = Math.round(v);
+    }
+  }
 }
 
 /* ------------------------------------------------------- upscale preprocessing/inference */
@@ -1483,11 +1530,39 @@ async function handleInfer(req, res, url) {
   }
   const t0 = Date.now();
   const f32 = await runMask(rgba, w, h);
-  const maskU16 = new Uint16Array(f32.length);
-  for (let i = 0; i < f32.length; i++) maskU16[i] = Math.round(Math.min(1, Math.max(0, f32[i])) * 65535);
+  const num = (v, dflt, lo2, hi2) => {
+    const n = Number(v);
+    return Number.isFinite(n) ? Math.min(hi2, Math.max(lo2, n)) : dflt;
+  };
+  const settings = {
+    threshold: num(url.searchParams.get('threshold'), 0.5, 0.05, 0.95),
+    feather: num(url.searchParams.get('feather'), 0.08, 0, 0.4),
+    gamma: num(url.searchParams.get('gamma'), 1, 0.4, 2.2),
+    matting: url.searchParams.get('matting') === '1',
+    decontaminate: url.searchParams.get('decontaminate') === '1',
+  };
+  const wantComposited = settings.matting || settings.decontaminate;
   const ms = Date.now() - t0;
   stats.inferRequests += 1;
   stats.inferMsTotal += ms;
+  if (wantComposited) {
+    const decoded = { w, h, rgba };
+    const out = compositeRGBA(decoded, f32, settings);
+    const png = encodePNG(w, h, out);
+    securityHeaders(res);
+    res.writeHead(200, {
+      'Content-Type': 'image/png',
+      'Content-Length': png.length,
+      'X-Matting': String(settings.matting),
+      'X-Decontaminate': String(settings.decontaminate),
+      'X-Infer-Ms': String(ms),
+      'Cache-Control': 'no-store',
+    });
+    res.end(png);
+    return;
+  }
+  const maskU16 = new Uint16Array(f32.length);
+  for (let i = 0; i < f32.length; i++) maskU16[i] = Math.round(Math.min(1, Math.max(0, f32[i])) * 65535);
   console.log(`[tools-ai] infer ${w}x${h} -> mask 1024x1024 in ${ms}ms`);
   securityHeaders(res);
   res.writeHead(200, {
@@ -1602,6 +1677,8 @@ async function handleBatch(req, res) {
     threshold: num(s.threshold, 0.5, 0.05, 0.95),
     feather: num(s.feather, 0.08, 0, 0.4),
     gamma: num(s.gamma, 1, 0.4, 2.2),
+    matting: s.matting === true || s.matting === '1',
+    decontaminate: s.decontaminate === true || s.decontaminate === '1',
   };
   const entries = [];
   const errors = [];
