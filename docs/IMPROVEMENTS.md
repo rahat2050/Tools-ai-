@@ -42,7 +42,7 @@ Status legend: ✅ shipped · 🚧 in progress / next · ⏳ later.
 
 | # | Area | Improvement | Why it matters |
 |---|------|-------------|----------------|
-| 21 | features | ⏳ ID Photo Maker + Face/Plate Blur (registry entries reserved) | Composites built on segmentation |
+| 21 | features | ✅ ID Photo Maker (uses Background Remover cutout + plain background compositing) | Face/Plate Blur still needs a detection model |
 | 22 | performance | ⏳ Tiled/streaming inference above 40 MP | Keeps memory flat on huge inputs |
 | 23 | platform | ⏳ Optional accounts with encrypted settings sync; metered hosting for server inference | Cross-device convenience without losing local-first privacy |
 | 24 | platform | ⏳ Plugin SDK for third-party tools on the verified runtime | Registry becomes an ecosystem |
