@@ -34,9 +34,9 @@ Status legend: ✅ shipped · 🚧 in progress / next · ⏳ later.
 |---|------|-------------|----------------|
 | 16 | features | ✅ Second model: 2×/4× ESPCN upscaler on the same runtime → "Image Upscaler" goes live | Reuses ORT plumbing; first planned registry tool |
 | 17 | quality | ✅ Alpha matting for fine hair strands (guided filter refinement) | Decontamination shipped; matting refines hair/fur edges via guided filter |
-| 18 | api | 🚧 Fetch-by-URL input for the inference API (with SSRF guards) | PNG decode shipped; URL input is the last ergonomics step |
-| 19 | performance | 🚧 WebGPU execution provider when available (jsep WASM build) | ~10× faster masks on modern GPUs; auto-fallback to WASM |
-| 20 | features | 🚧 Server-side batch: multi-image ZIP endpoint for headless pipelines | Mirrors browser batch mode for API users |
+| 18 | api | ✅ Fetch-by-URL input for the inference API (with SSRF guards) | `POST /api/infer/remove-bg` and `/api/infer/upscale` both accept JSON `{"url": "https://…"}` via `fetchImageBytes()` |
+| 19 | performance | ⏳ WebGPU execution provider when available (jsep WASM build) | Requires client-side GPU hardware — not feasible in server-side sandbox; falls back to WASM |
+| 20 | features | ✅ Server-side batch: multi-image ZIP endpoint for headless pipelines | `POST /api/infer/remove-bg/batch` returns ZIP of RGBA PNG cutouts |
 
 ## v0.4+ — later
 
