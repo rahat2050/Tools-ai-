@@ -86,6 +86,8 @@ export const STRINGS = {
     'us.view.original': 'Original',
     'us.view.result': 'Upscaled',
     'us.view.compare': 'Compare',
+    'rb.matting': 'Alpha matting (hair)',
+    'rb.mattingHint': 'Guided-filter refinement that preserves fine hair/fur edges.',
   },
   bn: {
     'nav.tools': 'টুলসমূহ',
@@ -173,6 +175,8 @@ export const STRINGS = {
     'us.view.original': 'আসল',
     'us.view.result': 'আপস্কেলড',
     'us.view.compare': 'তুলনা',
+    'rb.matting': 'আলফা ম্যাটিং (চুল)',
+    'rb.mattingHint': 'গাইডেড-ফিল্টার রিফাইনমেন্ট nanotubes চুল/পশমের প্রান্ত সংরক্ষণ করে।',
   },
 };
 

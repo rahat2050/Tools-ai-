@@ -93,7 +93,7 @@ let upscaleMeta = null;
 
 async function getModel() {
   if (modelBuffer) return modelBuffer;
-  const m = manifest.models.isnet-small;
+  const m = manifest.models['isnet-small'];
   mkdirSync(CACHE_DIR, { recursive: true });
   const diskPath = path.join(CACHE_DIR, 'isnet-small.onnx');
   if (existsSync(diskPath)) {
@@ -1076,7 +1076,122 @@ async function runMask(rgba, w, h) {
   });
 }
 
-/** Apply a 1024x1024 float mask to an RGBA image at native resolution (mirrors the client). */
+/* ------------------------------------------------------- alpha matting (guided filter) */
+/** Separable box filter: O(N) local mean over a (2r+1)x(2r+1) window.
+ * data: Float32Array [H*W]; returns Float32Array [H*W].
+ */
+function boxFilter(data, W, H, r) {
+  const N = W * H;
+  const out = new Float32Array(N);
+
+  // Horizontal pass
+  const tmp = new Float32Array(N);
+  for (let y = 0; y < H; y++) {
+    const base = y * W;
+    let sum = 0;
+    for (let x = 0; x <= Math.min(r, W - 1); x++) sum += data[base + x];
+    tmp[base] = sum / Math.min(r + 1, W);
+    for (let x = 1; x < W; x++) {
+      const addIdx = x + r;
+      const removeIdx = x - r - 1;
+      if (addIdx < W) sum += data[base + addIdx];
+      if (removeIdx >= 0) sum -= data[base + removeIdx];
+      const cnt = Math.min(x + r, W - 1) - Math.max(x - r, 0) + 1;
+      tmp[base + x] = sum / cnt;
+    }
+  }
+
+  // Vertical pass
+  for (let x = 0; x < W; x++) {
+    let sum = 0;
+    for (let y = 0; y <= Math.min(r, H - 1); y++) sum += tmp[y * W + x];
+    out[x] = sum / Math.min(r + 1, H);
+    for (let y = 1; y < H; y++) {
+      const addIdx = (y + r) * W + x;
+      const removeIdx = (y - r - 1) * W + x;
+      if (y + r < H) sum += tmp[addIdx];
+      if (y - r - 1 >= 0) sum -= tmp[removeIdx];
+      const cnt = Math.min(y + r, H - 1) - Math.max(y - r, 0) + 1;
+      out[y * W + x] = sum / cnt;
+    }
+  }
+  return out;
+}
+
+/** Guided filter refinement for alpha matting.
+ * guidance: Float32Array [H*W] luminance in [0,1] (downsampled original image)
+ * input:    Float32Array [H*W] soft alpha mask in [0,1]
+ * Returns refined mask Float32Array [H*W] in [0,1].
+ */
+function guidedFilterRefine(guidance, input, W, H, radius, epsilon) {
+  const N = W * H;
+  const meanI = boxFilter(guidance, W, H, radius);
+  const meanP = boxFilter(input, W, H, radius);
+
+  const Ip = new Float32Array(N);
+  const II = new Float32Array(N);
+  for (let i = 0; i < N; i++) {
+    Ip[i] = guidance[i] * input[i];
+    II[i] = guidance[i] * guidance[i];
+  }
+  const meanIp = boxFilter(Ip, W, H, radius);
+  const meanII = boxFilter(II, W, H, radius);
+
+  const a = new Float32Array(N);
+  const b = new Float32Array(N);
+  for (let i = 0; i < N; i++) {
+    const varI = meanII[i] - meanI[i] * meanI[i];
+    const covIp = meanIp[i] - meanI[i] * meanP[i];
+    a[i] = covIp / (varI + epsilon);
+    b[i] = meanP[i] - a[i] * meanI[i];
+  }
+
+  const meanA = boxFilter(a, W, H, radius);
+  const meanB = boxFilter(b, W, H, radius);
+
+  const out = new Float32Array(N);
+  for (let i = 0; i < N; i++) {
+    out[i] = meanA[i] * guidance[i] + meanB[i];
+    if (out[i] < 0) out[i] = 0;
+    if (out[i] > 1) out[i] = 1;
+  }
+  return out;
+}
+
+/** Downsample RGBA8 to luminance [0,1] at SxS for guided-filter guidance. */
+function rgbaToLuminance(rgba, w, h, S) {
+  const lum = new Float32Array(S * S);
+  for (let y = 0; y < S; y++) {
+    const sy = Math.min(h - 1, Math.max(0, ((y + 0.5) * h) / S - 0.5));
+    const y0 = Math.floor(sy);
+    const y1 = Math.min(h - 1, y0 + 1);
+    const fy = sy - y0;
+    for (let x = 0; x < S; x++) {
+      const sx = Math.min(w - 1, Math.max(0, ((x + 0.5) * w) / S - 0.5));
+      const x0 = Math.floor(sx);
+      const x1 = Math.min(w - 1, x0 + 1);
+      const fx = sx - x0;
+      const i00 = (y0 * w + x0) * 4;
+      const i10 = (y0 * w + x1) * 4;
+      const i01 = (y1 * w + x0) * 4;
+      const i11 = (y1 * w + x1) * 4;
+      const l00 = 0.299 * rgba[i00] + 0.587 * rgba[i00 + 1] + 0.114 * rgba[i00 + 2];
+      const l10 = 0.299 * rgba[i10] + 0.587 * rgba[i10 + 1] + 0.114 * rgba[i10 + 2];
+      const l01 = 0.299 * rgba[i01] + 0.587 * rgba[i01 + 1] + 0.114 * rgba[i01 + 2];
+      const l11 = 0.299 * rgba[i11] + 0.587 * rgba[i11 + 1] + 0.114 * rgba[i11 + 2];
+      const v =
+        (l00 * (1 - fx) + l10 * fx) * (1 - fy) +
+        (l01 * (1 - fx) + l11 * fx) * fy;
+      lum[y * S + x] = v / 255;
+    }
+  }
+  return lum;
+}
+
+/** Apply a 1024x1024 float mask to an RGBA image at native resolution (mirrors the client).
+ * When settings.matting is true, the soft mask is refined with a guided filter
+ * using the original image as guidance (preserves hair/fine edges).
+ */
 function compositeRGBA(decoded, mask, settings) {
   const { w, h, rgba } = decoded;
   const S = 1024;
@@ -1085,6 +1200,13 @@ function compositeRGBA(decoded, mask, settings) {
   const lo = th - f;
   const hi = th + f;
   const g = settings.gamma;
+
+  let refined = mask;
+  if (settings.matting) {
+    const guidance = rgbaToLuminance(rgba, w, h, S);
+    refined = guidedFilterRefine(guidance, mask, S, S, 1, 0.01);
+  }
+
   const out = Buffer.alloc(w * h * 4);
   for (let y = 0; y < h; y++) {
     const sy = Math.min(S - 1, Math.max(0, ((y + 0.5) * S) / h - 0.5));
@@ -1097,10 +1219,10 @@ function compositeRGBA(decoded, mask, settings) {
       const x1 = Math.min(S - 1, x0 + 1);
       const fx = sx - x0;
       const m =
-        mask[y0 * S + x0] * (1 - fx) * (1 - fy) +
-        mask[y0 * S + x1] * fx * (1 - fy) +
-        mask[y1 * S + x0] * (1 - fx) * fy +
-        mask[y1 * S + x1] * fx * fy;
+        refined[y0 * S + x0] * (1 - fx) * (1 - fy) +
+        refined[y0 * S + x1] * fx * (1 - fy) +
+        refined[y1 * S + x0] * (1 - fx) * fy +
+        refined[y1 * S + x1] * fx * fy;
       let a = (m - lo) / (hi - lo);
       a = a < 0 ? 0 : a > 1 ? 1 : a;
       a = a * a * (3 - 2 * a); // smoothstep
@@ -1576,7 +1698,7 @@ const server = http.createServer(async (req, res) => {
           'Content-Type': 'application/octet-stream',
           'Content-Length': buf.length,
           'Cache-Control': 'public, max-age=604800, immutable',
-          ETag: `W/"${manifest.models.isnet-small.sha256.slice(0, 16)}"`,
+          ETag: `W/"${manifest.models['isnet-small'].sha256.slice(0, 16)}"`,
         });
         if (req.method === 'HEAD') return res.end();
         return res.end(buf);

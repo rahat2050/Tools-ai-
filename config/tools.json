@@ -107,16 +107,26 @@
           "hint": "<1 fattens edges, >1 sharpens them.",
           "hintBn": "<১ এজ মোটা করে, >১ ধারালো করে।"
         },
-        {
-          "key": "decontaminate",
-          "group": "mask",
-          "type": "toggle",
-          "label": "Decontaminate edges",
-          "labelBn": "এজ ডিকন্টামিনেট",
-          "default": false,
-          "hint": "Remove background-colour fringe from semi-transparent edge pixels.",
-          "hintBn": "আধা-স্বচ্ছ প্রান্ত পিক্সেল থেকে ব্যাকগ্রাউন্ড রঙের ফ্রিঞ্জ সরায়।"
-        },
+      {
+        "key": "decontaminate",
+        "group": "mask",
+        "type": "toggle",
+        "label": "Decontaminate edges",
+        "labelBn": "এজ ডিকন্টামিনেট",
+        "default": false,
+        "hint": "Remove background-colour fringe from semi-transparent edge pixels.",
+        "hintBn": "আধা-স্বচ্ছ প্রান্ত পিক্সেল থেকে ব্যাকগ্রাউন্ড রঙের ফ্রিঞ্জ সরায়।"
+      },
+      {
+        "key": "matting",
+        "group": "mask",
+        "type": "toggle",
+        "label": "Alpha matting (hair)",
+        "labelBn": "আলফা ম্যাটিং (চুল)",
+        "default": false,
+        "hint": "Guided-filter refinement that preserves fine hair/fur edges in the soft mask.",
+        "hintBn": "নরম চুল/পশমের প্রান্ত সংরক্ষণ করে গাইডেড-ফিল্টার রিফাইনমেন্ট।"
+      },
         {
           "key": "background",
           "group": "output",
