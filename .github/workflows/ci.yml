@@ -1,0 +1,21 @@
+name: smoke
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Syntax check all JS
+        run: |
+          node --check server.js
+          node --check scripts/smoke.mjs
+          for f in public/js/*.js public/sw.js; do node --check "$f"; done
+      - name: Model + inference smoke test
+        run: node scripts/smoke.mjs

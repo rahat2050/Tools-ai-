@@ -1,0 +1,377 @@
+/* Tools AI — dashboard: tool registry cards, per-tool enable + settings, global settings */
+import { t, pick, setLang, getLang } from './i18n.js';
+import * as store from './store.js';
+import { renderControls } from './controls.js';
+
+const $ = (sel, root = document) => root.querySelector(sel);
+
+function applyTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+}
+
+function toast(msg, kind) {
+  const box = $('#toasts');
+  const el = document.createElement('div');
+  el.className = 'toast' + (kind ? ' ' + kind : '');
+  el.textContent = msg;
+  box.appendChild(el);
+  setTimeout(() => el.remove(), 3200);
+}
+
+/* ---------------------------------------------------------- tool cards */
+function renderTools(registry) {
+  const grid = $('#toolGrid');
+  grid.innerHTML = '';
+  for (const tool of registry.tools) {
+    const enabled = store.isToolEnabled(tool.id);
+    const planned = tool.status !== 'available';
+    const card = document.createElement('article');
+    card.className = 'card' + (enabled && !planned ? '' : ' disabled');
+
+    const top = document.createElement('div');
+    top.className = 'top';
+    const icon = document.createElement('div');
+    icon.className = 'icon';
+    icon.textContent = tool.icon || '🧰';
+    const head = document.createElement('div');
+    head.style.flex = '1';
+    const h3 = document.createElement('h3');
+    h3.textContent = pick(tool, 'name');
+    const badge = document.createElement('span');
+    badge.className = 'badge ' + (planned ? 'soon' : enabled ? 'live' : '');
+    badge.textContent = planned ? t('tools.soon') : enabled ? 'live' : t('tools.disabled');
+    head.appendChild(h3);
+    head.appendChild(document.createElement('br'));
+    head.appendChild(badge);
+    top.appendChild(icon);
+    top.appendChild(head);
+    card.appendChild(top);
+
+    const desc = document.createElement('div');
+    desc.className = 'desc';
+    desc.textContent = pick(tool, 'description');
+    card.appendChild(desc);
+
+    if (tool.tags) {
+      const tags = document.createElement('div');
+      tags.className = 'tags';
+      for (const tag of tool.tags) {
+        const el = document.createElement('span');
+        el.className = 'tag';
+        el.textContent = tag;
+        tags.appendChild(el);
+      }
+      card.appendChild(tags);
+    }
+
+    const actions = document.createElement('div');
+    actions.className = 'actions';
+
+    if (!planned) {
+      const open = document.createElement('a');
+      open.className = 'iconbtn primary';
+      open.href = enabled ? tool.page : '#';
+      open.textContent = t('tools.open');
+      open.addEventListener('click', (e) => {
+        if (!enabled) e.preventDefault();
+      });
+      actions.appendChild(open);
+
+      const cfg = document.createElement('button');
+      cfg.className = 'iconbtn';
+      cfg.textContent = '⚙ ' + t('tools.settings');
+      cfg.addEventListener('click', () => openToolDrawer(tool, registry));
+      actions.appendChild(cfg);
+
+      const sw = document.createElement('label');
+      sw.className = 'switch';
+      sw.title = t('tools.enable');
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.checked = enabled;
+      const track = document.createElement('span');
+      track.className = 'track';
+      cb.addEventListener('change', () => {
+        store.setToolEnabled(tool.id, cb.checked);
+        renderTools(registry);
+      });
+      sw.appendChild(cb);
+      sw.appendChild(track);
+      actions.appendChild(sw);
+      actions.appendChild(Object.assign(document.createElement('span'), { className: 'spacer' }));
+      const state = document.createElement('span');
+      state.style.fontSize = '12px';
+      state.style.color = 'var(--muted)';
+      state.textContent = t('tools.enable');
+      actions.appendChild(state);
+    } else {
+      const soon = document.createElement('span');
+      soon.className = 'badge soon';
+      soon.textContent = t('tools.soon');
+      actions.appendChild(soon);
+    }
+    card.appendChild(actions);
+    grid.appendChild(card);
+  }
+}
+
+/* ---------------------------------------------------------- tool settings drawer */
+let drawerController = null;
+
+function openDrawer(titleText, subText, bodyBuilder) {
+  closeDrawer();
+  const backdrop = document.createElement('div');
+  backdrop.className = 'drawer-backdrop open';
+  const drawer = document.createElement('div');
+  drawer.className = 'drawer';
+  const h2 = document.createElement('h2');
+  h2.textContent = titleText;
+  const sub = document.createElement('div');
+  sub.className = 'sub';
+  sub.textContent = subText;
+  drawer.appendChild(h2);
+  drawer.appendChild(sub);
+  const body = document.createElement('div');
+  drawer.appendChild(body);
+  const foot = document.createElement('div');
+  foot.className = 'foot';
+  drawer.appendChild(foot);
+  backdrop.appendChild(drawer);
+  document.body.appendChild(backdrop);
+  backdrop.addEventListener('click', (e) => {
+    if (e.target === backdrop) closeDrawer();
+  });
+  const onKey = (e) => {
+    if (e.key === 'Escape') closeDrawer();
+  };
+  document.addEventListener('keydown', onKey);
+  drawerController = { backdrop, onKey };
+  bodyBuilder(body, foot);
+  return { body, foot };
+}
+function closeDrawer() {
+  if (!drawerController) return;
+  document.removeEventListener('keydown', drawerController.onKey);
+  drawerController.backdrop.remove();
+  drawerController = null;
+}
+
+function openToolDrawer(tool, registry) {
+  const values = store.effectiveSettings(tool);
+  openDrawer(pick(tool, 'name') + ' — ' + t('tools.settings'), t('settings.applyNote'), (body, foot) => {
+    const ctrl = renderControls(body, tool.settings || [], values, {
+      onChange: (key, value) => store.setToolSetting(tool.id, key, value),
+    });
+
+    const presetsWrap = document.createElement('div');
+    presetsWrap.className = 'ctl group-title';
+    presetsWrap.textContent = t('rb.presets');
+    body.appendChild(presetsWrap);
+    const presetRow = document.createElement('div');
+    presetRow.className = 'ctl-row';
+    presetRow.style.flexWrap = 'wrap';
+    for (const p of tool.presets || []) {
+      const b = document.createElement('button');
+      b.className = 'iconbtn';
+      b.textContent = pick(p, 'label');
+      b.addEventListener('click', () => {
+        store.setToolSettings(tool.id, p.values);
+        const merged = store.effectiveSettings(tool);
+        for (const [k, v] of Object.entries(merged)) ctrl.setValue(k, v);
+      });
+      presetRow.appendChild(b);
+    }
+    body.appendChild(presetRow);
+
+    const reset = document.createElement('button');
+    reset.className = 'iconbtn danger';
+    reset.textContent = t('settings.resetTool');
+    reset.addEventListener('click', () => {
+      store.resetTool(tool.id);
+      const merged = store.effectiveSettings(tool);
+      for (const [k, v] of Object.entries(merged)) ctrl.setValue(k, v);
+      toast(t('global.resetDone'), 'ok');
+    });
+    foot.appendChild(reset);
+    const close = document.createElement('button');
+    close.className = 'iconbtn primary';
+    close.textContent = t('settings.close');
+    close.addEventListener('click', closeDrawer);
+    foot.appendChild(close);
+  });
+}
+
+/* ---------------------------------------------------------- global settings drawer */
+function openGlobalDrawer(registry) {
+  openDrawer(t('global.title'), t('global.sub'), (body, foot) => {
+    const mkRow = (labelKey, control) => {
+      const row = document.createElement('div');
+      row.className = 'ctl';
+      const lbl = document.createElement('div');
+      lbl.className = 'lbl';
+      const nm = document.createElement('span');
+      nm.textContent = t(labelKey);
+      lbl.appendChild(nm);
+      row.appendChild(lbl);
+      row.appendChild(control);
+      body.appendChild(row);
+      return row;
+    };
+
+    // language
+    const langSel = document.createElement('select');
+    for (const [v, l] of [['en', 'English'], ['bn', 'বাংলা']]) {
+      const op = document.createElement('option');
+      op.value = v;
+      op.textContent = l;
+      langSel.appendChild(op);
+    }
+    langSel.value = getLang();
+    langSel.addEventListener('change', () => {
+      store.setGlobal('lang', langSel.value);
+      location.reload();
+    });
+    mkRow('global.language', langSel);
+
+    // theme
+    const themeSel = document.createElement('select');
+    for (const [v, k] of [['light', 'global.theme.light'], ['dark', 'global.theme.dark']]) {
+      const op = document.createElement('option');
+      op.value = v;
+      op.textContent = t(k);
+      themeSel.appendChild(op);
+    }
+    themeSel.value = store.getGlobal('theme');
+    themeSel.addEventListener('change', () => {
+      store.setGlobal('theme', themeSel.value);
+      applyTheme(themeSel.value);
+    });
+    mkRow('global.theme', themeSel);
+
+    // model cache
+    const cacheRow = document.createElement('div');
+    cacheRow.className = 'ctl-row';
+    const sw = document.createElement('label');
+    sw.className = 'switch';
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.checked = store.getGlobal('cacheModel') !== false;
+    const track = document.createElement('span');
+    track.className = 'track';
+    cb.addEventListener('change', () => store.setGlobal('cacheModel', cb.checked));
+    sw.appendChild(cb);
+    sw.appendChild(track);
+    const cacheTxt = document.createElement('span');
+    cacheTxt.style.fontSize = '13px';
+    cacheTxt.textContent = t('global.cache');
+    cacheRow.appendChild(sw);
+    cacheRow.appendChild(cacheTxt);
+    body.appendChild(cacheRow);
+    const cacheHint = document.createElement('div');
+    cacheHint.className = 'hint';
+    cacheHint.style.fontSize = '12px';
+    cacheHint.style.color = 'var(--muted)';
+    cacheHint.textContent = t('global.cacheHint');
+    body.appendChild(cacheHint);
+
+    const sizeLine = document.createElement('div');
+    sizeLine.className = 'statusline';
+    body.appendChild(sizeLine);
+    store.modelCacheSize().then((sz) => {
+      sizeLine.textContent = sz >= 0 ? (sz ? `${(sz / 1048576).toFixed(1)} MB cached` : 'model not cached yet') : '';
+    });
+
+    const clear = document.createElement('button');
+    clear.className = 'iconbtn danger';
+    clear.textContent = t('global.clearCache');
+    clear.addEventListener('click', async () => {
+      await store.clearModelCache();
+      toast(t('global.cleared'), 'ok');
+      sizeLine.textContent = 'model not cached yet';
+    });
+    body.appendChild(clear);
+
+    // export / import
+    const ex = document.createElement('button');
+    ex.className = 'iconbtn';
+    ex.textContent = t('global.export');
+    ex.addEventListener('click', () => {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(store.exportBlob());
+      a.download = 'tools-ai-settings.json';
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      toast(t('export.copied'), 'ok');
+    });
+    body.appendChild(ex);
+
+    const impLabel = document.createElement('label');
+    impLabel.className = 'iconbtn';
+    impLabel.textContent = t('global.import');
+    const impInput = document.createElement('input');
+    impInput.type = 'file';
+    impInput.accept = 'application/json,.json';
+    impInput.className = 'hidden';
+    impInput.addEventListener('change', async () => {
+      const f = impInput.files[0];
+      if (!f) return;
+      try {
+        await store.importJSON(await f.text());
+        toast(t('import.ok'), 'ok');
+        setTimeout(() => location.reload(), 600);
+      } catch {
+        toast(t('import.bad'), 'err');
+      }
+    });
+    impLabel.appendChild(impInput);
+    body.appendChild(impLabel);
+
+    const reset = document.createElement('button');
+    reset.className = 'iconbtn danger';
+    reset.textContent = t('global.reset');
+    reset.addEventListener('click', async () => {
+      store.resetEverything();
+      await store.clearModelCache();
+      toast(t('global.resetDone'), 'ok');
+      setTimeout(() => location.reload(), 600);
+    });
+    foot.appendChild(reset);
+    const close = document.createElement('button');
+    close.className = 'iconbtn primary';
+    close.textContent = t('settings.close');
+    close.addEventListener('click', closeDrawer);
+    foot.appendChild(close);
+  });
+}
+
+/* ---------------------------------------------------------- boot */
+async function boot() {
+  store.loadAll();
+  const g = store.getGlobal('theme');
+  applyTheme(g === 'dark' ? 'dark' : 'light');
+  setLang(store.getGlobal('lang') || 'en');
+  document.documentElement.lang = getLang();
+  $('#langBtn').textContent = getLang() === 'bn' ? 'EN' : 'বাং';
+  $('#langBtn').addEventListener('click', () => {
+    store.setGlobal('lang', getLang() === 'bn' ? 'en' : 'bn');
+    location.reload();
+  });
+  $('#themeBtn').addEventListener('click', () => {
+    const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+    store.setGlobal('theme', next);
+    applyTheme(next);
+  });
+  $('#settingsBtn').addEventListener('click', () => openGlobalDrawer(null));
+
+  store.registerSW();
+  const registry = await store.getRegistry();
+  renderTools(registry);
+  $('#svcVersion').textContent = registry.service.version;
+  $('#svcTagline').textContent = pick(registry.service, 'tagline');
+  document.title = `${registry.service.name} — ${t('nav.tools')}`;
+}
+
+boot().catch((e) => {
+  console.error(e);
+  toast('Failed to load tool registry: ' + e.message, 'err');
+});

@@ -1,0 +1,55 @@
+# Tools AI — service improvement list
+
+Canonical list of what to improve in the service. The live version lives at `/roadmap.html`.
+Status legend: ✅ shipped · 🚧 in progress / next · ⏳ later.
+
+## v0.2.0 — shipped (this release)
+
+| # | Area | Improvement | Why it matters |
+|---|------|-------------|----------------|
+| 1 | reliability | ✅ Hybrid inference: local WASM when the browser is cross-origin isolated, server API otherwise | Tool works in every browser context, including framed previews that block `SharedArrayBuffer` |
+| 2 | api | ✅ Public endpoint `POST /api/infer/remove-bg` (raw RGBA in → uint16 mask out) | Headless/batch usage without a browser |
+| 3 | performance | ✅ Browser model cache (Cache API) + sha256-verified 3-part model assembly served as one file | 42 MB model downloads once; repeat visits instant; tamper-proof |
+| 4 | control | ✅ Per-tool enable/disable switch + schema-driven settings drawer on the dashboard | Users decide which tools exist for them and how parameters behave |
+| 5 | control | ✅ Live mask controls: threshold, edge feather, alpha gamma, presets, run-mode + thread selectors | Quality tuning without re-running inference |
+| 6 | control | ✅ Settings export/import (JSON), global reset, model-cache clear | Configuration is portable and disposable |
+| 7 | ux | ✅ English/বাংলা i18n, light/dark theme, drag-drop + clipboard paste, compare slider, keyboard shortcuts | Faster input loop, native-feeling UI |
+| 8 | config | ✅ Tool registry in `config/tools.json`; dashboard/settings/docs derive from it | Adding or retiring a tool is a config change |
+| 9 | security | ✅ COOP/COEP headers (required by threaded WASM), strict CSP, nosniff, path-traversal guards, zero npm dependencies | Small attack surface; no supply chain to poison |
+| 10 | reliability | ✅ `/api/health` + request/inference counters + structured logs | Observability without a metrics stack |
+
+## v0.3.0 — shipped
+
+| # | Area | Improvement | Why it matters |
+|---|------|-------------|----------------|
+| 11 | features | ✅ Batch mode: queue up to 12 images, sequential inference, per-item status, one-click ZIP export | Product-photo workflows without one upload per image |
+| 12 | quality | ✅ Edge decontamination: background-colour fringe removed from semi-transparent edge pixels | Cuts no longer carry a halo of the old background |
+| 13 | api | ✅ Server accepts `image/png` directly (pure-JS PNG decoder: 8/16-bit, non-interlaced, color types 0/2/3/6) | API users upload files, not decoded pixel buffers |
+| 14 | reliability | ✅ PWA: service worker precaches app shell + runtime binaries; offline after first visit | Flaky networks stop blocking work |
+| 15 | devex | ✅ CI: GitHub Actions runs syntax checks + model/inference smoke test on every push | Regressions fail the build before release |
+
+## v0.4 — in progress / next
+
+| # | Area | Improvement | Why it matters |
+|---|------|-------------|----------------|
+| 16 | features | ✅ Second model: 2×/4× ESPCN upscaler on the same runtime → "Image Upscaler" goes live | Reuses ORT plumbing; first planned registry tool |
+| 17 | quality | ✅ Alpha matting for fine hair strands (guided filter refinement) | Decontamination shipped; matting refines hair/fur edges via guided filter |
+| 18 | api | 🚧 Fetch-by-URL input for the inference API (with SSRF guards) | PNG decode shipped; URL input is the last ergonomics step |
+| 19 | performance | 🚧 WebGPU execution provider when available (jsep WASM build) | ~10× faster masks on modern GPUs; auto-fallback to WASM |
+| 20 | features | 🚧 Server-side batch: multi-image ZIP endpoint for headless pipelines | Mirrors browser batch mode for API users |
+
+## v0.4+ — later
+
+| # | Area | Improvement | Why it matters |
+|---|------|-------------|----------------|
+| 21 | features | ⏳ ID Photo Maker + Face/Plate Blur (registry entries reserved) | Composites built on segmentation |
+| 22 | performance | ⏳ Tiled/streaming inference above 40 MP | Keeps memory flat on huge inputs |
+| 23 | platform | ⏳ Optional accounts with encrypted settings sync; metered hosting for server inference | Cross-device convenience without losing local-first privacy |
+| 24 | platform | ⏳ Plugin SDK for third-party tools on the verified runtime | Registry becomes an ecosystem |
+| 25 | infra | ⏳ CDN for model assets + Docker image for self-hosting | Faster cold starts; one-command deploy |
+| 26 | quality | ⏳ WCAG AA accessibility audit + opt-in perf telemetry | Usable by everyone; measured performance |
+
+## How to add an item
+
+Append a row to the table above, mirror it in `public/roadmap.html`, and (if it changes the
+user-visible tool surface) update `config/tools.json`.
