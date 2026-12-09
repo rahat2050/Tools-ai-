@@ -8,6 +8,7 @@ const DEFAULT_GLOBAL = {
   lang: detectLang(),
   theme: 'light',
   cacheModel: true,
+  telemetryEnabled: false,
 };
 
 let globalSettings = { ...DEFAULT_GLOBAL };
@@ -185,4 +186,76 @@ export async function modelCacheSize() {
   } catch {
     return -1;
   }
+}
+
+/* ------------------------------------------------------- opt-in performance telemetry */
+/* Collected locally only. Never sent anywhere without explicit user consent
+ * (the telemetryEnabled global setting). Stored in localStorage under LS_TELEMETRY. */
+const LS_TELEMETRY = 'toolsai.telemetry.v1';
+
+const TELEMETRY_KEYS = [
+  'inferRequests',
+  'inferMsTotal',
+  'inferErrors',
+  'upscaleRequests',
+  'upscaleMsTotal',
+  'upscaleErrors',
+  'mattingRequests',
+  'decontaminateRequests',
+];
+
+function readTelemetry() {
+  try {
+    return JSON.parse(localStorage.getItem(LS_TELEMETRY) || 'null');
+  } catch {
+    return null;
+  }
+}
+function writeTelemetry(data) {
+  localStorage.setItem(LS_TELEMETRY, JSON.stringify(data));
+}
+
+export function getTelemetryEnabled() {
+  return globalSettings.telemetryEnabled === true;
+}
+export function setTelemetryEnabled(on) {
+  globalSettings.telemetryEnabled = on === true;
+  writeLS();
+  if (!on) {
+    writeTelemetry(null);
+  }
+}
+
+/** Record a telemetry event. No-op if telemetry is disabled. */
+export function recordTelemetry(event) {
+  if (!getTelemetryEnabled()) return;
+  const data = readTelemetry() || { startedAt: Date.now(), events: 0 };
+  data.events = (data.events || 0) + 1;
+  data.lastEvent = Date.now();
+  data[event] = (data[event] || 0) + 1;
+  writeTelemetry(data);
+}
+
+/** Record inference timing. */
+export function recordInferMs(ms, tool) {
+  if (!getTelemetryEnabled()) return;
+  const data = readTelemetry() || { startedAt: Date.now(), events: 0 };
+  data.events = (data.events || 0) + 1;
+  data.lastEvent = Date.now();
+  data.inferRequests = (data.inferRequests || 0) + 1;
+  data.inferMsTotal = (data.inferMsTotal || 0) + ms;
+  const key = `infer_${tool}`;
+  data[key] = (data[key] || 0) + 1;
+  writeTelemetry(data);
+}
+
+/** Get all telemetry data (or null if disabled/empty). */
+export function getTelemetry() {
+  if (!getTelemetryEnabled()) return null;
+  return readTelemetry();
+}
+
+/** Reset telemetry data. */
+export function resetTelemetry() {
+  writeTelemetry(null);
 }

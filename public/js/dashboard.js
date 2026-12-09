@@ -291,6 +291,54 @@ function openGlobalDrawer(registry) {
     });
     body.appendChild(clear);
 
+    // opt-in telemetry
+    const telRow = document.createElement('div');
+    telRow.className = 'ctl-row';
+    const telSw = document.createElement('label');
+    telSw.className = 'switch';
+    const telCb = document.createElement('input');
+    telCb.type = 'checkbox';
+    telCb.checked = store.getTelemetryEnabled();
+    const telTrack = document.createElement('span');
+    telTrack.className = 'track';
+    telCb.addEventListener('change', () => store.setTelemetryEnabled(telCb.checked));
+    telSw.appendChild(telCb);
+    telSw.appendChild(telTrack);
+    const telTxt = document.createElement('span');
+    telTxt.style.fontSize = '13px';
+    telTxt.textContent = t('telemetry.enable');
+    telRow.appendChild(telSw);
+    telRow.appendChild(telTxt);
+    body.appendChild(telRow);
+    const telHint = document.createElement('div');
+    telHint.className = 'hint';
+    telHint.style.fontSize = '12px';
+    telHint.style.color = 'var(--muted)';
+    telHint.textContent = t('telemetry.enableHint');
+    body.appendChild(telHint);
+
+    // telemetry data display / reset
+    const telData = document.createElement('div');
+    telData.className = 'ctl-row';
+    telData.style.flexDirection = 'column';
+    telData.style.gap = '6px';
+    const telDataLabel = document.createElement('div');
+    telDataLabel.style.fontSize = '12px';
+    telDataLabel.style.color = 'var(--muted)';
+    telDataLabel.textContent = t('telemetry.noData');
+    telData.appendChild(telDataLabel);
+    body.appendChild(telData);
+
+    const telReset = document.createElement('button');
+    telReset.className = 'iconbtn danger';
+    telReset.textContent = t('telemetry.reset');
+    telReset.addEventListener('click', () => {
+      store.resetTelemetry();
+      telDataLabel.textContent = t('telemetry.resetDone');
+      setTimeout(() => { telDataLabel.textContent = t('telemetry.noData'); }, 1500);
+    });
+    body.appendChild(telReset);
+
     // export / import
     const ex = document.createElement('button');
     ex.className = 'iconbtn';
