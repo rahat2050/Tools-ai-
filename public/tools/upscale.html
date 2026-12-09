@@ -75,9 +75,7 @@
 
 <script type="module">
 import { loadI18n, t, setLang, setTheme } from '/js/i18n.js';
-import { Store } from '/js/store.js';
-
-const store = new Store();
+import { getTelemetryEnabled, recordTelemetry, recordInferMs } from '/js/store.js';
 const TOOL_ID = 'upscale';
 
 // i18n + theme
@@ -217,6 +215,7 @@ async function runUpscale() {
   progressBar.style.width = '0%';
   progressBar.parentElement.setAttribute('aria-valuenow', '0');
   progressBar.parentElement.setAttribute('aria-label', t('a11y.progress', { pct: 0 }));
+  const t0 = Date.now();
 
   try {
     const form = new FormData();
@@ -244,6 +243,11 @@ async function runUpscale() {
     progressBar.style.width = '100%';
     progressBar.parentElement.setAttribute('aria-valuenow', '100');
     progressBar.parentElement.setAttribute('aria-label', t('a11y.progress', { pct: 100 }));
+    if (getTelemetryEnabled()) {
+      const ms = Date.now() - t0;
+      recordTelemetry('upscaleRequests');
+      recordInferMs(ms, 'upscale');
+    }
   } catch (e) {
     statusLine.textContent = 'Error: ' + e.message;
     console.error(e);

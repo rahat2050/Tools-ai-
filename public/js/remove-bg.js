@@ -351,6 +351,9 @@ async function run() {
       ms,
       mode: mode === 'local' ? `local WASM · ${threadCount(state.settings.threads)} threads` : 'server API',
     });
+    store.recordTelemetry('mattingRequests');
+    store.recordTelemetry('decontaminateRequests');
+    store.recordInferMs(ms, 'remove-bg');
     await renderOutput();
     setTimeout(() => setProgress(0), 900);
   } catch (err) {

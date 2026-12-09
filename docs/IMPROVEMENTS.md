@@ -47,7 +47,7 @@ Status legend: ✅ shipped · 🚧 in progress / next · ⏳ later.
 | 23 | platform | ⏳ Optional accounts with encrypted settings sync; metered hosting for server inference | Cross-device convenience without losing local-first privacy |
 | 24 | platform | ✅ Plugin SDK for third-party tools on the verified runtime | `POST /api/plugins/register`, `GET /api/plugins`, `DELETE /api/plugins/<id>`, `POST /api/infer/plugin/<id>` — plugins run on ISNet-small and appear in /api/tools |
 | 25 | infra | ✅ Docker image for self-hosting | `Dockerfile` + `.dockerignore` — `docker run -p 3000:3000 tools-ai` |
-| 26 | quality | ✅ WCAG AA accessibility audit | Skip links, nav aria-labels, icon button labels, focus-visible outlines, dropzone keyboard access, progressbar/slider ARIA roles, toast alerts (en/bn). Opt-in perf telemetry remains ⏳ later. |
+| 26 | quality | ✅ WCAG AA accessibility audit + opt-in perf telemetry | Skip links, nav labels, focus outlines, keyboard access, ARIA roles (en/bn). Telemetry: opt-in localStorage metrics (infer/upscale/matting/decontaminate counts + timing), toggle in global settings, export via settings JSON. |
 
 ## How to add an item
 
