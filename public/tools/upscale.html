@@ -8,19 +8,20 @@
 <link rel="stylesheet" href="/css/app.css">
 </head>
 <body>
+<a class="skip-link" href="#main" data-i18n="a11y.skip">Skip to main content</a>
 <header class="site">
   <div class="wrap bar">
-    <a class="brand" href="/"><span class="logo">🔍</span><span>Tools AI</span></a>
-    <nav>
+    <a class="brand" href="/"><span class="logo" aria-hidden="true">🔍</span><span>Tools AI</span></a>
+    <nav aria-label="Main navigation">
       <a class="navlink" href="/" data-i18n="tool.back">All tools</a>
       <a class="navlink" href="/roadmap.html" data-i18n="nav.roadmap">Roadmap</a>
-      <button class="iconbtn" id="langBtn" title="language">বাং</button>
-      <button class="iconbtn" id="themeBtn" title="theme">◐</button>
+      <button class="iconbtn" id="langBtn" data-i18n="a11y.lang">বাং</button>
+      <button class="iconbtn" id="themeBtn" data-i18n="a11y.theme">◐</button>
     </nav>
   </div>
 </header>
 
-<main class="wrap">
+<main class="wrap" id="main" tabindex="-1">
   <div class="hero" style="padding-bottom:0">
     <h1 id="toolName">Image Upscaler</h1>
     <p id="toolDesc"></p>
@@ -36,14 +37,15 @@
     </aside>
 
     <section class="stage">
-      <div class="dropzone" id="dropzone">
+      <div role="button" tabindex="0" aria-label="Upload image" class="dropzone" id="dropzone">
         <div>
-          <div class="big">🖼️</div>
+          <div class="big" aria-hidden="true">🖼️</div>
           <p data-i18n="us.drop">Drop an image here, click to browse, or paste from clipboard</p>
           <p style="font-size:12.5px" data-i18n="us.dropHint">PNG · JPEG · WebP — upscaled 4× server-side</p>
         </div>
       </div>
-      <input type="file" id="fileInput" accept="image/png,image/jpeg,image/webp" class="hidden">
+      <label for="fileInput" class="sr-only" id="fileInputLabel">Upload image</label>
+      <input type="file" id="fileInput" accept="image/png,image/jpeg,image/webp" class="hidden" aria-labelledby="fileInputLabel">
 
       <div id="workspace" class="hidden" style="display:flex;flex-direction:column;gap:14px">
         <div class="ctl-row" style="flex-wrap:wrap">
@@ -52,8 +54,8 @@
           <span class="spacer"></span>
           <span style="font-size:12px;color:var(--muted)"><span class="kbd">Ctrl</span>+<span class="kbd">Enter</span> run · <span class="kbd">Ctrl</span>+<span class="kbd">S</span> save</span>
         </div>
-        <div class="progress" id="progress"><div></div></div>
-        <div class="statusline" id="statusLine">Idle</div>
+        <div class="progress" id="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Processing progress"><div></div></div>
+        <div class="statusline" id="statusLine" aria-live="polite">Idle</div>
         <div class="viewtabs hidden" id="viewTabs">
           <button data-view="original" data-i18n="us.view.original">Original</button>
           <button data-view="result" data-i18n="us.view.result">Upscaled</button>
@@ -182,6 +184,7 @@ function showImage(imgEl, blob) {
 }
 
 dropzone.onclick = () => fileInput.click();
+dropzone.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileInput.click(); } };
 fileInput.onchange = (e) => {
   if (e.target.files[0]) loadFile(e.target.files[0]);
 };
@@ -212,6 +215,8 @@ async function runUpscale() {
   downloadBtn.classList.add('hidden');
   statusLine.textContent = 'Upscaling…';
   progressBar.style.width = '0%';
+  progressBar.parentElement.setAttribute('aria-valuenow', '0');
+  progressBar.parentElement.setAttribute('aria-label', t('a11y.progress', { pct: 0 }));
 
   try {
     const form = new FormData();
@@ -237,6 +242,8 @@ async function runUpscale() {
     };
     statusLine.textContent = 'Done — 4× upscale complete';
     progressBar.style.width = '100%';
+    progressBar.parentElement.setAttribute('aria-valuenow', '100');
+    progressBar.parentElement.setAttribute('aria-label', t('a11y.progress', { pct: 100 }));
   } catch (e) {
     statusLine.textContent = 'Error: ' + e.message;
     console.error(e);

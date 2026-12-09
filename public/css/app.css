@@ -63,6 +63,44 @@ header.site nav a.navlink.active { color: var(--accent); background: var(--accen
   border-radius: 8px; padding: 6px 10px; cursor: pointer; font: inherit; font-size: 13px;
 }
 .iconbtn:hover { background: var(--panel-2); }
+.iconbtn:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 2px; }
+
+/* Skip link */
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: auto;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  z-index: 100;
+}
+.skip-link:focus {
+  position: static;
+  width: auto;
+  height: auto;
+  overflow: visible;
+  padding: 10px 16px;
+  background: var(--panel);
+  border: 1px solid var(--accent);
+  color: var(--text);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  z-index: 1000;
+}
+
+/* Screen-reader only text */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
 .iconbtn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
 .iconbtn.primary:hover { filter: brightness(1.08); }
 .iconbtn.danger { color: var(--danger); }

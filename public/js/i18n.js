@@ -193,6 +193,28 @@ export const STRINGS = {
     'idp.view.cutout': 'কাটআউট',
     'idp.view.result': 'আইডি ফটো',
     'idp.view.sheet': 'প্রিন্ট শিট',
+    /* Accessibility */
+    'a11y.skip': 'Skip to main content',
+    'a11y.skipBn': 'মुख্যাকাঙ্ক্ষিত বিষয়ে যান',
+    'a11y.navMain': 'Main navigation',
+    'a11y.navMainBn': 'মূল নেভিগেশন',
+
+    'a11y.lang': 'Change language',
+    'a11y.langBn': 'ভাষা পরিবর্তন করুন',
+    'a11y.theme': 'Change theme',
+    'a11y.themeBn': 'থিম পরিবর্তন করুন',
+    'a11y.upload': 'Upload image',
+    'a11y.uploadBn': 'ছবি আপলোড করুন',
+    'a11y.dropzone': 'Drop zone — drag and drop an image here, or click to browse',
+    'a11y.dropzoneBn': 'ড্রপ জোন — ছবি এখানে ড্র্যাগ করে ফেলুন, অথবা ক্লিক করে বেছে নিন',
+    'a11y.progress': 'Progress: {pct}%',
+    'a11y.progressBn': 'অগ্রগতি: {pct}%',
+    'a11y.toast': 'Notification',
+    'a11y.toastBn': 'সूचना',
+    'a11y.switchOn': 'Enabled',
+    'a11y.switchOnBn': 'চালু',
+    'a11y.switchOff': 'Disabled',
+    'a11y.switchOffBn': 'বন্ধ',
   },
 };
 

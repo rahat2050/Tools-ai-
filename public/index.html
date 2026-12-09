@@ -9,20 +9,21 @@
 <link rel="stylesheet" href="/css/app.css">
 </head>
 <body>
+<a class="skip-link" href="#main" data-i18n="a11y.skip">Skip to main content</a>
 <header class="site">
   <div class="wrap bar">
-    <a class="brand" href="/"><span class="logo">✂️</span><span>Tools AI</span></a>
-    <nav>
+    <a class="brand" href="/"><span class="logo" aria-hidden="true">✂️</span><span>Tools AI</span></a>
+    <nav aria-label="Main navigation">
       <a class="navlink active" href="/" data-i18n="nav.tools">Tools</a>
       <a class="navlink" href="/roadmap.html" data-i18n="nav.roadmap">Roadmap</a>
-      <button class="iconbtn" id="langBtn" title="language">বাং</button>
-      <button class="iconbtn" id="themeBtn" title="theme">◐</button>
+      <button class="iconbtn" id="langBtn" data-i18n="a11y.lang">বাং</button>
+      <button class="iconbtn" id="themeBtn" data-i18n="a11y.theme">◐</button>
       <button class="iconbtn" id="settingsBtn" data-i18n="global.title">Global settings</button>
     </nav>
   </div>
 </header>
 
-<main class="wrap">
+<main class="wrap" id="main" tabindex="-1">
   <section class="hero">
     <h1 data-i18n="hero.title">AI tools that run where you want them to</h1>
     <p id="svcTagline">Private AI tools.</p>
