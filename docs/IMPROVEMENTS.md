@@ -44,7 +44,7 @@ Status legend: ✅ shipped · 🚧 in progress / next · ⏳ later.
 |---|------|-------------|----------------|
 | 21 | features | ✅ ID Photo Maker (uses Background Remover cutout + plain background compositing) | Face/Plate Blur still needs a detection model |
 | 22 | performance | ✅ Tiled/streaming inference above 40 MP | Images up to 160 MP processed in overlapping 2048×2048 tiles with blended seams |
-| 23 | platform | ⏳ Optional accounts with encrypted settings sync; metered hosting for server inference | Cross-device convenience without losing local-first privacy |
+| 23 | platform | ✅ Accounts with encrypted settings sync | Sign up/sign in with PBKDF2 + AES-GCM. Settings export/import as encrypted backup blob for cross-device sync. Toggle in global settings. Metered hosting deferred. |
 | 24 | platform | ✅ Plugin SDK for third-party tools on the verified runtime | `POST /api/plugins/register`, `GET /api/plugins`, `DELETE /api/plugins/<id>`, `POST /api/infer/plugin/<id>` — plugins run on ISNet-small and appear in /api/tools |
 | 25 | infra | ✅ Docker image for self-hosting | `Dockerfile` + `.dockerignore` — `docker run -p 3000:3000 tools-ai` |
 | 26 | quality | ✅ WCAG AA accessibility audit + opt-in perf telemetry | Skip links, nav labels, focus outlines, keyboard access, ARIA roles (en/bn). Telemetry: opt-in localStorage metrics (infer/upscale/matting/decontaminate counts + timing), toggle in global settings, export via settings JSON. |
