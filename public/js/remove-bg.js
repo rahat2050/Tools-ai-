@@ -30,6 +30,8 @@ function toast(msg, kind) {
   const el = document.createElement('div');
   el.className = 'toast' + (kind ? ' ' + kind : '');
   el.textContent = msg;
+  el.setAttribute('role', 'alert');
+  el.setAttribute('aria-live', 'polite');
   box.appendChild(el);
   setTimeout(() => el.remove(), 3600);
 }
@@ -37,7 +39,11 @@ function setStatus(key, vars) {
   $('#statusLine').textContent = t(key, vars);
 }
 function setProgress(pct) {
-  $('#progress > div').style.width = Math.max(0, Math.min(100, pct)) + '%';
+  const bar = $('#progress > div');
+  bar.style.width = Math.max(0, Math.min(100, pct)) + '%';
+  const prog = $('#progress');
+  prog.setAttribute('aria-valuenow', Math.round(Math.max(0, Math.min(100, pct))));
+  prog.setAttribute('aria-label', t('a11y.progress', { pct: Math.round(pct) }));
 }
 
 /* ---------------------------------------------------------- environment */
@@ -585,6 +591,9 @@ async function boot() {
   const dz = $('#dropzone');
   const fi = $('#fileInput');
   dz.addEventListener('click', () => fi.click());
+  dz.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fi.click(); }
+  });
   fi.addEventListener('change', () => loadFiles(fi.files));
   for (const ev of ['dragover', 'dragenter']) dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.add('drag'); });
   for (const ev of ['dragleave', 'drop']) dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.remove('drag'); });
@@ -610,16 +619,22 @@ async function boot() {
 
   // compare slider
   const cmp = $('#viewCompare');
+  const handle = $('#compareHandle');
   const move = (clientX) => {
     const r = cmp.getBoundingClientRect();
     if (!r.width) return;
     state.cmpPct = Math.max(0, Math.min(100, ((clientX - r.left) / r.width) * 100));
     applyCmp();
+    handle.setAttribute('aria-valuenow', Math.round(state.cmpPct));
   };
   let dragging = false;
   cmp.addEventListener('pointerdown', (e) => { dragging = true; move(e.clientX); });
   window.addEventListener('pointermove', (e) => dragging && move(e.clientX));
   window.addEventListener('pointerup', () => (dragging = false));
+  handle.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowLeft') { e.preventDefault(); state.cmpPct = Math.max(0, state.cmpPct - 5); applyCmp(); handle.setAttribute('aria-valuenow', Math.round(state.cmpPct)); }
+    if (e.key === 'ArrowRight') { e.preventDefault(); state.cmpPct = Math.min(100, state.cmpPct + 5); applyCmp(); handle.setAttribute('aria-valuenow', Math.round(state.cmpPct)); }
+  });
   applyCmp();
 
   // actions

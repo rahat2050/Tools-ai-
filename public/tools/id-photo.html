@@ -21,19 +21,20 @@
 </style>
 </head>
 <body>
+<a class="skip-link" href="#main" data-i18n="a11y.skip">Skip to main content</a>
 <header class="site">
   <div class="wrap bar">
-    <a class="brand" href="/"><span class="logo">🪪</span><span>Tools AI</span></a>
-    <nav>
+    <a class="brand" href="/"><span class="logo" aria-hidden="true">🪪</span><span>Tools AI</span></a>
+    <nav aria-label="Main navigation">
       <a class="navlink" href="/" data-i18n="tool.back">All tools</a>
       <a class="navlink" href="/roadmap.html" data-i18n="nav.roadmap">Roadmap</a>
-      <button class="iconbtn" id="langBtn" title="language">বাং</button>
-      <button class="iconbtn" id="themeBtn" title="theme">◐</button>
+      <button class="iconbtn" id="langBtn" data-i18n="a11y.lang">বাং</button>
+      <button class="iconbtn" id="themeBtn" data-i18n="a11y.theme">◐</button>
     </nav>
   </div>
 </header>
 
-<main class="wrap">
+<main class="wrap" id="main" tabindex="-1">
   <div class="hero" style="padding-bottom:0">
     <h1 id="toolName">ID Photo Maker</h1>
     <p id="toolDesc"></p>
@@ -49,14 +50,15 @@
     </aside>
 
     <section class="stage">
-      <div class="dropzone" id="dropzone">
+      <div role="button" tabindex="0" aria-label="Upload image" class="dropzone" id="dropzone">
         <div>
-          <div class="big">🖼️</div>
+          <div class="big" aria-hidden="true">🖼️</div>
           <p data-i18n="idp.drop">Drop a portrait here, click to browse, or paste from clipboard</p>
           <p style="font-size:12.5px" data-i18n="idp.dropHint">PNG · JPEG · WebP — background removed server-side</p>
         </div>
       </div>
-      <input type="file" id="fileInput" accept="image/png,image/jpeg,image/webp" class="hidden">
+      <label for="fileInput" class="sr-only" id="fileInputLabel">Upload image</label>
+      <input type="file" id="fileInput" accept="image/png,image/jpeg,image/webp" class="hidden" aria-labelledby="fileInputLabel">
 
       <div id="workspace" class="hidden" style="display:flex;flex-direction:column;gap:14px">
         <div class="ctl-row" style="flex-wrap:wrap">
@@ -65,8 +67,8 @@
           <span class="spacer"></span>
           <span style="font-size:12px;color:var(--muted)"><span class="kbd">Ctrl</span>+<span class="kbd">Enter</span> run · <span class="kbd">Ctrl</span>+<span class="kbd">S</span> save</span>
         </div>
-        <div class="progress" id="progress"><div></div></div>
-        <div class="statusline" id="statusLine">Idle</div>
+        <div class="progress" id="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Processing progress"><div></div></div>
+        <div class="statusline" id="statusLine" aria-live="polite">Idle</div>
 
         <div class="viewtabs hidden" id="viewTabs">
           <button data-view="cutout" data-i18n="idp.view.cutout">Cutout</button>
@@ -97,7 +99,7 @@
   <div class="wrap"><span data-i18n="footer.model">Model: ISNet-small · Background removal via server API</span></div>
 </footer>
 
-<div id="toasts"></div>
+<div id="toasts" role="region" aria-label="Notifications" aria-live="polite"></div>
 <script type="module">
 import { loadI18n, t, setLang, setTheme } from '/js/i18n.js';
 
@@ -212,6 +214,7 @@ const progress = document.getElementById('progress');
 const progressBar = progress.querySelector('div');
 
 dropzone.onclick = () => fileInput.click();
+dropzone.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileInput.click(); } };
 fileInput.onchange = (e) => { if (e.target.files[0]) loadFile(e.target.files[0]); };
 dropzone.ondragover = (e) => { e.preventDefault(); dropzone.style.borderColor = 'var(--accent)'; };
 dropzone.ondragleave = () => { dropzone.style.borderColor = ''; };
@@ -244,6 +247,8 @@ async function toast(msg, kind) {
   const el = document.createElement('div');
   el.className = 'toast' + (kind ? ' ' + kind : '');
   el.textContent = msg;
+  el.setAttribute('role', 'alert');
+  el.setAttribute('aria-live', 'polite');
   box.appendChild(el);
   setTimeout(() => el.remove(), 3200);
 }
@@ -365,12 +370,16 @@ async function runIdPhoto() {
   downloadBtn.classList.add('hidden');
   statusLine.textContent = 'Removing background…';
   progressBar.style.width = '20%';
+  progressBar.parentElement.setAttribute('aria-valuenow', '20');
+  progressBar.parentElement.setAttribute('aria-label', t('a11y.progress', { pct: 20 }));
 
   try {
     // Step 1: background removal
     const bitmap = await createImageBitmap(originalBlob);
     const cutout = await removeBackground(bitmap);
     progressBar.style.width = '60%';
+    progressBar.parentElement.setAttribute('aria-valuenow', '60');
+    progressBar.parentElement.setAttribute('aria-label', t('a11y.progress', { pct: 60 }));
     statusLine.textContent = 'Compositing ID photo…';
 
     // Show cutout
@@ -402,6 +411,8 @@ async function runIdPhoto() {
         rPrev.appendChild(ri);
         document.getElementById('resultDims').textContent = `${resultImg.width}×${resultImg.height} px`;
         progressBar.style.width = '85%';
+        progressBar.parentElement.setAttribute('aria-valuenow', '85');
+        progressBar.parentElement.setAttribute('aria-label', t('a11y.progress', { pct: 85 }));
       }, 'image/png', s.quality ?? 0.92);
     };
     resultImg.src = resultDataUrl;
@@ -431,6 +442,8 @@ async function runIdPhoto() {
     };
     statusLine.textContent = 'ID photo ready';
     progressBar.style.width = '100%';
+    progressBar.parentElement.setAttribute('aria-valuenow', '100');
+    progressBar.parentElement.setAttribute('aria-label', t('a11y.progress', { pct: 100 }));
   } catch (e) {
     statusLine.textContent = 'Error: ' + e.message;
     console.error(e);
