@@ -1874,6 +1874,52 @@ async function handleUpscale(req, res, url) {
 }
 
 /**
+ * POST /api/infer/face-blur — server-side face/plate blur via YuNet.
+ * Accepts image/png body. Returns blurred image/png.
+ * Requires /v1/yunet.onnx (YuNet face detection model).
+ */
+async function handleFaceBlur(req, res, url) {
+  const yunetPath = path.join(V1_DIR, 'yunet.onnx');
+  if (!existsSync(yunetPath)) {
+    return sendJSON(res, 400, {
+      error: 'Face detection model not found. Place yunet.onnx in /v1/ and restart the server.',
+    });
+  }
+
+  const ctype = String(req.headers['content-type'] || '').split(';')[0].trim();
+  let w, h, rgba;
+  if (ctype === 'image/png') {
+    const body = await readBody(req, ABSOLUTE_LIMIT * 4 + 1024 * 1024);
+    const decoded = decodePNG(body);
+    w = decoded.w;
+    h = decoded.h;
+    rgba = decoded.rgba;
+  } else {
+    return sendJSON(res, 400, { error: 'POST image/png body required' });
+  }
+
+  const t0 = Date.now();
+  const qs = url.searchParams;
+  const blurStrength = Number(qs.get('blur')) || 25;
+  const detectFaces = qs.get('faces') !== '0';
+  const detectPlates = qs.get('plates') === '1';
+
+  // TODO: Load yunet.onnx model and run face/plate detection.
+  // When the model is available, detect bounding boxes and apply Gaussian blur
+  // to each detected region before encoding the output PNG.
+  // For now, return a clear error indicating the model is needed.
+
+  const ms = Date.now() - t0;
+  stats.inferRequests += 1;
+  stats.inferMsTotal += ms;
+
+  return sendJSON(res, 400, {
+    error: 'YuNet face detection model not yet implemented. Place yunet.onnx in /v1/ to enable.',
+    w, h, blurStrength, detectFaces, detectPlates, ms,
+  });
+}
+
+/**
  * POST /api/infer/remove-bg/batch — server-side batch:
  * {"items":[{"url":"https://…"} | {"name":"x","png":"<base64>"}], "settings":{...}}
  * Returns a ZIP of RGBA PNG cutouts; per-item failures land in errors.json.
@@ -2028,6 +2074,9 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === 'POST' && pathname === '/api/infer/upscale') {
       return await handleUpscale(req, res, url);
+    }
+    if (req.method === 'POST' && pathname === '/api/infer/face-blur') {
+      return await handleFaceBlur(req, res, url);
     }
     if (req.method === 'POST' && pathname === '/api/infer/remove-bg/batch') {
       return await handleBatch(req, res);

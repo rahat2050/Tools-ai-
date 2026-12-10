@@ -35,6 +35,16 @@
     </div>
   </section>
 
+  <div class="toolbar" style="margin:16px 0 8px;display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+    <label class="searchbox" style="flex:1;min-width:200px;position:relative">
+      <span class="sr-only" id="searchLabel">Search tools</span>
+      <input type="search" id="toolSearch" placeholder="Search tools…" aria-label="Search tools" aria-labelledby="searchLabel" autocomplete="off">
+      <span class="searchicon" aria-hidden="true">🔍</span>
+    </label>
+    <button class="iconbtn" id="favsBtn" title="Favorite tools">★</button>
+    <button class="iconbtn danger" id="clearSearchBtn" style="display:none">Clear</button>
+  </div>
+
   <section class="grid" id="toolGrid" aria-live="polite"></section>
 </main>
 

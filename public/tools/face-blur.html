@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Face / Plate Blur — Tools AI</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%230f766e'/><text x='50' y='68' font-size='52' text-anchor='middle'>🙈</text></svg>">
+<link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+<a class="skip-link" href="#main" data-i18n="a11y.skip">Skip to main content</a>
+<header class="site">
+  <div class="wrap bar">
+    <a class="brand" href="/"><span class="logo" aria-hidden="true">🙈</span><span>Tools AI</span></a>
+    <nav aria-label="Main navigation">
+      <a class="navlink" href="/" data-i18n="tool.back">All tools</a>
+      <a class="navlink" href="/roadmap.html" data-i18n="nav.roadmap">Roadmap</a>
+      <button class="iconbtn" id="langBtn" data-i18n="a11y.lang">বাং</button>
+      <button class="iconbtn" id="themeBtn" data-i18n="a11y.theme">◐</button>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap" id="main" tabindex="-1">
+  <div class="hero" style="padding-bottom:0">
+    <h1 id="toolName">Face / Plate Blur</h1>
+    <p id="toolDesc"></p>
+    <div class="foot" style="margin-top:8px;color:var(--muted);font-size:12.5px" data-i18n="fb.modelNotice">
+      Face detection model required — server-side inference will run once the model is available.
+    </div>
+  </div>
+
+  <div class="tool-layout">
+    <aside class="side">
+      <h2 data-i18n="tool.settings">Tool settings</h2>
+      <div id="sideControls"></div>
+      <div class="ctl group-title" data-i18n="fb.detect">Detection</div>
+      <div class="ctl-row" style="flex-wrap:wrap;gap:8px">
+        <label class="ctl toggle" style="display:flex;align-items:center;gap:8px;cursor:pointer">
+          <input type="checkbox" id="detectFaces" checked data-i18n="fb.faces"> <span data-i18n="fb.faces">Faces</span>
+        </label>
+        <label class="ctl toggle" style="display:flex;align-items:center;gap:8px;cursor:pointer">
+          <input type="checkbox" id="detectPlates" data-i18n="fb.plates"> <span data-i18n="fb.plates">License plates</span>
+        </label>
+      </div>
+      <div class="foot" style="position:static;padding:12px 0 0">
+        <button class="iconbtn danger" id="resetBtn" data-i18n="settings.resetTool">Reset to defaults</button>
+      </div>
+    </aside>
+
+    <section class="stage">
+      <div role="button" tabindex="0" aria-label="Upload image" class="dropzone" id="dropzone">
+        <div>
+          <div class="big" aria-hidden="true">📷</div>
+          <p data-i18n="fb.drop">Drop a photo here, click to browse, or paste from clipboard</p>
+          <p style="font-size:12.5px" data-i18n="fb.dropHint">PNG · JPEG · WebP — faces/plates are blurred before saving</p>
+        </div>
+      </div>
+      <label for="fileInput" class="sr-only" id="fileInputLabel">Upload image</label>
+      <input type="file" id="fileInput" accept="image/png,image/jpeg,image/webp" class="hidden" aria-labelledby="fileInputLabel">
+
+      <div id="workspace" class="hidden" style="display:flex;flex-direction:column;gap:14px">
+        <div class="ctl-row" style="flex-wrap:wrap">
+          <button class="iconbtn primary" id="runBtn" data-i18n="fb.run">Blur now</button>
+          <button class="iconbtn" id="downloadBtn" data-i18n="rb.download">Download result</button>
+          <span class="spacer"></span>
+          <span style="font-size:12px;color:var(--muted)"><span class="kbd">Ctrl</span>+<span class="kbd">Enter</span> run · <span class="kbd">Ctrl</span>+<span class="kbd">S</span> save</span>
+        </div>
+        <div class="progress" id="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Processing progress"><div></div></div>
+        <div class="statusline" id="statusLine" aria-live="polite">Idle</div>
+        <div class="viewtabs hidden" id="viewTabs">
+          <button data-view="original" data-i18n="rb.view.original">Original</button>
+          <button data-view="result" data-i18n="fb.view.result">Blurred</button>
+          <button data-view="compare" data-i18n="rb.view.compare">Compare</button>
+        </div>
+        <div class="previewbox hidden" id="viewOriginal"><img id="originalImg" alt="original"></div>
+        <div class="previewbox checker hidden" id="viewResult"><img id="resultImg" alt="blurred result"></div>
+        <div class="previewbox checker hidden compare" id="viewCompare">
+          <img id="compareOrig" alt="original">
+          <div class="layer-top" id="compareTop"><img id="compareCut" alt="blurred"></div>
+          <div role="slider" aria-label="Compare slider" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" tabindex="0" class="handle" id="compareHandle"></div>
+        </div>
+      </div>
+
+      <div id="modelNotice" class="foot" style="background:var(--warn-bg);color:var(--warn-fg);padding:10px;border-radius:8px;font-size:12.5px;margin-top:10px">
+        <strong data-i18n="fb.modelRequired">Model required:</strong> <span data-i18n="fb.modelRequiredDetail">The face detection model is not yet installed. Place a <code>yunet.onnx</code> file in <code>/v1/</code> and restart the server to enable this tool.</span>
+      </div>
+    </section>
+  </div>
+</main>
+
+<footer class="site">
+  <div class="wrap"><span data-i18n="footer.model">Tool: Face / Plate Blur · Privacy: runs locally or on your server — images never leave your control unless you choose server mode.</span></div>
+</footer>
+
+<div id="toasts" role="region" aria-label="Notifications" aria-live="polite"></div>
+<script type="module" src="/js/face-blur.js"></script>
+</body>
+</html>

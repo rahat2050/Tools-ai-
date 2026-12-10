@@ -12,14 +12,47 @@
       "file": "/v1/isnet-small.onnx",
       "bytes": 44342436,
       "sha256": "7001d60734fdc112dd9c062635fb59cd401fb82a9d4213134bce4dbd655c803a",
-      "parts": ["isnet-small.part00", "isnet-small.part01", "isnet-small.part02"],
-      "input": { "name": "input", "shape": [1, 3, 1024, 1024], "normalization": "scale-0-1", "layout": "NCHW" },
-      "output": { "name": "output", "shape": [1, 1, 1024, 1024], "range": [0, 1], "activation": "sigmoid-applied" },
+      "parts": [
+        "isnet-small.part00",
+        "isnet-small.part01",
+        "isnet-small.part02"
+      ],
+      "input": {
+        "name": "input",
+        "shape": [
+          1,
+          3,
+          1024,
+          1024
+        ],
+        "normalization": "scale-0-1",
+        "layout": "NCHW"
+      },
+      "output": {
+        "name": "output",
+        "shape": [
+          1,
+          1,
+          1024,
+          1024
+        ],
+        "range": [
+          0,
+          1
+        ],
+        "activation": "sigmoid-applied"
+      },
       "runtime": {
         "ort": "1.31.1",
         "files": [
-          { "name": "ort-wasm-simd-threaded.wasm", "size": 14848852 },
-          { "name": "ort-wasm-simd-threaded.mjs", "size": 24738 }
+          {
+            "name": "ort-wasm-simd-threaded.wasm",
+            "size": 14848852
+          },
+          {
+            "name": "ort-wasm-simd-threaded.mjs",
+            "size": 24738
+          }
         ]
       }
     }
@@ -35,7 +68,11 @@
       "description": "Cut the subject out of a photo and export a transparent PNG/WebP/JPEG. Runs on WASM in your browser, or on the server if your browser blocks it.",
       "descriptionBn": "ছবি থেকে সাবজেক্ট কেটে transparent PNG/WebP/JPEG বানান। WASM দিয়ে ব্রাউজারে চলে, না পারলে সার্ভারে।",
       "model": "isnet-small",
-      "tags": ["image", "segmentation", "alpha"],
+      "tags": [
+        "image",
+        "segmentation",
+        "alpha"
+      ],
       "settings": [
         {
           "key": "runMode",
@@ -45,9 +82,21 @@
           "labelBn": "চালু হবে",
           "default": "auto",
           "options": [
-            { "value": "auto", "label": "Auto (local if possible)", "labelBn": "অটো (সম্ভব হলে লোকাল)" },
-            { "value": "local", "label": "Local — WASM in browser", "labelBn": "লোকাল — ব্রাউজারে WASM" },
-            { "value": "server", "label": "Server — API inference", "labelBn": "সার্ভার — API ইনফারেন্স" }
+            {
+              "value": "auto",
+              "label": "Auto (local if possible)",
+              "labelBn": "অটো (সম্ভব হলে লোকাল)"
+            },
+            {
+              "value": "local",
+              "label": "Local — WASM in browser",
+              "labelBn": "লোকাল — ব্রাউজারে WASM"
+            },
+            {
+              "value": "server",
+              "label": "Server — API inference",
+              "labelBn": "সার্ভার — API ইনফারেন্স"
+            }
           ],
           "hint": "Local keeps your image private. Server works even when the browser lacks cross-origin isolation.",
           "hintBn": "লোকালে ছবি প্রাইভেট থাকে। ব্রাউজার ক্রস-অরিজিন আইসোলেশন না দিলে সার্ভার মোড কাজ করে।"
@@ -60,10 +109,26 @@
           "labelBn": "WASM থ্রেড (লোকাল)",
           "default": "auto",
           "options": [
-            { "value": "auto", "label": "Auto", "labelBn": "অটো" },
-            { "value": "1", "label": "1", "labelBn": "১" },
-            { "value": "2", "label": "2", "labelBn": "২" },
-            { "value": "4", "label": "4", "labelBn": "৪" }
+            {
+              "value": "auto",
+              "label": "Auto",
+              "labelBn": "অটো"
+            },
+            {
+              "value": "1",
+              "label": "1",
+              "labelBn": "১"
+            },
+            {
+              "value": "2",
+              "label": "2",
+              "labelBn": "২"
+            },
+            {
+              "value": "4",
+              "label": "4",
+              "labelBn": "৪"
+            }
           ],
           "hint": "More threads = faster inference, more CPU. Only affects local mode.",
           "hintBn": "বেশি থ্রেড = দ্রুত ইনফারেন্স, বেশি CPU। শুধু লোকাল মোড়ে প্রভাব ফেলে।"
@@ -107,26 +172,26 @@
           "hint": "<1 fattens edges, >1 sharpens them.",
           "hintBn": "<১ এজ মোটা করে, >১ ধারালো করে।"
         },
-      {
-        "key": "decontaminate",
-        "group": "mask",
-        "type": "toggle",
-        "label": "Decontaminate edges",
-        "labelBn": "এজ ডিকন্টামিনেট",
-        "default": false,
-        "hint": "Remove background-colour fringe from semi-transparent edge pixels.",
-        "hintBn": "আধা-স্বচ্ছ প্রান্ত পিক্সেল থেকে ব্যাকগ্রাউন্ড রঙের ফ্রিঞ্জ সরায়।"
-      },
-      {
-        "key": "matting",
-        "group": "mask",
-        "type": "toggle",
-        "label": "Alpha matting (hair)",
-        "labelBn": "আলফা ম্যাটিং (চুল)",
-        "default": false,
-        "hint": "Guided-filter refinement that preserves fine hair/fur edges in the soft mask.",
-        "hintBn": "নরম চুল/পশমের প্রান্ত সংরক্ষণ করে গাইডেড-ফিল্টার রিফাইনমেন্ট।"
-      },
+        {
+          "key": "decontaminate",
+          "group": "mask",
+          "type": "toggle",
+          "label": "Decontaminate edges",
+          "labelBn": "এজ ডিকন্টামিনেট",
+          "default": false,
+          "hint": "Remove background-colour fringe from semi-transparent edge pixels.",
+          "hintBn": "আধা-স্বচ্ছ প্রান্ত পিক্সেল থেকে ব্যাকগ্রাউন্ড রঙের ফ্রিঞ্জ সরায়।"
+        },
+        {
+          "key": "matting",
+          "group": "mask",
+          "type": "toggle",
+          "label": "Alpha matting (hair)",
+          "labelBn": "আলফা ম্যাটিং (চুল)",
+          "default": false,
+          "hint": "Guided-filter refinement that preserves fine hair/fur edges in the soft mask.",
+          "hintBn": "নরম চুল/পশমের প্রান্ত সংরক্ষণ করে গাইডেড-ফিল্টার রিফাইনমেন্ট।"
+        },
         {
           "key": "background",
           "group": "output",
@@ -135,10 +200,26 @@
           "labelBn": "ব্যাকগ্রাউন্ড",
           "default": "transparent",
           "options": [
-            { "value": "transparent", "label": "Transparent", "labelBn": "ট্রান্সপারেন্ট" },
-            { "value": "white", "label": "White", "labelBn": "সাদা" },
-            { "value": "black", "label": "Black", "labelBn": "কালো" },
-            { "value": "custom", "label": "Custom color…", "labelBn": "কাস্টম রঙ…" }
+            {
+              "value": "transparent",
+              "label": "Transparent",
+              "labelBn": "ট্রান্সপারেন্ট"
+            },
+            {
+              "value": "white",
+              "label": "White",
+              "labelBn": "সাদা"
+            },
+            {
+              "value": "black",
+              "label": "Black",
+              "labelBn": "কালো"
+            },
+            {
+              "value": "custom",
+              "label": "Custom color…",
+              "labelBn": "কাস্টম রঙ…"
+            }
           ]
         },
         {
@@ -159,9 +240,21 @@
           "labelBn": "এক্সপোর্ট ফরম্যাট",
           "default": "png",
           "options": [
-            { "value": "png", "label": "PNG (lossless + alpha)", "labelBn": "PNG (লসলেস + আলফা)" },
-            { "value": "webp", "label": "WebP (small + alpha)", "labelBn": "WebP (ছোট + আলফা)" },
-            { "value": "jpeg", "label": "JPEG (no alpha)", "labelBn": "JPEG (আলফা নেই)" }
+            {
+              "value": "png",
+              "label": "PNG (lossless + alpha)",
+              "labelBn": "PNG (লসলেস + আলফা)"
+            },
+            {
+              "value": "webp",
+              "label": "WebP (small + alpha)",
+              "labelBn": "WebP (ছোট + আলফা)"
+            },
+            {
+              "value": "jpeg",
+              "label": "JPEG (no alpha)",
+              "labelBn": "JPEG (আলফা নেই)"
+            }
           ]
         },
         {
@@ -185,17 +278,65 @@
           "labelBn": "আউটপুট সাইজ",
           "default": "original",
           "options": [
-            { "value": "original", "label": "Original resolution", "labelBn": "মূল রেজোলিউশন" },
-            { "value": "1024", "label": "Max 1024 px", "labelBn": "সর্বোচ্চ ১০২৪ পিক্সেল" },
-            { "value": "512", "label": "Max 512 px", "labelBn": "সর্বোচ্চ ৫১২ পিক্সেল" }
+            {
+              "value": "original",
+              "label": "Original resolution",
+              "labelBn": "মূল রেজোলিউশন"
+            },
+            {
+              "value": "1024",
+              "label": "Max 1024 px",
+              "labelBn": "সর্বোচ্চ ১০২৪ পিক্সেল"
+            },
+            {
+              "value": "512",
+              "label": "Max 512 px",
+              "labelBn": "সর্বোচ্চ ৫১২ পিক্সেল"
+            }
           ]
         }
       ],
       "presets": [
-        { "id": "balanced", "label": "Balanced", "labelBn": "ব্যালান্সড", "values": { "threshold": 0.5, "feather": 0.08, "gamma": 1 } },
-        { "id": "crisp", "label": "Crisp edges", "labelBn": "ধারালো প্রান্ত", "values": { "threshold": 0.55, "feather": 0.02, "gamma": 1.4 } },
-        { "id": "soft", "label": "Soft / hair", "labelBn": "নরম / চুল", "values": { "threshold": 0.42, "feather": 0.22, "gamma": 0.9 } },
-        { "id": "strict", "label": "Strict cut", "labelBn": "কঠিন কাট", "values": { "threshold": 0.7, "feather": 0.05, "gamma": 1.2 } }
+        {
+          "id": "balanced",
+          "label": "Balanced",
+          "labelBn": "ব্যালান্সড",
+          "values": {
+            "threshold": 0.5,
+            "feather": 0.08,
+            "gamma": 1
+          }
+        },
+        {
+          "id": "crisp",
+          "label": "Crisp edges",
+          "labelBn": "ধারালো প্রান্ত",
+          "values": {
+            "threshold": 0.55,
+            "feather": 0.02,
+            "gamma": 1.4
+          }
+        },
+        {
+          "id": "soft",
+          "label": "Soft / hair",
+          "labelBn": "নরম / চুল",
+          "values": {
+            "threshold": 0.42,
+            "feather": 0.22,
+            "gamma": 0.9
+          }
+        },
+        {
+          "id": "strict",
+          "label": "Strict cut",
+          "labelBn": "কঠিন কাট",
+          "values": {
+            "threshold": 0.7,
+            "feather": 0.05,
+            "gamma": 1.2
+          }
+        }
       ]
     },
     {
@@ -207,7 +348,10 @@
       "description": "Crop to passport/ID ratios on a plain background, with print-sheet layout. Uses Background Remover as its first step.",
       "descriptionBn": "পাসপোর্ট/আইডি অনুপাতে ক্রপ, সাদা ব্যাকগ্রাউন্ড, প্রিন্ট শিট লেআউট। প্রথম ধাপে ব্যাকগ্রাউন্ড রিমুভার ব্যবহার করে।",
       "model": "isnet-small",
-      "tags": ["image", "composite"],
+      "tags": [
+        "image",
+        "composite"
+      ],
       "settings": [
         {
           "key": "idType",
@@ -217,11 +361,31 @@
           "labelBn": "আইডি ফটোর আকার",
           "default": "passport-us",
           "options": [
-            { "value": "passport-us", "label": "US Passport 2×2 in (51×51 mm)", "labelBn": "ਯੂএস পਾਸਪੋਰਟ 2×2 ইঞ্চি (51×51 মিমি)" },
-            { "value": "passport-intl", "label": "International 35×45 mm", "labelBn": "আন্তর্জাতিক 35×45 মিমি" },
-            { "value": "india-passport", "label": "India Passport 35×35 mm", "labelBn": "ভারত পাসপোਰ্ট 35×35 মিমি" },
-            { "value": "visa", "label": "Visa 50×50 mm", "labelBn": "ভিসা 50×50 মিমি" },
-            { "value": "custom", "label": "Custom size", "labelBn": "কাস্টম আকার" }
+            {
+              "value": "passport-us",
+              "label": "US Passport 2×2 in (51×51 mm)",
+              "labelBn": "ਯੂএস পਾਸਪੋਰਟ 2×2 ইঞ্চি (51×51 মিমি)"
+            },
+            {
+              "value": "passport-intl",
+              "label": "International 35×45 mm",
+              "labelBn": "আন্তর্জাতিক 35×45 মিমি"
+            },
+            {
+              "value": "india-passport",
+              "label": "India Passport 35×35 mm",
+              "labelBn": "ভারত পাসপোਰ্ট 35×35 মিমি"
+            },
+            {
+              "value": "visa",
+              "label": "Visa 50×50 mm",
+              "labelBn": "ভিসা 50×50 মিমি"
+            },
+            {
+              "value": "custom",
+              "label": "Custom size",
+              "labelBn": "কাস্টম আকার"
+            }
           ],
           "hint": "Standard ID photo dimensions for different countries.",
           "hintBn": "বিভিন্ন দেশের স্ট্যান্ডার্ড আইডি ফটো নাপ।"
@@ -234,9 +398,21 @@
           "labelBn": "ব্যাকগ্রাউন্ড রঙ",
           "default": "white",
           "options": [
-            { "value": "white", "label": "White", "labelBn": "সাদা" },
-            { "value": "lightblue", "label": "Light blue", "labelBn": "হলকা নীল" },
-            { "value": "gray", "label": "Gray", "labelBn": "স্লেটি" }
+            {
+              "value": "white",
+              "label": "White",
+              "labelBn": "সাদা"
+            },
+            {
+              "value": "lightblue",
+              "label": "Light blue",
+              "labelBn": "হলকা নীল"
+            },
+            {
+              "value": "gray",
+              "label": "Gray",
+              "labelBn": "স্লেটি"
+            }
           ]
         },
         {
@@ -257,8 +433,16 @@
           "labelBn": "এক্সপোর্ট ফরম্যাট",
           "default": "png",
           "options": [
-            { "value": "png", "label": "PNG (lossless)", "labelBn": "PNG (লoslেস)" },
-            { "value": "jpeg", "label": "JPEG", "labelBn": "JPEG" }
+            {
+              "value": "png",
+              "label": "PNG (lossless)",
+              "labelBn": "PNG (লoslেস)"
+            },
+            {
+              "value": "jpeg",
+              "label": "JPEG",
+              "labelBn": "JPEG"
+            }
           ]
         },
         {
@@ -285,7 +469,10 @@
       "description": "4× upscale with ESPCN super-resolution, running server-side via ONNX Runtime.",
       "descriptionBn": "ESPCN সুপার-রেজোলিউশন দিয়ে ৪× আপস্কেল, সার্ভারে ONNX রানটাইমের মাধ্যমে।",
       "model": "espcn-x4",
-      "tags": ["image", "enhance"],
+      "tags": [
+        "image",
+        "enhance"
+      ],
       "settings": [
         {
           "key": "maxIn",
@@ -295,8 +482,16 @@
           "labelBn": "সর্বোচ্চ ইনপুট মাত্রা",
           "default": "512",
           "options": [
-            { "value": "256", "label": "256 px", "labelBn": "২৫৬ পিক্সেল" },
-            { "value": "512", "label": "512 px", "labelBn": "৫১২ পিক্সেল" }
+            {
+              "value": "256",
+              "label": "256 px",
+              "labelBn": "২৫৬ পিক্সেল"
+            },
+            {
+              "value": "512",
+              "label": "512 px",
+              "labelBn": "৫১২ পিক্সেল"
+            }
           ],
           "hint": "Input is capped before 4× upscale; output = input × 4.",
           "hintBn": "ইনপুট ক্যাপ করা হয় ৪× আপস্কেলের আগে; আউটপুট = ইনপুট × ৪।"
@@ -305,13 +500,1211 @@
     },
     {
       "id": "face-blur",
-      "status": "planned",
+      "status": "available",
+      "page": "/tools/face-blur.html",
       "icon": "🙈",
       "name": "Face / Plate Blur",
       "nameBn": "মুখ / প্লেট ব্লার",
-      "description": "Detect and blur faces or license plates before sharing photos. Detection model ships with the tool.",
-      "descriptionBn": "শেয়ার করার আগে মুখ বা লাইসেন্স প্লেট ব্লার। ডিটেকশন মডেল টুলের সাথেই আসবে।",
-      "tags": ["image", "privacy"]
+      "description": "Detect and blur faces or license plates before sharing photos. Requires yunet.onnx model in /v1/ to run.",
+      "descriptionBn": "শেয়ার করার আগে মুখ বা লাইসেন্স প্লেট ব্লার। চলে যাওয়ার জন্য /v1/-এ yunet.onnx মডেল প্রয়োজন।",
+      "tags": [
+        "image",
+        "privacy"
+      ],
+      "model": "yunet",
+      "settings": [
+        {
+          "key": "detectFaces",
+          "group": "detection",
+          "type": "toggle",
+          "label": "Detect faces",
+          "labelBn": "মুখ শনাক্ত করুন",
+          "default": true,
+          "hint": "Blur detected faces in the photo.",
+          "hintBn": "ছবিতে শনাক্ত করা মুখ ব্লার করুন।"
+        },
+        {
+          "key": "detectPlates",
+          "group": "detection",
+          "type": "toggle",
+          "label": "Detect license plates",
+          "labelBn": "লাইসেন্স প্লেট শনাক্ত করুন",
+          "default": false,
+          "hint": "Blur license plates in the photo.",
+          "hintBn": "ছবিতে লাইসেন্স প্লেট ব্লার করুন।"
+        },
+        {
+          "key": "blurStrength",
+          "group": "blur",
+          "type": "slider",
+          "label": "Blur strength",
+          "labelBn": "ব্লার শক্তি",
+          "default": 25,
+          "min": 5,
+          "max": 100,
+          "step": 5,
+          "hint": "Higher = stronger blur on detected regions.",
+          "hintBn": "বেশি মান = শনাক্ত প্রান্তে বেশি ব্লার।"
+        }
+      ]
+    },
+    {
+      "id": "compress",
+      "status": "available",
+      "page": "/tools/compress.html",
+      "icon": "🗜️",
+      "name": "Image Compressor",
+      "nameBn": "ইমেজ কম্প্রেসর",
+      "description": "Compress and resize images entirely in your browser. No server round-trip, no model needed.",
+      "descriptionBn": "আপনার ব্রাউজারের ভেতরেই ছবি কম্প্রেস এবং রিসাইজ করুন। কোনো সার্ভার রাউন্ড-ট্রিপ বা মডেলের প্রয়োজন নেই।",
+      "tags": [
+        "image",
+        "optimize"
+      ],
+      "settings": [
+        {
+          "key": "quality",
+          "group": "compression",
+          "type": "slider",
+          "label": "Quality",
+          "labelBn": "গুণমান",
+          "default": 85,
+          "min": 10,
+          "max": 100,
+          "step": 5,
+          "hint": "Higher = better quality, larger file.",
+          "hintBn": "বেশি মান = উন্নত গুণমান, বড় ফাইল।"
+        },
+        {
+          "key": "format",
+          "group": "compression",
+          "type": "select",
+          "label": "Format",
+          "labelBn": "ফরম্যাট",
+          "default": "jpeg",
+          "options": [
+            {
+              "value": "jpeg",
+              "label": "JPEG",
+              "labelBn": "JPEG"
+            },
+            {
+              "value": "webp",
+              "label": "WebP",
+              "labelBn": "WebP"
+            }
+          ],
+          "hint": "WebP usually smaller than JPEG at similar quality.",
+          "hintBn": "সমান গুণমানে সাধারণত WebP ছোট হয় JPEG-এর চেয়ে।"
+        },
+        {
+          "key": "maxDim",
+          "group": "compression",
+          "type": "select",
+          "label": "Max dimension",
+          "labelBn": "সর্বোচ্চ মাত্রা",
+          "default": "original",
+          "options": [
+            {
+              "value": "original",
+              "label": "Original",
+              "labelBn": "মূল"
+            },
+            {
+              "value": "2048",
+              "label": "Max 2048 px",
+              "labelBn": "সর্বোচ্চ ২০৪৮ পিক্সেল"
+            },
+            {
+              "value": "1024",
+              "label": "Max 1024 px",
+              "labelBn": "সর্বোচ্চ ১০২৪ পিক্সেল"
+            },
+            {
+              "value": "512",
+              "label": "Max 512 px",
+              "labelBn": "সর্বোচ্চ ৫১২ পিক্সেল"
+            }
+          ],
+          "hint": "Scale down large images before compression.",
+          "hintBn": "বড় ছবি কম্প্রেস করার আগে ছোট করুন।"
+        }
+      ]
+    },
+    {
+      "id": "grayscale",
+      "status": "available",
+      "page": "/tools/grayscale.html",
+      "icon": "⚪",
+      "name": "Grayscale Converter",
+      "nameBn": "গ্রেসকেল কনভার্টার",
+      "description": "Convert images to grayscale with multiple modes and optional inversion. 100% client-side.",
+      "descriptionBn": "চিত্রকে গ্রেসকেলে রূপান্তর করুন একাধিক মোড এবং ঐচ্ছিক উল্টো সহ। শতভাগ ক্লায়েন্ট-সাইড।",
+      "tags": [
+        "image",
+        "adjust"
+      ],
+      "settings": [
+        {
+          "key": "mode",
+          "group": "adjust",
+          "type": "select",
+          "label": "Grayscale mode",
+          "labelBn": "গ্রেসকেল মোড",
+          "default": "luminance",
+          "options": [
+            {
+              "value": "luminance",
+              "label": "Luminance",
+              "labelBn": "লুমিন্যান্স"
+            },
+            {
+              "value": "average",
+              "label": "Average",
+              "labelBn": "গড়"
+            },
+            {
+              "value": "desaturation",
+              "label": "Desaturation",
+              "labelBn": "ডেস্যাচুরেশন"
+            },
+            {
+              "value": "red",
+              "label": "Red channel",
+              "labelBn": "লাল চ্যানেল"
+            },
+            {
+              "value": "green",
+              "label": "Green channel",
+              "labelBn": "সবুজ চ্যানেল"
+            },
+            {
+              "value": "blue",
+              "label": "Blue channel",
+              "labelBn": "নীল চ্যানেল"
+            }
+          ],
+          "hint": "Different grayscale conversion algorithms.",
+          "hintBn": "ভিন্ন ভিন্ন গ্রেসকেল রূপান্তর অ্যালগরিদম।"
+        },
+        {
+          "key": "invert",
+          "group": "adjust",
+          "type": "toggle",
+          "label": "Invert",
+          "labelBn": "উল্টো",
+          "default": false,
+          "hint": "Invert grayscale values.",
+          "hintBn": "গ্রেসকেল মান উল্টো করুন।"
+        },
+        {
+          "key": "format",
+          "group": "output",
+          "type": "select",
+          "label": "Format",
+          "labelBn": "ফরম্যাট",
+          "default": "png",
+          "options": [
+            {
+              "value": "png",
+              "label": "PNG",
+              "labelBn": "PNG"
+            },
+            {
+              "value": "jpeg",
+              "label": "JPEG",
+              "labelBn": "JPEG"
+            },
+            {
+              "value": "webp",
+              "label": "WebP",
+              "labelBn": "WebP"
+            }
+          ],
+          "hint": "PNG lossless, JPEG smaller, WebP best compression.",
+          "hintBn": "PNG লসলেস, JPEG ছোট, WebP সেরা কম্প্রেশন।"
+        },
+        {
+          "key": "quality",
+          "group": "output",
+          "type": "slider",
+          "label": "Quality",
+          "labelBn": "গুণমান",
+          "default": 92,
+          "min": 10,
+          "max": 100,
+          "step": 5,
+          "hint": "Applies to JPEG/WebP.",
+          "hintBn": "JPEG/WebP-এর জন্য প্রযোজ্য।"
+        },
+        {
+          "key": "maxDim",
+          "group": "output",
+          "type": "select",
+          "label": "Max dimension",
+          "labelBn": "সর্বোচ্চ মাত্রা",
+          "default": "original",
+          "options": [
+            {
+              "value": "original",
+              "label": "Original",
+              "labelBn": "মূল"
+            },
+            {
+              "value": "2048",
+              "label": "Max 2048 px",
+              "labelBn": "সর্বোচ্চ ২০৪৮ পিক্সেল"
+            },
+            {
+              "value": "1024",
+              "label": "Max 1024 px",
+              "labelBn": "সর্বোচ্চ ১০২৪ পিক্সেল"
+            },
+            {
+              "value": "512",
+              "label": "Max 512 px",
+              "labelBn": "সর্বোচ্চ ৫১২ পিক্সেল"
+            }
+          ],
+          "hint": "Scale down large images.",
+          "hintBn": "বড় ছবি ছোট করুন।"
+        }
+      ]
+    },
+    {
+      "id": "rotate",
+      "status": "available",
+      "page": "/tools/rotate.html",
+      "icon": "𔰄",
+      "name": "Rotate / Flip",
+      "nameBn": "রোটেট / ফ্লিপ",
+      "description": "Rotate or flip images with arbitrary angles and horizontal/vertical flips. 100% client-side.",
+      "descriptionBn": "চিত্র রোটেট বা ফ্লিপ করুন কোনো কোণ এবং অনুভূমিক/উলম্ব ফ্লিপ সহ। শতভাগ ক্লায়েন্ট-সাইড।",
+      "tags": [
+        "image",
+        "transform"
+      ],
+      "settings": [
+        {
+          "key": "rotate",
+          "group": "transform",
+          "type": "select",
+          "label": "Rotate angle",
+          "labelBn": "রোটেট কোণ",
+          "default": 0,
+          "options": [
+            {
+              "value": 0,
+              "label": "0°",
+              "labelBn": "০°"
+            },
+            {
+              "value": 90,
+              "label": "90°",
+              "labelBn": "৯০°"
+            },
+            {
+              "value": 180,
+              "label": "180°",
+              "labelBn": "১৮০°"
+            },
+            {
+              "value": 270,
+              "label": "270°",
+              "labelBn": "২৭০°"
+            }
+          ],
+          "hint": "Rotate image by the selected angle.",
+          "hintBn": "নির্বাচিত কোণে চিত্র রোটেট করুন।"
+        },
+        {
+          "key": "flipH",
+          "group": "transform",
+          "type": "toggle",
+          "label": "Flip horizontal",
+          "labelBn": "অনুভূমিক ফ্লিপ",
+          "default": false,
+          "hint": "Mirror image left-to-right.",
+          "hintBn": "চিত্র বাম-ডানে অর্ধাকৃতি করুন।"
+        },
+        {
+          "key": "flipV",
+          "group": "transform",
+          "type": "toggle",
+          "label": "Flip vertical",
+          "labelBn": "উলম্ব ফ্লিপ",
+          "default": false,
+          "hint": "Mirror image top-to-bottom.",
+          "hintBn": "চিত্র উপরে-নিচে অর্ধাকৃতি করুন।"
+        },
+        {
+          "key": "format",
+          "group": "output",
+          "type": "select",
+          "label": "Format",
+          "labelBn": "ফরম্যাট",
+          "default": "png",
+          "options": [
+            {
+              "value": "png",
+              "label": "PNG",
+              "labelBn": "PNG"
+            },
+            {
+              "value": "jpeg",
+              "label": "JPEG",
+              "labelBn": "JPEG"
+            },
+            {
+              "value": "webp",
+              "label": "WebP",
+              "labelBn": "WebP"
+            }
+          ],
+          "hint": "PNG lossless, JPEG smaller, WebP best compression.",
+          "hintBn": "PNG লসলেস, JPEG ছোট, WebP সেরা কম্প্রেশন।"
+        },
+        {
+          "key": "quality",
+          "group": "output",
+          "type": "slider",
+          "label": "Quality",
+          "labelBn": "গুণমান",
+          "default": 92,
+          "min": 10,
+          "max": 100,
+          "step": 5,
+          "hint": "Applies to JPEG/WebP.",
+          "hintBn": "JPEG/WebP-এর জন্য প্রযোজ্য।"
+        }
+      ]
+    },
+    {
+      "id": "resize",
+      "status": "available",
+      "page": "/tools/resize.html",
+      "icon": "📏",
+      "name": "Image Resizer",
+      "nameBn": "ইমেজ রিসাইজার",
+      "description": "Resize images by percentage, width, height, or exact dimensions. 100% client-side.",
+      "descriptionBn": "শতাংশ, প্রস্থ, উচ্চতা বা নিখিল মাত্রা দিয়ে ছবি রিসাইজ করুন। শতভাগ ক্লায়েন্ট-সাইড।",
+      "tags": [
+        "image",
+        "transform"
+      ],
+      "settings": [
+        {
+          "key": "mode",
+          "group": "transform",
+          "type": "select",
+          "label": "Resize mode",
+          "labelBn": "রিসাইজ মোড",
+          "default": "percent",
+          "options": [
+            {
+              "value": "percent",
+              "label": "Percentage",
+              "labelBn": "শতাংশ"
+            },
+            {
+              "value": "width",
+              "label": "By width",
+              "labelBn": "প্রস্থ দিয়ে"
+            },
+            {
+              "value": "height",
+              "label": "By height",
+              "labelBn": "উच्चতা দিয়ে"
+            },
+            {
+              "value": "exact",
+              "label": "Exact dimensions",
+              "labelBn": "নিখিল মাত্রা"
+            }
+          ],
+          "hint": "Choose how to specify the new size.",
+          "hintBn": "নতুন আকার উল্লেখ করার পদ্ধতি বেছে নিন।"
+        },
+        {
+          "key": "percent",
+          "group": "transform",
+          "type": "slider",
+          "label": "Percent",
+          "labelBn": "শতাংশ",
+          "default": 50,
+          "min": 10,
+          "max": 500,
+          "step": 5,
+          "hint": "Scale image by this percentage.",
+          "hintBn": "এই শতাংশে ছবি স্কেল করুন।"
+        },
+        {
+          "key": "width",
+          "group": "transform",
+          "type": "slider",
+          "label": "Width (px)",
+          "labelBn": "প্রস্থ (পিক্সেল)",
+          "default": 800,
+          "min": 1,
+          "max": 4096,
+          "step": 1,
+          "hint": "Target width in pixels.",
+          "hintBn": "লক্ষ্য প্রস্থ পিক্সেলে।"
+        },
+        {
+          "key": "height",
+          "group": "transform",
+          "type": "slider",
+          "label": "Height (px)",
+          "labelBn": "উচ্চতা (পিক্সেল)",
+          "default": 600,
+          "min": 1,
+          "max": 4096,
+          "step": 1,
+          "hint": "Target height in pixels.",
+          "hintBn": "লক্ষ্য উচ্চতা পিক্সেলে।"
+        },
+        {
+          "key": "exactW",
+          "group": "transform",
+          "type": "slider",
+          "label": "Exact width (px)",
+          "labelBn": "নিখিল প্রস্থ (পিক্সেল)",
+          "default": 800,
+          "min": 1,
+          "max": 4096,
+          "step": 1,
+          "hint": "Exact output width (may distort).",
+          "hintBn": "নিখিল আউটপুট প্রস্থ (বিকৃত হতে পারে)।"
+        },
+        {
+          "key": "exactH",
+          "group": "transform",
+          "type": "slider",
+          "label": "Exact height (px)",
+          "labelBn": "নিখিল উচ্চতা (পিক্সেল)",
+          "default": 600,
+          "min": 1,
+          "max": 4096,
+          "step": 1,
+          "hint": "Exact output height (may distort).",
+          "hintBn": "নিখিল আউটপুট উচ্চতা (বিকৃত হতে পারে)।"
+        },
+        {
+          "key": "format",
+          "group": "output",
+          "type": "select",
+          "label": "Format",
+          "labelBn": "ফরম্যাট",
+          "default": "png",
+          "options": [
+            {
+              "value": "png",
+              "label": "PNG",
+              "labelBn": "PNG"
+            },
+            {
+              "value": "jpeg",
+              "label": "JPEG",
+              "labelBn": "JPEG"
+            },
+            {
+              "value": "webp",
+              "label": "WebP",
+              "labelBn": "WebP"
+            }
+          ],
+          "hint": "PNG lossless, JPEG smaller, WebP best compression.",
+          "hintBn": "PNG লসলেস, JPEG ছোট, WebP সেরা কম্প্রেশন।"
+        },
+        {
+          "key": "quality",
+          "group": "output",
+          "type": "slider",
+          "label": "Quality",
+          "labelBn": "গুণমান",
+          "default": 92,
+          "min": 10,
+          "max": 100,
+          "step": 5,
+          "hint": "Applies to JPEG/WebP.",
+          "hintBn": "JPEG/WebP-এর জন্য প্রযোজ্য।"
+        }
+      ]
+    },
+    {
+      "id": "crop",
+      "status": "available",
+      "page": "/tools/crop.html",
+      "icon": "📐",
+      "name": "Image Crop",
+      "nameBn": "ইমেজ ক্রপ",
+      "description": "Crop images by percentage with aspect ratio presets (1:1, 4:3, 3:2, 16:9) or free-form. 100% client-side.",
+      "descriptionBn": "শতাংশ অনুপাতে ছবি কাটুন অসম অনুপাত সহ (১:১, ৪:৩, ৩:২, ১৬:৯) বা মুক্ত রূপে। শতভাগ ক্লায়েন্ট-সাইড।",
+      "tags": [
+        "image",
+        "transform"
+      ],
+      "settings": [
+        {
+          "key": "left",
+          "group": "crop",
+          "type": "slider",
+          "label": "Left",
+          "labelBn": "বাম",
+          "default": 0,
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "hint": "Left edge of crop region (%).",
+          "hintBn": "বন ডান প্রান্ত (%)"
+        },
+        {
+          "key": "top",
+          "group": "crop",
+          "type": "slider",
+          "label": "Top",
+          "labelBn": "শীর্ষ",
+          "default": 0,
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "hint": "Top edge of crop region (%).",
+          "hintBn": "শীর্ষ প্রান্ত (%)"
+        },
+        {
+          "key": "right",
+          "group": "crop",
+          "type": "slider",
+          "label": "Right",
+          "labelBn": "ডান",
+          "default": 100,
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "hint": "Right edge of crop region (%).",
+          "hintBn": "ডান প্রান্ত (%)"
+        },
+        {
+          "key": "bottom",
+          "group": "crop",
+          "type": "slider",
+          "label": "Bottom",
+          "labelBn": "নিচ",
+          "default": 100,
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "hint": "Bottom edge of crop region (%).",
+          "hintBn": "নিচ প্রান্ত (%)"
+        },
+        {
+          "key": "format",
+          "group": "output",
+          "type": "select",
+          "label": "Format",
+          "labelBn": "ফরম্যাট",
+          "default": "png",
+          "options": [
+            {
+              "value": "png",
+              "label": "PNG",
+              "labelBn": "PNG"
+            },
+            {
+              "value": "jpeg",
+              "label": "JPEG",
+              "labelBn": "JPEG"
+            },
+            {
+              "value": "webp",
+              "label": "WebP",
+              "labelBn": "WebP"
+            }
+          ],
+          "hint": "PNG lossless, JPEG smaller, WebP best compression.",
+          "hintBn": "PNG লসলেস, JPEG ছোট, WebP সেরা কম্প্রেশন।"
+        },
+        {
+          "key": "quality",
+          "group": "output",
+          "type": "slider",
+          "label": "Quality",
+          "labelBn": "গুণমান",
+          "default": 92,
+          "min": 10,
+          "max": 100,
+          "step": 5,
+          "hint": "Applies to JPEG/WebP.",
+          "hintBn": "JPEG/WebP-এর জন্য প্রযোজ্য।"
+        }
+      ]
+    },
+    {
+      "id": "adjust",
+      "status": "available",
+      "page": "/tools/adjust.html",
+      "icon": "🎚️",
+      "name": "Color Adjust",
+      "nameBn": "রঙ সেটিংস",
+      "description": "Adjust brightness, contrast, saturation, and hue. 100% client-side.",
+      "descriptionBn": "উজ্জ্বলতা, কনট্রাস্ট, স্যাচুরেশন এবং হিউ সেটিংস করুন। শতভাগ ক্লায়েন্ট-সাইড।",
+      "tags": [
+        "image",
+        "adjust"
+      ],
+      "settings": [
+        {
+          "key": "brightness",
+          "group": "adjust",
+          "type": "slider",
+          "label": "Brightness",
+          "labelBn": "উজ্জ্বলতা",
+          "default": 100,
+          "min": 0,
+          "max": 200,
+          "step": 5,
+          "hint": "Image brightness level.",
+          "hintBn": "ছবির উজ্জ্বলতার স্তর।"
+        },
+        {
+          "key": "contrast",
+          "group": "adjust",
+          "type": "slider",
+          "label": "Contrast",
+          "labelBn": "কনট্রাস্ট",
+          "default": 100,
+          "min": 0,
+          "max": 200,
+          "step": 5,
+          "hint": "Image contrast level.",
+          "hintBn": "ছবির কনট্রাস্টের স্তর।"
+        },
+        {
+          "key": "saturation",
+          "group": "adjust",
+          "type": "slider",
+          "label": "Saturation",
+          "labelBn": "স্যাচুরেশন",
+          "default": 100,
+          "min": 0,
+          "max": 200,
+          "step": 5,
+          "hint": "Color intensity.",
+          "hintBn": "রঙের তীব্রতা।"
+        },
+        {
+          "key": "hue",
+          "group": "adjust",
+          "type": "slider",
+          "label": "Hue",
+          "labelBn": "হিউ",
+          "default": 0,
+          "min": -180,
+          "max": 180,
+          "step": 5,
+          "hint": "Color hue shift in degrees.",
+          "hintBn": "ডিগ্রিতে রঙের হিউ স্থানান্তর।"
+        },
+        {
+          "key": "format",
+          "group": "output",
+          "type": "select",
+          "label": "Format",
+          "labelBn": "ফরম্যাট",
+          "default": "png",
+          "options": [
+            {
+              "value": "png",
+              "label": "PNG",
+              "labelBn": "PNG"
+            },
+            {
+              "value": "jpeg",
+              "label": "JPEG",
+              "labelBn": "JPEG"
+            },
+            {
+              "value": "webp",
+              "label": "WebP",
+              "labelBn": "WebP"
+            }
+          ],
+          "hint": "PNG lossless, JPEG smaller, WebP best compression.",
+          "hintBn": "PNG লসলেস, JPEG ছোট, WebP সেরা কম্প্রেশন।"
+        },
+        {
+          "key": "quality",
+          "group": "output",
+          "type": "slider",
+          "label": "Quality",
+          "labelBn": "গুণমান",
+          "default": 92,
+          "min": 10,
+          "max": 100,
+          "step": 5,
+          "hint": "Applies to JPEG/WebP.",
+          "hintBn": "JPEG/WebP-এর জন্য প্রযোজ্য।"
+        }
+      ]
+    },
+    {
+      "id": "filter",
+      "status": "available",
+      "page": "/tools/filter.html",
+      "icon": "🎨",
+      "name": "Image Filters",
+      "nameBn": "ইমেজ ফিল্টার",
+      "description": "Apply sepia, invert, grayscale, blur, sharpen, or emboss filters. 100% client-side.",
+      "descriptionBn": "সেপিয়া, ইনভার্ট, গ্রেসকেল, ব্লার, শার্পেন বা এমবস ফিল্টার প্রয়োগ করুন। শতভাগ ক্লায়েন্ট-সাইড।",
+      "tags": [
+        "image",
+        "filter"
+      ],
+      "settings": [
+        {
+          "key": "filter",
+          "group": "filter",
+          "type": "select",
+          "label": "Filter",
+          "labelBn": "ফিল্টার",
+          "default": "sepia",
+          "options": [
+            {
+              "value": "sepia",
+              "label": "Sepia",
+              "labelBn": "সেপিয়া"
+            },
+            {
+              "value": "invert",
+              "label": "Invert",
+              "labelBn": "ইনভার্ট"
+            },
+            {
+              "value": "grayscale",
+              "label": "Grayscale",
+              "labelBn": "গ্রেসকেল"
+            },
+            {
+              "value": "blur",
+              "label": "Blur",
+              "labelBn": "ব্লার"
+            },
+            {
+              "value": "sharpen",
+              "label": "Sharpen",
+              "labelBn": "শার্পেন"
+            },
+            {
+              "value": "emboss",
+              "label": "Emboss",
+              "labelBn": "এমবস"
+            }
+          ],
+          "hint": "Choose the filter to apply.",
+          "hintBn": "প্রয়োগ করার জন্য ফিল্টার বেছে নিন।"
+        },
+        {
+          "key": "format",
+          "group": "output",
+          "type": "select",
+          "label": "Format",
+          "labelBn": "ফরম্যাট",
+          "default": "png",
+          "options": [
+            {
+              "value": "png",
+              "label": "PNG",
+              "labelBn": "PNG"
+            },
+            {
+              "value": "jpeg",
+              "label": "JPEG",
+              "labelBn": "JPEG"
+            },
+            {
+              "value": "webp",
+              "label": "WebP",
+              "labelBn": "WebP"
+            }
+          ],
+          "hint": "PNG lossless, JPEG smaller, WebP best compression.",
+          "hintBn": "PNG লসলেস, JPEG ছোট, WebP সেরা কম্প্রেশন।"
+        },
+        {
+          "key": "quality",
+          "group": "output",
+          "type": "slider",
+          "label": "Quality",
+          "labelBn": "গুণমান",
+          "default": 92,
+          "min": 10,
+          "max": 100,
+          "step": 5,
+          "hint": "Applies to JPEG/WebP.",
+          "hintBn": "JPEG/WebP-এর জন্য প্রযোজ্য।"
+        }
+      ]
+    },
+    {
+      "id": "text-overlay",
+      "status": "available",
+      "page": "/tools/text-overlay.html",
+      "icon": "📝",
+      "name": "Text Overlay",
+      "nameBn": "টেক্সট ওভারলேய",
+      "description": "Add text overlay to images with font, color, size, position, stroke, and opacity controls. 100% client-side.",
+      "descriptionBn": "ফন্ট, রঙ, আকার, পজিশন, স্ট্রোক এবং অপাসিটি নিয়ন্ত্রণ ছবিতে টেক্সত ওভারলேய যোগ করুন। শতভাগ ক্লায়েন্ট-সাইড।",
+      "tags": [
+        "image",
+        "text",
+        "edit"
+      ],
+      "settings": [
+        {
+          "key": "text",
+          "group": "text",
+          "type": "text",
+          "label": "Text",
+          "labelBn": "টেক্সত",
+          "default": "Hello",
+          "hint": "Text to overlay on the image.",
+          "hintBn": "ছবিতে ওয়ারলে করে রাখার টেক্সত।"
+        },
+        {
+          "key": "fontSize",
+          "group": "text",
+          "type": "slider",
+          "label": "Font size",
+          "labelBn": "ফন্ট আকার",
+          "default": 10,
+          "min": 5,
+          "max": 50,
+          "step": 1,
+          "hint": "Font size as percentage of image dimension.",
+          "hintBn": "চিত্র মাত্রার শতাংশে ফন্ট আকার।"
+        },
+        {
+          "key": "font",
+          "group": "text",
+          "type": "select",
+          "label": "Font",
+          "labelBn": "ফন্ট",
+          "default": "sans-serif",
+          "options": [
+            {
+              "value": "sans-serif",
+              "label": "Sans-serif",
+              "labelBn": "সেন্স-সেরিফ"
+            },
+            {
+              "value": "serif",
+              "label": "Serif",
+              "labelBn": "সেরিফ"
+            },
+            {
+              "value": "monospace",
+              "label": "Monospace",
+              "labelBn": "মোনোস্পেস"
+            }
+          ]
+        },
+        {
+          "key": "color",
+          "group": "text",
+          "type": "color",
+          "label": "Text color",
+          "labelBn": "টেক্সত রঙ",
+          "default": "#ffffff",
+          "hint": "Color of the overlay text.",
+          "hintBn": "ওয়ারলে টেক্সতের রঙ।"
+        },
+        {
+          "key": "x",
+          "group": "position",
+          "type": "slider",
+          "label": "X position",
+          "labelBn": "এক্স পজিশন",
+          "default": 50,
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "hint": "Horizontal position (0-100%).",
+          "hintBn": "অনুভূমিক পজিশন (0-১০০%)।"
+        },
+        {
+          "key": "y",
+          "group": "position",
+          "type": "slider",
+          "label": "Y position",
+          "labelBn": "ওয়াই পজিশন",
+          "default": 50,
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "hint": "Vertical position (0-100%).",
+          "hintBn": "উbdম্বিত পজিশন (0-১০০%)।"
+        },
+        {
+          "key": "stroke",
+          "group": "text",
+          "type": "toggle",
+          "label": "Stroke",
+          "labelBn": "স্ট্রোক",
+          "default": true,
+          "hint": "Add stroke around text.",
+          "hintBn": "টেক্সতের চারদিকে স্ট্রোক যোগ করুন।"
+        },
+        {
+          "key": "strokeColor",
+          "group": "text",
+          "type": "color",
+          "label": "Stroke color",
+          "labelBn": "স্ট্রোক রঙ",
+          "default": "#000000",
+          "hint": "Color of the text stroke.",
+          "hintBn": "টেক্সত স্ট্রোকের রঙ।"
+        },
+        {
+          "key": "strokeWidth",
+          "group": "text",
+          "type": "slider",
+          "label": "Stroke width",
+          "labelBn": "স্ট্রোক চওড়া",
+          "default": 3,
+          "min": 1,
+          "max": 10,
+          "step": 1,
+          "hint": "Stroke width in pixels.",
+          "hintBn": "স্ট্রোক চওড়া পিক্সেলে।"
+        },
+        {
+          "key": "align",
+          "group": "text",
+          "type": "select",
+          "label": "Alignment",
+          "labelBn": "অলাইনমেন্ট",
+          "default": "center",
+          "options": [
+            {
+              "value": "center",
+              "label": "Center",
+              "labelBn": "কেন্দ্র"
+            },
+            {
+              "value": "left",
+              "label": "Left",
+              "labelBn": "বাম"
+            },
+            {
+              "value": "right",
+              "label": "Right",
+              "labelBn": "ডান"
+            }
+          ]
+        },
+        {
+          "key": "alpha",
+          "group": "text",
+          "type": "slider",
+          "label": "Opacity",
+          "labelBn": "অপাসিটি",
+          "default": 100,
+          "min": 0,
+          "max": 100,
+          "step": 5,
+          "hint": "Text opacity (0-100%).",
+          "hintBn": "টেক্সত অপাসিটি (০-১০০%)।"
+        },
+        {
+          "key": "format",
+          "group": "output",
+          "type": "select",
+          "label": "Format",
+          "labelBn": "ফরম্যাট",
+          "default": "png",
+          "options": [
+            {
+              "value": "png",
+              "label": "PNG",
+              "labelBn": "PNG"
+            },
+            {
+              "value": "jpeg",
+              "label": "JPEG",
+              "labelBn": "JPEG"
+            },
+            {
+              "value": "webp",
+              "label": "WebP",
+              "labelBn": "WebP"
+            }
+          ]
+        },
+        {
+          "key": "quality",
+          "group": "output",
+          "type": "slider",
+          "label": "Quality",
+          "labelBn": "গুণমান",
+          "default": 92,
+          "min": 10,
+          "max": 100,
+          "step": 5,
+          "hint": "Applies to JPEG/WebP.",
+          "hintBn": "JPEG/WebP-এর জন্য প্রযোজ্য।"
+        }
+      ]
+    },
+    {
+      "id": "border",
+      "status": "available",
+      "page": "/tools/border.html",
+      "icon": "🖼️",
+      "name": "Border / Frame",
+      "nameBn": "বর্ডার / ফ্রেম",
+      "description": "Add border or frame to images with color, width, rounded corners, and inner border options. 100% client-side.",
+      "descriptionBn": "রঙ, চওড়া, রাউন্ডেড কোণ এবং অতিরিক্ত বর্ডার অপশন ছবিতে বর্ডার বা ফ্রেম যোগ করুন। শতভাগ ক্লায়েন্ট-সাইড।",
+      "tags": [
+        "image",
+        "frame",
+        "edit"
+      ],
+      "settings": [
+        {
+          "key": "borderWidth",
+          "group": "border",
+          "type": "slider",
+          "label": "Border width",
+          "labelBn": "বর্ডার চওড়া",
+          "default": 20,
+          "min": 0,
+          "max": 200,
+          "step": 1,
+          "hint": "Border width in pixels.",
+          "hintBn": "বর্ডার চওড়া পিক্সেলে।"
+        },
+        {
+          "key": "borderColor",
+          "group": "border",
+          "type": "color",
+          "label": "Border color",
+          "labelBn": "বর্ডার রঙ",
+          "default": "#ffffff",
+          "hint": "Color of the border.",
+          "hintBn": "বর্ডারের রঙ।"
+        },
+        {
+          "key": "rounded",
+          "group": "border",
+          "type": "toggle",
+          "label": "Rounded corners",
+          "labelBn": "কোণ রাউন্ডেড",
+          "default": false,
+          "hint": "Apply rounded corners to the image.",
+          "hintBn": "চিত্রে রাউন্ডেড কোণ প্রয়োগ করুন।"
+        },
+        {
+          "key": "radius",
+          "group": "border",
+          "type": "slider",
+          "label": "Corner radius",
+          "labelBn": "কোণ রেডিয়াস",
+          "default": 0,
+          "min": 0,
+          "max": 100,
+          "step": 1,
+          "hint": "Corner radius in pixels.",
+          "hintBn": "কোণ রেডিয়াস পিক্সেলে।"
+        },
+        {
+          "key": "inner",
+          "group": "border",
+          "type": "toggle",
+          "label": "Inner border",
+          "labelBn": "অতিরিক্ত বর্ডার",
+          "default": false,
+          "hint": "Add inner border inside the image.",
+          "hintBn": "ছবির ভেতরে অতিরিক্ত বর্ডার যোগ করুন।"
+        },
+        {
+          "key": "innerColor",
+          "group": "border",
+          "type": "color",
+          "label": "Inner border color",
+          "labelBn": "অতিরিক্ত বর্ডার রঙ",
+          "default": "#000000",
+          "hint": "Color of the inner border.",
+          "hintBn": "অতিরিক্ত বর্ডারের রঙ।"
+        },
+        {
+          "key": "innerWidth",
+          "group": "border",
+          "type": "slider",
+          "label": "Inner border width",
+          "labelBn": "অতিরিক্ত বর্ডার চওড়া",
+          "default": 0,
+          "min": 0,
+          "max": 50,
+          "step": 1,
+          "hint": "Inner border width in pixels.",
+          "hintBn": "অতিরিক্ত বর্ডার চওড়া পিক্সেলে।"
+        },
+        {
+          "key": "format",
+          "group": "output",
+          "type": "select",
+          "label": "Format",
+          "labelBn": "ফরম্যাট",
+          "default": "png",
+          "options": [
+            {
+              "value": "png",
+              "label": "PNG",
+              "labelBn": "PNG"
+            },
+            {
+              "value": "jpeg",
+              "label": "JPEG",
+              "labelBn": "JPEG"
+            },
+            {
+              "value": "webp",
+              "label": "WebP",
+              "labelBn": "WebP"
+            }
+          ]
+        },
+        {
+          "key": "quality",
+          "group": "output",
+          "type": "slider",
+          "label": "Quality",
+          "labelBn": "গুণমান",
+          "default": 92,
+          "min": 10,
+          "max": 100,
+          "step": 5,
+          "hint": "Applies to JPEG/WebP.",
+          "hintBn": "JPEG/WebP-এর জন্য প্রযোজ্য।"
+        }
+      ]
+    },
+    {
+      "id": "metadata",
+      "status": "available",
+      "page": "/tools/metadata.html",
+      "icon": "🏷️",
+      "name": "Image Metadata",
+      "nameBn": "ইমেজ মেটাডাটা",
+      "description": "Read EXIF and image metadata (dimensions, format, GPS, camera info). 100% client-side.",
+      "descriptionBn": "EXIF এবং চিত্রের মেটাডাটা পড়ুন (ডাইমেনশন, ফরম্যাট, জিপিএস, ক্যামেরার তথ্য)। শতভাগ ক্লায়েন্ট-সাইড।",
+      "tags": [
+        "image",
+        "metadata",
+        "info"
+      ],
+      "settings": []
     }
   ]
 }

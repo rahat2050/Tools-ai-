@@ -250,3 +250,17 @@ header.site nav a.navlink.active { color: var(--accent); background: var(--accen
 footer.site { border-top: 1px solid var(--border); padding: 22px 0 34px; color: var(--muted); font-size: 13px; }
 footer.site .wrap { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; }
 .hidden { display: none !important; }
+/* ---------------------------------------------------------- toolbar + search */
+.toolbar .searchbox { display: flex; align-items: center; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 6px 10px; }
+.toolbar .searchbox input { border: none; background: transparent; outline: none; flex: 1; font: inherit; font-size: 13px; color: var(--fg); }
+.toolbar .searchicon { opacity: 0.6; margin-left: 6px; }
+.toolbar .favbtn.filled { color: var(--danger); }
+
+/* ---------------------------------------------------------- empty state */
+.empty { animation: fadeIn 0.3s ease; }
+@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+
+/* ---------------------------------------------------------- fav button on tool cards */
+.top { display: flex; align-items: center; gap: 8px; }
+.favbtn { font-size: 16px; padding: 4px 8px; line-height: 1; }
+.favbtn.filled { color: var(--danger); filter: drop-shadow(0 0 1px currentColor); }
