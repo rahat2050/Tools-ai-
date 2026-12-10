@@ -16,11 +16,12 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const manifest = JSON.parse(readFileSync(path.join(ROOT, 'v1', 'manifest.json'), 'utf8'));
 
 /* 1 — model assembly + checksum */
-const parts = manifest.model.parts.map((p) => readFileSync(path.join(ROOT, 'v1', p)));
+const modelMeta = manifest.models['isnet-small'];
+const parts = modelMeta.parts.map((p) => readFileSync(path.join(ROOT, 'v1', p)));
 const model = Buffer.concat(parts);
 const sha = crypto.createHash('sha256').update(model).digest('hex');
-if (sha !== manifest.model.sha256 || model.length !== manifest.model.size) {
-  console.error(`FAIL model checksum: got ${sha} (${model.length}B), want ${manifest.model.sha256} (${manifest.model.size}B)`);
+if (sha !== modelMeta.sha256 || model.length !== modelMeta.size) {
+  console.error(`FAIL model checksum: got ${sha} (${model.length}B), want ${modelMeta.sha256} (${modelMeta.size}B)`);
   process.exit(1);
 }
 console.log(`ok  model assembled + verified (${model.length} bytes)`);

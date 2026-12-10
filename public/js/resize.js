@@ -1,0 +1,359 @@
+/* Tools AI — Image Resizer tool page (100% client-side) */
+import { t, pick, setLang, getLang } from './i18n.js';
+import * as store from './store.js';
+import { renderControls } from './controls.js';
+import { batch, resetBatch, renderBatchGrid, runBatch, downloadBatchZip, loadBatchFiles, revokeBatchUrls } from './batch.js';
+
+const $ = (sel, root = document) => root.querySelector(sel);
+
+const state = {
+  registry: null,
+  tool: null,
+  settings: null,
+  bitmap: null,
+  origFile: null,
+  origUrl: null,
+  outBlob: null,
+  outUrl: null,
+  busy: false,
+  batchMode: false,
+};
+
+/* ---------------------------------------------------------- ui helpers */
+function toast(msg, kind) {
+  const box = $('#toasts');
+  const el = document.createElement('div');
+  el.className = 'toast' + (kind ? ' ' : '');
+  if (kind) el.classList.add(kind);
+  el.textContent = msg;
+  el.setAttribute('role', 'alert');
+  el.setAttribute('aria-live', 'polite');
+  box.appendChild(el);
+  setTimeout(() => el.remove(), 3600);
+}
+function setStatus(key, vars) {
+  $('#statusLine').textContent = t(key, vars);
+}
+function setProgress(pct) {
+  const bar = $('#progress > div');
+  bar.style.width = Math.max(0, Math.min(100, pct)) + '%';
+  const prog = $('#progress');
+  prog.setAttribute('aria-valuenow', Math.round(Math.max(0, Math.min(100, pct))));
+  prog.setAttribute('aria-label', t('a11y.progress', { pct: Math.round(pct) }));
+}
+
+/* ---------------------------------------------------------- load file */
+async function loadFile(file) {
+  setProgress(0);
+  setStatus('rs.loading');
+  const bitmap = await createImageBitmap(file);
+  state.bitmap = bitmap;
+  state.origFile = file;
+  state.origUrl = URL.createObjectURL(file);
+
+  $('#originalImg').src = state.origUrl;
+  $('#resultImg').src = state.origUrl;
+  document.getElementById('origSize').textContent = formatBytes(file.size);
+  document.getElementById('resultSize').textContent = formatBytes(file.size);
+  document.getElementById('viewOriginal').classList.remove('hidden');
+  document.getElementById('workspace').classList.remove('hidden');
+  document.getElementById('downloadBtn').classList.add('hidden');
+  setStatus('idle');
+  setProgress(100);
+
+  resize();
+}
+
+async function loadFiles(fileList) {
+  const files = Array.from(fileList || []);
+  if (files.length === 1) {
+    $('#batchPanel').classList.add('hidden');
+    $('#dropzone').classList.remove('hidden');
+    await loadFile(files[0]);
+    return;
+  }
+  // Batch mode
+  const items = await loadBatchFiles(files, (item) => {
+    renderBatchGrid($('#batchGrid'), { ext: 'png' });
+  });
+  if (!items.length) return;
+  state.batchMode = true;
+  $('#dropzone').classList.add('hidden');
+  $('#workspace').classList.add('hidden');
+  $('#batchPanel').classList.remove('hidden');
+  renderBatchGrid($('#batchGrid'), { ext: 'png' });
+  setStatus('rs.batchLoaded', { n: items.length });
+  toast(t('rs.batchLoaded', { n: items.length }), 'ok');
+}
+
+function formatBytes(bytes, decimals = 1) {
+  if (bytes === 0) return '0 B';
+  const k = 1024;
+  const dm = decimals < 0 ? 0 : decimals;
+  const sizes = ['B', 'KB', 'MB', 'GB'];
+  const i = Math.floor(Math.log(bytes) / Math.log(k));
+  return parseFloat((bytes / Math.pow(k, i)).toFixed(dm)) + ' ' + sizes[i];
+}
+
+/* ---------------------------------------------------------- resize (canvas) */
+function resize() {
+  if (!state.bitmap) return;
+  state.busy = true;
+  $('#runBtn').disabled = true;
+  setStatus('rs.resizing');
+  setProgress(0);
+
+  const t0 = performance.now();
+  try {
+    setProgress(30);
+    const s = state.settings;
+    const w = state.bitmap.width;
+    const h = state.bitmap.height;
+
+    let outW = w, outH = h;
+    const mode = s.mode;
+    if (mode === 'percent') {
+      const pct = Number(s.percent) || 100;
+      const scale = pct / 100;
+      outW = Math.max(1, Math.round(w * scale));
+      outH = Math.max(1, Math.round(h * scale));
+    } else if (mode === 'width') {
+      const nw = Number(s.width) || w;
+      outW = Math.max(1, nw);
+      outH = Math.max(1, Math.round(h * (outW / w)));
+    } else if (mode === 'height') {
+      const nh = Number(s.height) || h;
+      outH = Math.max(1, nh);
+      outW = Math.max(1, Math.round(w * (outH / h)));
+    } else if (mode === 'exact') {
+      outW = Math.max(1, Number(s.exactW) || w);
+      outH = Math.max(1, Number(s.exactH) || h);
+    }
+
+    const cv = document.createElement('canvas');
+    cv.width = outW;
+    cv.height = outH;
+    const ctx = cv.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(state.bitmap, 0, 0, outW, outH);
+
+    setProgress(70);
+
+    // Encode
+    const mime = s.format === 'webp' ? 'image/webp' : (s.format === 'jpeg' ? 'image/jpeg' : 'image/png');
+    const quality = s.format === 'jpeg' ? (s.quality / 100) : undefined;
+
+    cv.toBlob((blob) => {
+      state.outBlob = blob;
+      state.outUrl = URL.createObjectURL(blob);
+      $('#resultImg').src = state.outUrl;
+      document.getElementById('resultSize').textContent = formatBytes(blob.size);
+      document.getElementById('viewResult').classList.remove('hidden');
+      document.getElementById('downloadBtn').classList.remove('hidden');
+
+      const saving = ((state.origFile.size - blob.size) / state.origFile.size * 100);
+      document.getElementById('savingLabel').textContent =
+        t('rs.saving', { pct: Math.round(saving) });
+
+      const dims = `${outW}×${outH}`;
+      setStatus('rs.done', { ms: Math.round(performance.now() - t0), dims });
+      setProgress(100);
+      toast(t('rs.done'), 'ok');
+    }, mime, quality);
+
+  } catch (err) {
+    console.error(err);
+    setStatus('error');
+    toast(err.message || 'Resize failed', 'err');
+  } finally {
+    state.busy = false;
+    $('#runBtn').disabled = false;
+  }
+}
+
+/* ---------------------------------------------------------- batch processing */
+async function processBatchItem(item, onProgress) {
+  const s = state.settings;
+  const w = item.bitmap.width;
+  const h = item.bitmap.height;
+
+  let drawW = w, drawH = h;
+  if (s.maxDim && s.maxDim !== 'original') {
+    const cap = Number(s.maxDim);
+    const scale = Math.min(1, cap / Math.max(w, h));
+    drawW = Math.max(1, Math.round(w * scale));
+    drawH = Math.max(1, Math.round(h * scale));
+  }
+
+  const cv = document.createElement('canvas');
+  cv.width = drawW;
+  cv.height = drawH;
+  const ctx = cv.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(item.bitmap, 0, 0, drawW, drawH);
+
+  onProgress(30);
+
+  const mime = s.format === 'webp' ? 'image/webp' : 'image/png';
+  const quality = s.format === 'jpeg' ? (s.quality / 100) : undefined;
+
+  return new Promise((resolve) => {
+    cv.toBlob((blob) => {
+      const blobUrl = URL.createObjectURL(blob);
+      const ext = s.format === 'webp' ? 'webp' : 'png';
+      resolve({
+        blobUrl,
+        downloadName: item.name.replace(/\.[a-z]+$/i, '') + '-processed.' + ext,
+      });
+    }, mime, quality);
+  });
+}
+
+/* ---------------------------------------------------------- download */
+function download() {
+  if (!state.outBlob) return;
+  const url = URL.createObjectURL(state.outBlob);
+  const ext = state.settings.format === 'webp' ? 'webp' : (state.settings.format === 'jpeg' ? 'jpg' : 'png');
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'resized-' + Date.now() + '.' + ext;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+/* ---------------------------------------------------------- settings */
+function loadSettings() {
+  const s = state.settings;
+  document.getElementById('modeSelect').value = s.mode;
+  document.getElementById('percentInput').value = s.percent;
+  document.getElementById('widthInput').value = s.width;
+  document.getElementById('heightInput').value = s.height;
+  document.getElementById('exactWInput').value = s.exactW;
+  document.getElementById('exactHInput').value = s.exactH;
+  document.getElementById('formatSelect').value = s.format;
+  document.getElementById('qualitySlider').value = s.quality;
+  document.getElementById('qualityVal').textContent = s.quality + '%';
+  updateModeUI(s.mode);
+}
+
+function updateModeUI(mode) {
+  // Hide all mode-specific inputs, show only the active one
+  const groups = document.querySelectorAll('.mode-group');
+  groups.forEach(g => g.classList.add('hidden'));
+  const active = document.getElementById('mode-' + mode);
+  if (active) active.classList.remove('hidden');
+}
+
+/* ---------------------------------------------------------- keyboard shortcuts */
+window.addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT' && e.target.type === 'text') return;
+  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); resize(); }
+  if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); $('#downloadBtn').click(); }
+});
+
+/* ---------------------------------------------------------- boot */
+async function boot() {
+  state.registry = await store.getRegistry();
+  const tool = state.registry.tools.find(t => t.id === 'resize');
+  state.tool = tool || null;
+  document.getElementById('toolName').textContent = tool?.name || 'Image Resizer';
+  document.getElementById('toolDesc').textContent = tool?.description || '';
+  document.title = `${tool?.name || 'Image Resizer'} — ${t('nav.tools')}`;
+
+  state.settings = {
+    mode: 'percent',
+    percent: 50,
+    width: '',
+    height: '',
+    exactW: '',
+    exactH: '',
+    format: 'png',
+    quality: 92,
+  };
+
+  renderControls(state.tool?.settings || [], $('#sideControls'), state.settings, (key, val) => {
+    state.settings[key] = val;
+    if (key === 'quality') document.getElementById('qualityVal').textContent = val + '%';
+    if (state.debounceTimer) clearTimeout(state.debounceTimer);
+    state.debounceTimer = setTimeout(() => { if (state.bitmap) resize(); }, 400);
+  });
+
+  $('#fileInput').addEventListener('change', (e) => {
+    if (e.target.files.length) loadFiles(e.target.files);
+  });
+
+  const dz = $('#dropzone');
+  dz.addEventListener('click', () => $('#fileInput').click());
+  dz.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('#fileInput').click(); } });
+  dz.addEventListener('dragover', (e) => { e.preventDefault(); dz.classList.add('drag'); });
+  dz.addEventListener('dragleave', () => dz.classList.remove('drag'));
+  dz.addEventListener('drop', (e) => {
+    e.preventDefault();
+    dz.classList.remove('drag');
+    if (e.dataTransfer.files[0]) loadFile(e.dataTransfer.files[0]);
+  });
+
+  $('#runBtn').addEventListener('click', resize);
+  $('#downloadBtn').addEventListener('click', download);
+  $('#resetBtn').addEventListener('click', () => {
+    state.settings = { mode: 'percent', percent: 50, width: '', height: '', exactW: '', exactH: '', format: 'png', quality: 92 };
+    loadSettings();
+    if (state.bitmap) resize();
+  });
+
+  // Wire up controls
+  document.getElementById('modeSelect').addEventListener('change', (e) => {
+    state.settings.mode = e.target.value;
+    updateModeUI(e.target.value);
+    if (state.bitmap) resize();
+  });
+  document.getElementById('percentInput').addEventListener('input', (e) => {
+    state.settings.percent = e.target.value;
+    if (state.bitmap) resize();
+  });
+  document.getElementById('widthInput').addEventListener('input', (e) => {
+    state.settings.width = e.target.value;
+    if (state.bitmap) resize();
+  });
+  document.getElementById('heightInput').addEventListener('input', (e) => {
+    state.settings.height = e.target.value;
+    if (state.bitmap) resize();
+  });
+  document.getElementById('exactWInput').addEventListener('input', (e) => {
+    state.settings.exactW = e.target.value;
+    if (state.bitmap) resize();
+  });
+  document.getElementById('exactHInput').addEventListener('input', (e) => {
+    state.settings.exactH = e.target.value;
+    if (state.bitmap) resize();
+  });
+  document.getElementById('formatSelect').addEventListener('change', (e) => {
+    state.settings.format = e.target.value;
+    if (state.bitmap) resize();
+  });
+  document.getElementById('qualitySlider').addEventListener('input', (e) => {
+    state.settings.quality = Number(e.target.value);
+    document.getElementById('qualityVal').textContent = state.settings.quality + '%';
+    if (state.debounceTimer) clearTimeout(state.debounceTimer);
+    state.debounceTimer = setTimeout(() => { if (state.bitmap) resize(); }, 400);
+  });
+  // Batch controls
+  $('#batchRunBtn').addEventListener('click', async () => {
+    batch.mode = 'resize';
+    batch.processFn = processBatchItem;
+    batch.onProgress = (item, pct) => {
+      renderBatchGrid($('#batchGrid'), { ext: 'png' });
+      document.getElementById('batchProgress').textContent = item.name + ': ' + Math.round(pct) + '%';
+    };
+    batch.onComplete = (ok, total) => {
+      document.getElementById('batchProgress').textContent = t('rs.batchDone', { ok, total });
+      $('#batchZipBtn').classList.remove('hidden');
+      renderBatchGrid($('#batchGrid'), { ext: 'png' });
+    };
+    await runBatch();
+  });
+
+  $('#batchZipBtn').addEventListener('click', () => {
+    downloadBatchZip('resize-batch.zip');
+  });
+}

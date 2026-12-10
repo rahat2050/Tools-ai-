@@ -5,6 +5,26 @@ import { renderControls } from './controls.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 
+/* ---------------------------------------------------------- favorites */
+function getFavorites() {
+  try { return JSON.parse(localStorage.getItem('tools-ai-favorites') || '[]'); }
+  catch { return []; }
+}
+function setFavorites(favs) {
+  try { localStorage.setItem('tools-ai-favorites', JSON.stringify(favs)); }
+  catch {}
+}
+function isFavorite(toolId) {
+  return getFavorites().includes(toolId);
+}
+function toggleFavorite(toolId) {
+  const favs = getFavorites();
+  const idx = favs.indexOf(toolId);
+  if (idx >= 0) favs.splice(idx, 1);
+  else favs.push(toolId);
+  setFavorites(favs);
+}
+
 function applyTheme(theme) {
   document.documentElement.dataset.theme = theme;
 }
@@ -18,11 +38,40 @@ function toast(msg, kind) {
   setTimeout(() => el.remove(), 3200);
 }
 
+/* ---------------------------------------------------------- search state */
+let searchFilter = '';
+let showFavorites = false;
+
 /* ---------------------------------------------------------- tool cards */
 function renderTools(registry) {
   const grid = $('#toolGrid');
   grid.innerHTML = '';
-  for (const tool of registry.tools) {
+
+  const favs = getFavorites();
+  const searchLower = searchFilter.toLowerCase();
+
+  const filtered = registry.tools.filter((tool) => {
+    if (showFavorites && !favs.includes(tool.id)) return false;
+    if (searchLower) {
+      const haystack = ((tool.name || '') + ' ' + (tool.description || '') + ' ' + (tool.tags || []).join(' ')).toLowerCase();
+      if (!haystack.includes(searchLower)) return false;
+    }
+    return true;
+  });
+
+  if (filtered.length === 0 && (searchLower || showFavorites)) {
+    const empty = document.createElement('div');
+    empty.className = 'empty';
+    empty.style.gridColumn = '1 / -1';
+    empty.style.textAlign = 'center';
+    empty.style.padding = '3rem';
+    empty.style.color = 'var(--muted)';
+    empty.textContent = showFavorites ? t('dash.noFavs') : t('dash.noResults');
+    grid.appendChild(empty);
+    return;
+  }
+
+  for (const tool of filtered) {
     const enabled = store.isToolEnabled(tool.id);
     const planned = tool.status !== 'available';
     const card = document.createElement('article');
@@ -45,6 +94,18 @@ function renderTools(registry) {
     head.appendChild(badge);
     top.appendChild(icon);
     top.appendChild(head);
+
+    const fav = document.createElement('button');
+    fav.className = 'iconbtn favbtn' + (favs.includes(tool.id) ? ' filled' : '');
+    fav.textContent = '☆';
+    fav.setAttribute('aria-label', 'Favorite ' + pick(tool, 'name'));
+    fav.addEventListener('click', (e) => {
+      e.stopPropagation();
+      toggleFavorite(tool.id);
+      renderTools(registry);
+    });
+    top.appendChild(fav);
+
     card.appendChild(top);
 
     const desc = document.createElement('div');
@@ -680,6 +741,36 @@ async function boot() {
   store.registerSW();
   const registry = await store.getRegistry();
   renderTools(registry);
+
+  // Search
+  const searchInput = $('#toolSearch');
+  if (searchInput) {
+    searchInput.addEventListener('input', (e) => {
+      searchFilter = e.target.value;
+      showFavorites = false;
+      $('#favsBtn').classList.toggle('active', showFavorites);
+      $('#clearSearchBtn').style.display = searchFilter ? '' : 'none';
+      renderTools(registry);
+    });
+    $('#clearSearchBtn').addEventListener('click', () => {
+      searchInput.value = '';
+      searchFilter = '';
+      $('#clearSearchBtn').style.display = 'none';
+      renderTools(registry);
+    });
+  }
+
+  // Favorites toggle
+  $('#favsBtn').addEventListener('click', () => {
+    showFavorites = !showFavorites;
+    $('#favsBtn').classList.toggle('active', showFavorites);
+    if (showFavorites) {
+      searchInput.value = '';
+      searchFilter = '';
+      $('#clearSearchBtn').style.display = 'none';
+    }
+    renderTools(registry);
+  });
   $('#svcVersion').textContent = registry.service.version;
   $('#svcTagline').textContent = pick(registry.service, 'tagline');
   document.title = `${registry.service.name} — ${t('nav.tools')}`;

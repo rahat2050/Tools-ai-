@@ -49,7 +49,7 @@ export function getAccount() {
   return account ? { username: account.username, createdAt: account.createdAt } : null;
 }
 export function isAuthenticated() {
-  return account !== null;
+  return account !== null && settingsKey !== null;
 }
 
 /** Create a new account. Returns { username, createdAt } or throws. */
