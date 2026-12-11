@@ -66,7 +66,7 @@
       "name": "Background Remover",
       "nameBn": "ব্যাকগ্রাউন্ড রিমুভার",
       "description": "Cut the subject out of a photo and export a transparent PNG/WebP/JPEG. Runs on WASM in your browser, or on the server if your browser blocks it.",
-      "descriptionBn": "ছবি থেকে সাবজেক্ট কেটে transparent PNG/WebP/JPEG বানান। WASM দিয়ে ব্রাউজারে চলে, না পারলে সার্ভারে।",
+      "descriptionBn": "ছবি থেকে সাবজেক্ট আলাদা করে স্বচ্ছ PNG/WebP/JPEG বানান। ব্রাউজারে WASM-এ চলে, না পারলে সার্ভারে।",
       "model": "isnet-small",
       "tags": [
         "image",
@@ -99,7 +99,7 @@
             }
           ],
           "hint": "Local keeps your image private. Server works even when the browser lacks cross-origin isolation.",
-          "hintBn": "লোকালে ছবি প্রাইভেট থাকে। ব্রাউজার ক্রস-অরিজিন আইসোলেশন না দিলে সার্ভার মোড কাজ করে।"
+          "hintBn": "লোকালে ছবি প্রাইভেট থাকে। ব্রাউজার cross-origin isolation সাপোর্ট না করলে সার্ভার মোড কাজ করে।"
         },
         {
           "key": "threads",
@@ -346,7 +346,7 @@
       "name": "ID Photo Maker",
       "nameBn": "আইডি ফটো মেকার",
       "description": "Crop to passport/ID ratios on a plain background, with print-sheet layout. Uses Background Remover as its first step.",
-      "descriptionBn": "পাসপোর্ট/আইডি অনুপাতে ক্রপ, সাদা ব্যাকগ্রাউন্ড, প্রিন্ট শিট লেআউট। প্রথম ধাপে ব্যাকগ্রাউন্ড রিমুভার ব্যবহার করে।",
+      "descriptionBn": "পাসপোর্ট/আইডি অনুপাতে ক্রপ, সমতল ব্যাকগ্রাউন্ড, প্রিন্ট-শিট লেআউট। প্রথম ধাপে Background Remover ব্যবহার করে।",
       "model": "isnet-small",
       "tags": [
         "image",
@@ -364,22 +364,22 @@
             {
               "value": "passport-us",
               "label": "US Passport 2×2 in (51×51 mm)",
-              "labelBn": "ਯੂএস পਾਸਪੋਰਟ 2×2 ইঞ্চি (51×51 মিমি)"
+              "labelBn": "ইউএস পাসপোর্ট ২×২ ইঞ্চি (৫১×৫১ মিমি)"
             },
             {
               "value": "passport-intl",
               "label": "International 35×45 mm",
-              "labelBn": "আন্তর্জাতিক 35×45 মিমি"
+              "labelBn": "আন্তর্জাতিক ৩৫×৪৫ মিমি"
             },
             {
               "value": "india-passport",
               "label": "India Passport 35×35 mm",
-              "labelBn": "ভারত পাসপোਰ্ট 35×35 মিমি"
+              "labelBn": "ভারত পাসপোর্ট ৩৫×৩৫ মিমি"
             },
             {
               "value": "visa",
               "label": "Visa 50×50 mm",
-              "labelBn": "ভিসা 50×50 মিমি"
+              "labelBn": "ভিসা ৫০×৫০ মিমি"
             },
             {
               "value": "custom",
@@ -436,7 +436,7 @@
             {
               "value": "png",
               "label": "PNG (lossless)",
-              "labelBn": "PNG (লoslেস)"
+              "labelBn": "PNG (লসলেস)"
             },
             {
               "value": "jpeg",
@@ -458,7 +458,8 @@
           "hint": "Applies to JPEG.",
           "hintBn": "শুধু JPEG-এর জন্য প্রযোজ্য।"
         }
-      ]
+      ],
+      "page": "/tools/id-photo.html"
     },
     {
       "id": "upscale",
@@ -467,7 +468,7 @@
       "name": "Image Upscaler",
       "nameBn": "ইমেজ আপস্কেলার",
       "description": "4× upscale with ESPCN super-resolution, running server-side via ONNX Runtime.",
-      "descriptionBn": "ESPCN সুপার-রেজোলিউশন দিয়ে ৪× আপস্কেল, সার্ভারে ONNX রানটাইমের মাধ্যমে।",
+      "descriptionBn": "ESPCN সুপার-রেজোলিউশন দিয়ে ৪× আপস্কেল, সার্ভারে ONNX Runtime-এর মাধ্যমে।",
       "model": "espcn-x4",
       "tags": [
         "image",
@@ -496,17 +497,18 @@
           "hint": "Input is capped before 4× upscale; output = input × 4.",
           "hintBn": "ইনপুট ক্যাপ করা হয় ৪× আপস্কেলের আগে; আউটপুট = ইনপুট × ৪।"
         }
-      ]
+      ],
+      "page": "/tools/upscale.html"
     },
     {
       "id": "face-blur",
-      "status": "available",
+      "status": "beta",
       "page": "/tools/face-blur.html",
       "icon": "🙈",
       "name": "Face / Plate Blur",
       "nameBn": "মুখ / প্লেট ব্লার",
-      "description": "Detect and blur faces or license plates before sharing photos. Requires yunet.onnx model in /v1/ to run.",
-      "descriptionBn": "শেয়ার করার আগে মুখ বা লাইসেন্স প্লেট ব্লার। চলে যাওয়ার জন্য /v1/-এ yunet.onnx মডেল প্রয়োজন।",
+      "description": "Detect and blur faces or license plates before sharing photos. Requires yunet.onnx in /v1/ (not bundled) to run detection.",
+      "descriptionBn": "শেয়ার করার আগে মুখ বা লাইসেন্স প্লেট ব্লার করুন। শনাক্তকরণের জন্য /v1/-এ yunet.onnx মডেল লাগবে (bundled নয়)।",
       "tags": [
         "image",
         "privacy"
@@ -1354,7 +1356,7 @@
       "name": "Text Overlay",
       "nameBn": "টেক্সট ওভারলேய",
       "description": "Add text overlay to images with font, color, size, position, stroke, and opacity controls. 100% client-side.",
-      "descriptionBn": "ফন্ট, রঙ, আকার, পজিশন, স্ট্রোক এবং অপাসিটি নিয়ন্ত্রণ ছবিতে টেক্সত ওভারলேய যোগ করুন। শতভাগ ক্লায়েন্ট-সাইড।",
+      "descriptionBn": "ফন্ট, রঙ, আকার, অবস্থান, স্ট্রোক এবং অপাসিটি নিয়ন্ত্রণসহ ছবিতে টেক্সট ওভারলে যোগ করুন। শতভাগ ক্লায়েন্ট-সাইড।",
       "tags": [
         "image",
         "text",
@@ -1364,25 +1366,25 @@
         {
           "key": "text",
           "group": "text",
-          "type": "text",
+          "type": "textarea",
           "label": "Text",
-          "labelBn": "টেক্সত",
+          "labelBn": "টেক্সট",
           "default": "Hello",
-          "hint": "Text to overlay on the image.",
-          "hintBn": "ছবিতে ওয়ারলে করে রাখার টেক্সত।"
+          "hint": "Text to overlay (supports multiple lines).",
+          "hintBn": "ছবির উপর দেখানোর টেক্সট (একাধিক লাইন সমর্থিত)।"
         },
         {
           "key": "fontSize",
           "group": "text",
           "type": "slider",
           "label": "Font size",
-          "labelBn": "ফন্ট আকার",
+          "labelBn": "ফন্টের আকার",
           "default": 10,
           "min": 5,
           "max": 50,
           "step": 1,
           "hint": "Font size as percentage of image dimension.",
-          "hintBn": "চিত্র মাত্রার শতাংশে ফন্ট আকার।"
+          "hintBn": "ছবির মাপের শতাংশ হিসেবে ফন্টের আকার।"
         },
         {
           "key": "font",
@@ -1414,7 +1416,7 @@
           "group": "text",
           "type": "color",
           "label": "Text color",
-          "labelBn": "টেক্সত রঙ",
+          "labelBn": "টেক্সটের রঙ",
           "default": "#ffffff",
           "hint": "Color of the overlay text.",
           "hintBn": "ওয়ারলে টেক্সতের রঙ।"
@@ -1424,26 +1426,26 @@
           "group": "position",
           "type": "slider",
           "label": "X position",
-          "labelBn": "এক্স পজিশন",
+          "labelBn": "এক্স অবস্থান",
           "default": 50,
           "min": 0,
           "max": 100,
           "step": 1,
           "hint": "Horizontal position (0-100%).",
-          "hintBn": "অনুভূমিক পজিশন (0-১০০%)।"
+          "hintBn": "অনুভূমিক অবস্থান (০-১০০%)।"
         },
         {
           "key": "y",
           "group": "position",
           "type": "slider",
           "label": "Y position",
-          "labelBn": "ওয়াই পজিশন",
+          "labelBn": "ওয়াই অবস্থান",
           "default": 50,
           "min": 0,
           "max": 100,
           "step": 1,
           "hint": "Vertical position (0-100%).",
-          "hintBn": "উbdম্বিত পজিশন (0-১০০%)।"
+          "hintBn": "উল্লম্ব অবস্থান (০-১০০%)।"
         },
         {
           "key": "stroke",
@@ -1453,7 +1455,7 @@
           "labelBn": "স্ট্রোক",
           "default": true,
           "hint": "Add stroke around text.",
-          "hintBn": "টেক্সতের চারদিকে স্ট্রোক যোগ করুন।"
+          "hintBn": "টেক্সটের চারদিকে স্ট্রোক যোগ করুন।"
         },
         {
           "key": "strokeColor",
@@ -1463,27 +1465,27 @@
           "labelBn": "স্ট্রোক রঙ",
           "default": "#000000",
           "hint": "Color of the text stroke.",
-          "hintBn": "টেক্সত স্ট্রোকের রঙ।"
+          "hintBn": "টেক্সট স্ট্রোকের রঙ।"
         },
         {
           "key": "strokeWidth",
           "group": "text",
           "type": "slider",
           "label": "Stroke width",
-          "labelBn": "স্ট্রোক চওড়া",
+          "labelBn": "স্ট্রোকের প্রস্থ",
           "default": 3,
           "min": 1,
           "max": 10,
           "step": 1,
           "hint": "Stroke width in pixels.",
-          "hintBn": "স্ট্রোক চওড়া পিক্সেলে।"
+          "hintBn": "স্ট্রোকের প্রস্থ (পিক্সেলে)।"
         },
         {
           "key": "align",
           "group": "text",
           "type": "select",
           "label": "Alignment",
-          "labelBn": "অলাইনমেন্ট",
+          "labelBn": "অ্যালাইনমেন্ট",
           "default": "center",
           "options": [
             {
@@ -1514,7 +1516,7 @@
           "max": 100,
           "step": 5,
           "hint": "Text opacity (0-100%).",
-          "hintBn": "টেক্সত অপাসিটি (০-১০০%)।"
+          "hintBn": "টেক্সটের অপাসিটি (০-১০০%)।"
         },
         {
           "key": "format",
@@ -1564,7 +1566,7 @@
       "name": "Border / Frame",
       "nameBn": "বর্ডার / ফ্রেম",
       "description": "Add border or frame to images with color, width, rounded corners, and inner border options. 100% client-side.",
-      "descriptionBn": "রঙ, চওড়া, রাউন্ডেড কোণ এবং অতিরিক্ত বর্ডার অপশন ছবিতে বর্ডার বা ফ্রেম যোগ করুন। শতভাগ ক্লায়েন্ট-সাইড।",
+      "descriptionBn": "রঙ, প্রস্থ, গোল কোণা এবং ভেতরের বর্ডারসহ ছবিতে বর্ডার/ফ্রেম যোগ করুন। শতভাগ ক্লায়েন্ট-সাইড।",
       "tags": [
         "image",
         "frame",
@@ -1576,13 +1578,13 @@
           "group": "border",
           "type": "slider",
           "label": "Border width",
-          "labelBn": "বর্ডার চওড়া",
+          "labelBn": "বর্ডারের প্রস্থ",
           "default": 20,
           "min": 0,
           "max": 200,
           "step": 1,
           "hint": "Border width in pixels.",
-          "hintBn": "বর্ডার চওড়া পিক্সেলে।"
+          "hintBn": "বর্ডারের প্রস্থ (পিক্সেলে)।"
         },
         {
           "key": "borderColor",
@@ -1599,56 +1601,56 @@
           "group": "border",
           "type": "toggle",
           "label": "Rounded corners",
-          "labelBn": "কোণ রাউন্ডেড",
+          "labelBn": "গোল কোণা",
           "default": false,
           "hint": "Apply rounded corners to the image.",
-          "hintBn": "চিত্রে রাউন্ডেড কোণ প্রয়োগ করুন।"
+          "hintBn": "ছবির কোণাগুলো গোল করুন।"
         },
         {
           "key": "radius",
           "group": "border",
           "type": "slider",
           "label": "Corner radius",
-          "labelBn": "কোণ রেডিয়াস",
+          "labelBn": "কোণার ব্যাসার্ধ",
           "default": 0,
           "min": 0,
           "max": 100,
           "step": 1,
           "hint": "Corner radius in pixels.",
-          "hintBn": "কোণ রেডিয়াস পিক্সেলে।"
+          "hintBn": "কোণার ব্যাসার্ধ (পিক্সেলে)।"
         },
         {
           "key": "inner",
           "group": "border",
           "type": "toggle",
           "label": "Inner border",
-          "labelBn": "অতিরিক্ত বর্ডার",
+          "labelBn": "ভেতরের বর্ডার",
           "default": false,
           "hint": "Add inner border inside the image.",
-          "hintBn": "ছবির ভেতরে অতিরিক্ত বর্ডার যোগ করুন।"
+          "hintBn": "ছবির ভেতরে একটি অতিরিক্ত বর্ডার যোগ করুন।"
         },
         {
           "key": "innerColor",
           "group": "border",
           "type": "color",
           "label": "Inner border color",
-          "labelBn": "অতিরিক্ত বর্ডার রঙ",
+          "labelBn": "ভেতরের বর্ডারের রঙ",
           "default": "#000000",
           "hint": "Color of the inner border.",
-          "hintBn": "অতিরিক্ত বর্ডারের রঙ।"
+          "hintBn": "ভেতরের বর্ডারের রঙ।"
         },
         {
           "key": "innerWidth",
           "group": "border",
           "type": "slider",
           "label": "Inner border width",
-          "labelBn": "অতিরিক্ত বর্ডার চওড়া",
+          "labelBn": "ভেতরের বর্ডারের প্রস্থ",
           "default": 0,
           "min": 0,
           "max": 50,
           "step": 1,
           "hint": "Inner border width in pixels.",
-          "hintBn": "অতিরিক্ত বর্ডার চওড়া পিক্সেলে।"
+          "hintBn": "ভেতরের বর্ডারের প্রস্থ (পিক্সেলে)।"
         },
         {
           "key": "format",
@@ -1698,7 +1700,7 @@
       "name": "Image Metadata",
       "nameBn": "ইমেজ মেটাডাটা",
       "description": "Read EXIF and image metadata (dimensions, format, GPS, camera info). 100% client-side.",
-      "descriptionBn": "EXIF এবং চিত্রের মেটাডাটা পড়ুন (ডাইমেনশন, ফরম্যাট, জিপিএস, ক্যামেরার তথ্য)। শতভাগ ক্লায়েন্ট-সাইড।",
+      "descriptionBn": "EXIF এবং ছবির মেটাডাটা পড়ুন (মাত্রা, ফরম্যাট, GPS, ক্যামেরার তথ্য)। শতভাগ ক্লায়েন্ট-সাইড।",
       "tags": [
         "image",
         "metadata",

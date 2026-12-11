@@ -1,9 +1,7 @@
 /* Tools AI — Image Metadata tool page (100% client-side) */
-import { t, pick, setLang, getLang } from './i18n.js';
+import { t, pick, setLang, getLang, applyI18n } from './i18n.js';
 import * as store from './store.js';
-import { renderControls } from './controls.js';
-
-const $ = (sel, root = document) => root.querySelector(sel);
+import { $, toast, setStatus, setProgress, formatBytes, downloadBlob, copyTextToClipboard } from './tool-common.js';
 
 const state = {
   registry: null,
@@ -19,27 +17,6 @@ const state = {
 };
 
 /* ---------------------------------------------------------- ui helpers */
-function toast(msg, kind) {
-  const box = $('#toasts');
-  const el = document.createElement('div');
-  el.className = 'toast' + (kind ? ' ' : '');
-  if (kind) el.classList.add(kind);
-  el.textContent = msg;
-  el.setAttribute('role', 'alert');
-  el.setAttribute('aria-live', 'polite');
-  box.appendChild(el);
-  setTimeout(() => el.remove(), 3600);
-}
-function setStatus(key, vars) {
-  $('#statusLine').textContent = t(key, vars);
-}
-function setProgress(pct) {
-  const bar = $('#progress > div');
-  bar.style.width = Math.max(0, Math.min(100, pct)) + '%';
-  const prog = $('#progress');
-  prog.setAttribute('aria-valuenow', Math.round(Math.max(0, Math.min(100, pct))));
-  prog.setAttribute('aria-label', t('a11y.progress', { pct: Math.round(pct) }));
-}
 
 /* ---------------------------------------------------------- metadata parsing helpers */
 function getString(bytes, start, end) {
@@ -194,13 +171,6 @@ function parseMetadata(buf, fileName, mime) {
   return meta;
 }
 
-function formatBytes(bytes, decimals = 1) {
-  if (bytes === 0) return '0 B';
-  const k = 1024; const dm = decimals < 0 ? 0 : decimals;
-  const sizes = ['B', 'KB', 'MB', 'GB']; const i = Math.floor(Math.log(bytes) / Math.log(k));
-  return parseFloat((bytes / Math.pow(k, i)).toFixed(dm)) + ' ' + sizes[i];
-}
-
 function formatGPS(val, ref) {
   if (!val || !ref) return null;
   const d = val[0], m = val[1], s = val[2];
@@ -225,6 +195,7 @@ async function loadFile(file) {
   const buf = await file.arrayBuffer();
   state.metadata = parseMetadata(buf, file.name, file.type);
   renderMetadata(state.metadata);
+  updateGpsWarning();
   document.getElementById('downloadBtn')?.classList?.remove?.('hidden');
   setStatus('md.done');
   toast(t('md.done'), 'ok');
@@ -369,12 +340,7 @@ function renderBatchGrid() {
       e.preventDefault();
       const json = JSON.stringify({ fileName: item.name, ...item.meta }, null, 2);
       const blob = new Blob([json], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = item.name.replace(/\.[a-z]+$/i, '') + '-meta.json';
-      document.body.appendChild(a); a.click(); document.body.removeChild(a);
-      URL.revokeObjectURL(url);
+      downloadBlob(blob, item.name.replace(/\.[a-z]+$/i, '') + '-meta.json');
     });
     container.appendChild(card);
   }
@@ -386,12 +352,49 @@ function downloadMeta() {
   if (!state.metadata) return;
   const json = JSON.stringify(state.metadata, null, 2);
   const blob = new Blob([json], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = (state.origFile?.name || 'image').replace(/\.[a-z]+$/i, '') + '-metadata.json';
-  document.body.appendChild(a); a.click(); document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  const filename = (state.origFile?.name || 'image').replace(/\.[a-z]+$/i, '') + '-metadata.json';
+  downloadBlob(blob, filename);
+}
+
+function copyMeta() {
+  if (!state.metadata) return;
+  const json = JSON.stringify(state.metadata, null, 2);
+  copyTextToClipboard(json);
+}
+
+async function stripAndDownload() {
+  if (!state.bitmap || !state.origFile) return;
+  const name = (state.origFile.name || 'image').replace(/\.[a-z]+$/i, '');
+  // Re-encode through canvas to strip EXIF/metadata
+  const canvas = document.createElement('canvas');
+  canvas.width = state.bitmap.width;
+  canvas.height = state.bitmap.height;
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(state.bitmap, 0, 0);
+  const mime = state.origFile.type === 'image/jpeg' ? 'image/jpeg'
+    : state.origFile.type === 'image/webp' ? 'image/webp'
+    : 'image/png';
+  const ext = mime === 'image/jpeg' ? 'jpg' : mime === 'image/webp' ? 'webp' : 'png';
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, mime, 0.92));
+  if (!blob) { toast('Failed to export image', 'err'); return; }
+  downloadBlob(blob, `${name}-clean.${ext}`);
+  toast('Metadata stripped — clean image downloaded.', 'ok');
+}
+
+function updateGpsWarning() {
+  const warn = document.getElementById('gpsWarning');
+  if (!warn) return;
+  const hasGps = state.metadata && state.metadata.exif && (
+    state.metadata.exif.GPSLatitude || state.metadata.exif.GPSLongitude ||
+    state.metadata.exif.GPSLatitudeRef || state.metadata.exif.GPSLongitudeRef
+  );
+  if (hasGps) {
+    warn.textContent = t('md.gpsWarning');
+    warn.classList.remove('hidden');
+  } else {
+    warn.classList.add('hidden');
+    warn.textContent = '';
+  }
 }
 
 /* ---------------------------------------------------------- keyboard shortcuts */
@@ -402,12 +405,34 @@ window.addEventListener('keydown', (e) => {
 
 /* ---------------------------------------------------------- boot */
 async function boot() {
+  store.loadAll();
+  document.documentElement.dataset.theme = store.getGlobal('theme') === 'dark' ? 'dark' : 'light';
+  setLang(store.getGlobal('lang') || 'en');
+  document.documentElement.lang = getLang();
+  const langBtn = $('#langBtn');
+  if (langBtn) {
+    langBtn.textContent = getLang() === 'bn' ? 'EN' : 'বাং';
+    langBtn.addEventListener('click', () => {
+      store.setGlobal('lang', getLang() === 'bn' ? 'en' : 'bn');
+      location.reload();
+    });
+  }
+  const themeBtn = $('#themeBtn');
+  if (themeBtn) {
+    themeBtn.addEventListener('click', () => {
+      const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+      store.setGlobal('theme', next);
+      document.documentElement.dataset.theme = next;
+    });
+  }
+  applyI18n();
+
   state.registry = await store.getRegistry();
   const tool = state.registry.tools.find(t => t.id === 'metadata');
   state.tool = tool || null;
-  document.getElementById('toolName').textContent = tool?.name || 'Image Metadata';
-  document.getElementById('toolDesc').textContent = tool?.description || '';
-  document.title = `${tool?.name || 'Image Metadata'} — ${t('nav.tools')}`;
+  document.getElementById('toolName').textContent = (tool ? pick(tool, 'name') : '') || 'Image Metadata';
+  document.getElementById('toolDesc').textContent = (tool ? pick(tool, 'description') : '') || '';
+  document.title = `${(tool ? pick(tool, 'name') : '') || 'Image Metadata'} — ${t('nav.tools')}`;
 
   $('#fileInput').addEventListener('change', (e) => {
     if (e.target.files.length) loadFiles(e.target.files);
@@ -424,6 +449,23 @@ async function boot() {
   });
 
   $('#downloadBtn').addEventListener('click', downloadMeta);
+  const copyBtn = document.getElementById('copyBtn');
+  if (copyBtn) copyBtn.addEventListener('click', copyMeta);
+  const stripBtn = document.getElementById('stripBtn');
+  if (stripBtn) stripBtn.addEventListener('click', stripAndDownload);
 }
 
+
+/* ---------------------------------------------------------- paste */
+window.addEventListener('paste', (e) => {
+  const tag = (e.target?.tagName || '').toLowerCase();
+  if (tag === 'input' || tag === 'textarea' || e.target?.isContentEditable) return;
+  const items = e.clipboardData?.items || [];
+  for (const it of items) {
+    if (it.type && it.type.startsWith('image/')) {
+      const file = it.getAsFile();
+      if (file) { e.preventDefault(); loadFile(file); return; }
+    }
+  }
+});
 boot().catch((e) => { console.error(e); toast('Failed to load tool', 'err'); });

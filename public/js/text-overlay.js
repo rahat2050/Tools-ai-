@@ -1,10 +1,10 @@
 /* Tools AI — Text Overlay tool page (100% client-side) */
-import { t, pick, setLang, getLang } from './i18n.js';
+import { t, pick, setLang, getLang, applyI18n } from './i18n.js';
 import * as store from './store.js';
 import { renderControls } from './controls.js';
 import { batch, resetBatch, renderBatchGrid, runBatch, downloadBatchZip, loadBatchFiles, revokeBatchUrls } from './batch.js';
+import { $, toast, setStatus, setProgress, formatBytes, downloadBlob, copyBlobToClipboard, canvasToBlob } from './tool-common.js';
 
-const $ = (sel, root = document) => root.querySelector(sel);
 
 const state = {
   registry: null,
@@ -16,31 +16,11 @@ const state = {
   outBlob: null,
   outUrl: null,
   busy: false,
+  rerunPending: false,
   batchMode: false,
 };
 
 /* ---------------------------------------------------------- ui helpers */
-function toast(msg, kind) {
-  const box = $('#toasts');
-  const el = document.createElement('div');
-  el.className = 'toast' + (kind ? ' ' : '');
-  if (kind) el.classList.add(kind);
-  el.textContent = msg;
-  el.setAttribute('role', 'alert');
-  el.setAttribute('aria-live', 'polite');
-  box.appendChild(el);
-  setTimeout(() => el.remove(), 3600);
-}
-function setStatus(key, vars) {
-  $('#statusLine').textContent = t(key, vars);
-}
-function setProgress(pct) {
-  const bar = $('#progress > div');
-  bar.style.width = Math.max(0, Math.min(100, pct)) + '%';
-  const prog = $('#progress');
-  prog.setAttribute('aria-valuenow', Math.round(Math.max(0, Math.min(100, pct))));
-  prog.setAttribute('aria-label', t('a11y.progress', { pct: Math.round(pct) }));
-}
 
 /* ---------------------------------------------------------- load file */
 async function loadFile(file) {
@@ -58,20 +38,13 @@ async function loadFile(file) {
   document.getElementById('viewOriginal').classList.remove('hidden');
   document.getElementById('workspace').classList.remove('hidden');
   document.getElementById('downloadBtn').classList.add('hidden');
+  const _cbh = document.getElementById('copyBtn'); if (_cbh) _cbh.classList.add('hidden');
   setStatus('idle');
   setProgress(100);
 
   apply();
 }
 
-function formatBytes(bytes, decimals = 1) {
-  if (bytes === 0) return '0 B';
-  const k = 1024;
-  const dm = decimals < 0 ? 0 : decimals;
-  const sizes = ['B', 'KB', 'MB', 'GB'];
-  const i = Math.floor(Math.log(bytes) / Math.log(k));
-  return parseFloat((bytes / Math.pow(k, i)).toFixed(dm)) + ' ' + sizes[i];
-}
 
 async function loadFiles(fileList) {
   const files = Array.from(fileList || []);
@@ -95,8 +68,9 @@ async function loadFiles(fileList) {
 }
 
 /* ---------------------------------------------------------- apply text overlay (canvas) */
-function apply() {
+async function apply() {
   if (!state.bitmap) return;
+  if (state.busy) { state.rerunPending = true; return; }
   state.busy = true;
   $('#runBtn').disabled = true;
   setStatus('to.applying');
@@ -118,32 +92,38 @@ function apply() {
     setProgress(60);
 
     // Text settings
-    const text = s.text || '';
-    const fontSize = Math.max(12, Math.round((s.fontSize / 100) * Math.min(w, h)));
+    const text = String(s.text || '');
+    const fontSize = Math.max(12, Math.round((Number(s.fontSize) || 10) / 100 * Math.min(w, h)));
     const font = s.font || 'sans-serif';
     const color = s.color || '#ffffff';
-    const x = (s.x / 100) * w;
-    const y = (s.y / 100) * h;
-    const stroke = s.stroke === 'true';
+    const x = (Number(s.x) / 100) * w;
+    const y = (Number(s.y) / 100) * h;
+    const stroke = (s.stroke === 'true' || s.stroke === true);
     const strokeColor = s.strokeColor || '#000000';
-    const strokeWidth = s.strokeWidth || 3;
+    const strokeWidth = Number(s.strokeWidth) || 3;
     const align = s.align || 'center';
-    const alpha = s.alpha || 1;
+    const alpha = Math.max(0, Math.min(1, Number(s.alpha) || 0));
 
     if (text) {
       ctx.font = `${fontSize}px ${font}`;
       ctx.textAlign = align;
       ctx.textBaseline = 'middle';
       ctx.globalAlpha = alpha;
-
-      if (stroke) {
-        ctx.strokeStyle = strokeColor;
-        ctx.lineWidth = strokeWidth;
-        ctx.strokeText(text, x, y);
+      const lines = text.split(/\n/);
+      const lineHeight = Math.round(fontSize * 1.25);
+      const startY = y - ((lines.length - 1) * lineHeight) / 2;
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        const ly = startY + i * lineHeight;
+        if (stroke) {
+          ctx.strokeStyle = strokeColor;
+          ctx.lineWidth = strokeWidth;
+          ctx.lineJoin = 'round';
+          ctx.strokeText(line, x, ly);
+        }
+        ctx.fillStyle = color;
+        ctx.fillText(line, x, ly);
       }
-
-      ctx.fillStyle = color;
-      ctx.fillText(text, x, y);
       ctx.globalAlpha = 1;
     }
 
@@ -152,23 +132,24 @@ function apply() {
     const mime = s.format === 'webp' ? 'image/webp' : (s.format === 'jpeg' ? 'image/jpeg' : 'image/png');
     const quality = s.format === 'jpeg' ? (s.quality / 100) : undefined;
 
-    cv.toBlob((blob) => {
-      state.outBlob = blob;
-      state.outUrl = URL.createObjectURL(blob);
-      $('#resultImg').src = state.outUrl;
-      document.getElementById('resultSize').textContent = formatBytes(blob.size);
-      document.getElementById('viewResult').classList.remove('hidden');
-      document.getElementById('downloadBtn').classList.remove('hidden');
+    const blob = await canvasToBlob(cv, mime, quality);
+    if (state.outUrl) URL.revokeObjectURL(state.outUrl);
+    state.outBlob = blob;
+    state.outUrl = URL.createObjectURL(blob);
+    $('#resultImg').src = state.outUrl;
+    document.getElementById('resultSize').textContent = formatBytes(blob.size);
+    document.getElementById('viewResult').classList.remove('hidden');
+    document.getElementById('downloadBtn').classList.remove('hidden');
+    const _cb = document.getElementById('copyBtn'); if (_cb) _cb.classList.remove('hidden');
 
-      const saving = ((state.origFile.size - blob.size) / state.origFile.size * 100);
-      document.getElementById('savingLabel').textContent =
-        t('to.saving', { pct: Math.round(saving) });
+    const saving = ((state.origFile.size - blob.size) / state.origFile.size * 100);
+    const _sl=document.getElementById('savingLabel'); if(_sl) _sl.textContent =
+      t('to.saving', { pct: Math.round(saving) });
 
-      const ms = Math.round(performance.now() - t0);
-      setStatus('to.done', { ms });
-      setProgress(100);
-      toast(t('to.done'), 'ok');
-    }, mime, quality);
+    const ms = Math.round(performance.now() - t0);
+    setStatus('to.done', { ms });
+    setProgress(100);
+    toast(t('to.done'), 'ok');
 
   } catch (err) {
     console.error(err);
@@ -177,45 +158,27 @@ function apply() {
   } finally {
     state.busy = false;
     $('#runBtn').disabled = false;
+    if (state.rerunPending) {
+      state.rerunPending = false;
+      setTimeout(() => apply(), 0);
+    }
   }
 }
 
 /* ---------------------------------------------------------- download */
 function download() {
   if (!state.outBlob) return;
-  const url = URL.createObjectURL(state.outBlob);
   const ext = state.settings.format === 'webp' ? 'webp' : (state.settings.format === 'jpeg' ? 'jpg' : 'png');
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = 'text-overlay-' + Date.now() + '.' + ext;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  downloadBlob(state.outBlob, 'text-overlay-' + Date.now() + '.' + ext);
 }
 
 /* ---------------------------------------------------------- settings */
 function loadSettings() {
-  const s = state.settings;
-  document.getElementById('textInput').value = s.text;
-  document.getElementById('fontSizeSlider').value = s.fontSize;
-  document.getElementById('fontSizeVal').textContent = s.fontSize + '%';
-  document.getElementById('fontSelect').value = s.font;
-  document.getElementById('colorInput').value = s.color;
-  document.getElementById('xSlider').value = s.x;
-  document.getElementById('xVal').textContent = s.x + '%';
-  document.getElementById('ySlider').value = s.y;
-  document.getElementById('yVal').textContent = s.y + '%';
-  document.getElementById('strokeToggle').checked = s.stroke === 'true';
-  document.getElementById('strokeColor').value = s.strokeColor;
-  document.getElementById('strokeWidthSlider').value = s.strokeWidth;
-  document.getElementById('strokeWidthVal').textContent = s.strokeWidth + 'px';
-  document.getElementById('alignSelect').value = s.align;
-  document.getElementById('alphaSlider').value = s.alpha * 100;
-  document.getElementById('alphaVal').textContent = Math.round(s.alpha * 100) + '%';
-  document.getElementById('formatSelect').value = s.format;
-  document.getElementById('qualitySlider').value = s.quality;
-  document.getElementById('qualityVal').textContent = s.quality + '%';
+  if (state.controlRefs && state.settings) {
+    for (const k of Object.keys(state.settings)) {
+      try { state.controlRefs.setValue(k, state.settings[k]); } catch {}
+    }
+  }
 }
 
 /* ---------------------------------------------------------- keyboard shortcuts */
@@ -227,12 +190,34 @@ window.addEventListener('keydown', (e) => {
 
 /* ---------------------------------------------------------- boot */
 async function boot() {
+  store.loadAll();
+  document.documentElement.dataset.theme = store.getGlobal('theme') === 'dark' ? 'dark' : 'light';
+  setLang(store.getGlobal('lang') || 'en');
+  document.documentElement.lang = getLang();
+  const langBtn = $('#langBtn');
+  if (langBtn) {
+    langBtn.textContent = getLang() === 'bn' ? 'EN' : 'বাং';
+    langBtn.addEventListener('click', () => {
+      store.setGlobal('lang', getLang() === 'bn' ? 'en' : 'bn');
+      location.reload();
+    });
+  }
+  const themeBtn = $('#themeBtn');
+  if (themeBtn) {
+    themeBtn.addEventListener('click', () => {
+      const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+      store.setGlobal('theme', next);
+      document.documentElement.dataset.theme = next;
+    });
+  }
+  applyI18n();
+
   state.registry = await store.getRegistry();
   const tool = state.registry.tools.find(t => t.id === 'text-overlay');
   state.tool = tool || null;
-  document.getElementById('toolName').textContent = tool?.name || 'Text Overlay';
-  document.getElementById('toolDesc').textContent = tool?.description || '';
-  document.title = `${tool?.name || 'Text Overlay'} — ${t('nav.tools')}`;
+  document.getElementById('toolName').textContent = (tool ? pick(tool, 'name') : '') || 'Text Overlay';
+  document.getElementById('toolDesc').textContent = (tool ? pick(tool, 'description') : '') || '';
+  document.title = `${(tool ? pick(tool, 'name') : '') || 'Text Overlay'} — ${t('nav.tools')}`;
 
   state.settings = {
     text: 'Hello',
@@ -250,17 +235,11 @@ async function boot() {
     quality: 92,
   };
 
-  renderControls(state.tool?.settings || [], $('#sideControls'), state.settings, (key, val) => {
+  state.controlRefs = renderControls($('#sideControls'), state.tool?.settings || [], state.settings, { onChange: (key, val) => {
     state.settings[key] = val;
-    if (key === 'fontSize') document.getElementById('fontSizeVal').textContent = val + '%';
-    if (key === 'x') document.getElementById('xVal').textContent = val + '%';
-    if (key === 'y') document.getElementById('yVal').textContent = val + '%';
-    if (key === 'strokeWidth') document.getElementById('strokeWidthVal').textContent = val + 'px';
-    if (key === 'alpha') document.getElementById('alphaVal').textContent = Math.round(val * 100) + '%';
-    if (key === 'quality') document.getElementById('qualityVal').textContent = val + '%';
     if (state.debounceTimer) clearTimeout(state.debounceTimer);
     state.debounceTimer = setTimeout(() => { if (state.bitmap) apply(); }, 400);
-  });
+  }, });
 
   $('#fileInput').addEventListener('change', (e) => {
     if (e.target.files.length) loadFiles(e.target.files);
@@ -289,84 +268,88 @@ async function boot() {
     if (state.bitmap) apply();
   });
 
-  // Wire up controls
-  document.getElementById('textInput').addEventListener('input', (e) => {
-    state.settings.text = e.target.value;
-    if (state.bitmap) apply();
-  });
-  document.getElementById('fontSizeSlider').addEventListener('input', (e) => {
-    state.settings.fontSize = Number(e.target.value);
-    document.getElementById('fontSizeVal').textContent = state.settings.fontSize + '%';
-    if (state.debounceTimer) clearTimeout(state.debounceTimer);
-    state.debounceTimer = setTimeout(() => { if (state.bitmap) apply(); }, 400);
-  });
-  document.getElementById('fontSelect').addEventListener('change', (e) => {
-    state.settings.font = e.target.value;
-    if (state.bitmap) apply();
-  });
-  document.getElementById('colorInput').addEventListener('input', (e) => {
-    state.settings.color = e.target.value;
-    if (state.bitmap) apply();
-  });
-  document.getElementById('xSlider').addEventListener('input', (e) => {
-    state.settings.x = Number(e.target.value);
-    document.getElementById('xVal').textContent = state.settings.x + '%';
-    if (state.debounceTimer) clearTimeout(state.debounceTimer);
-    state.debounceTimer = setTimeout(() => { if (state.bitmap) apply(); }, 400);
-  });
-  document.getElementById('ySlider').addEventListener('input', (e) => {
-    state.settings.y = Number(e.target.value);
-    document.getElementById('yVal').textContent = state.settings.y + '%';
-    if (state.debounceTimer) clearTimeout(state.debounceTimer);
-    state.debounceTimer = setTimeout(() => { if (state.bitmap) apply(); }, 400);
-  });
-  document.getElementById('strokeToggle').addEventListener('change', (e) => {
-    state.settings.stroke = e.target.checked ? 'true' : 'false';
-    if (state.bitmap) apply();
-  });
-  document.getElementById('strokeColor').addEventListener('input', (e) => {
-    state.settings.strokeColor = e.target.value;
-    if (state.bitmap) apply();
-  });
-  document.getElementById('strokeWidthSlider').addEventListener('input', (e) => {
-    state.settings.strokeWidth = Number(e.target.value);
-    document.getElementById('strokeWidthVal').textContent = state.settings.strokeWidth + 'px';
-    if (state.debounceTimer) clearTimeout(state.debounceTimer);
-    state.debounceTimer = setTimeout(() => { if (state.bitmap) apply(); }, 400);
-  });
-  document.getElementById('alignSelect').addEventListener('change', (e) => {
-    state.settings.align = e.target.value;
-    if (state.bitmap) apply();
-  });
-  document.getElementById('alphaSlider').addEventListener('input', (e) => {
-    state.settings.alpha = Number(e.target.value) / 100;
-    document.getElementById('alphaVal').textContent = Math.round(state.settings.alpha * 100) + '%';
-    if (state.debounceTimer) clearTimeout(state.debounceTimer);
-    state.debounceTimer = setTimeout(() => { if (state.bitmap) apply(); }, 400);
-  });
-  document.getElementById('formatSelect').addEventListener('change', (e) => {
-    state.settings.format = e.target.value;
-    if (state.bitmap) apply();
-  });
-  document.getElementById('qualitySlider').addEventListener('input', (e) => {
-    state.settings.quality = Number(e.target.value);
-    document.getElementById('qualityVal').textContent = state.settings.quality + '%';
-    if (state.debounceTimer) clearTimeout(state.debounceTimer);
-    state.debounceTimer = setTimeout(() => { if (state.bitmap) apply(); }, 400);
-  });
+  // Drag on result preview to reposition text
+  const resultBox = document.getElementById('viewResult');
+  const resultImg = document.getElementById('resultImg');
+  let draggingText = false;
+  let dragApplyPending = false;
+  function scheduleDragApply() {
+    if (dragApplyPending) return;
+    dragApplyPending = true;
+    requestAnimationFrame(() => {
+      dragApplyPending = false;
+      if (state.bitmap) apply();
+    });
+  }
+  function setTextPosFromEvent(e, immediate) {
+    if (!resultImg) return;
+    const rect = resultImg.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const x = Math.max(0, Math.min(100, ((e.clientX - rect.left) / rect.width) * 100));
+    const y = Math.max(0, Math.min(100, ((e.clientY - rect.top) / rect.height) * 100));
+    state.settings.x = Math.round(x);
+    state.settings.y = Math.round(y);
+    if (state.controlRefs) {
+      try { state.controlRefs.setValue('x', state.settings.x); } catch {}
+      try { state.controlRefs.setValue('y', state.settings.y); } catch {}
+    }
+    if (immediate) { if (state.bitmap) apply(); }
+    else scheduleDragApply();
+  }
+  if (resultBox) {
+    resultBox.style.cursor = 'crosshair';
+    resultBox.style.touchAction = 'none';
+    resultBox.addEventListener('pointerdown', (e) => {
+      if (!state.bitmap) return;
+      e.preventDefault();
+      draggingText = true;
+      resultBox.setPointerCapture?.(e.pointerId);
+      setTextPosFromEvent(e, true);
+    });
+    resultBox.addEventListener('pointermove', (e) => {
+      if (!draggingText) return;
+      e.preventDefault();
+      setTextPosFromEvent(e, false);
+    });
+    const endDrag = () => { draggingText = false; };
+    resultBox.addEventListener('pointerup', endDrag);
+    resultBox.addEventListener('pointercancel', endDrag);
+  }
+
+  const presetRow = document.getElementById('presetRow');
+  const presets = [
+    { label: 'Center', labelBn: 'কেন্দ্র', values: { x: 50, y: 50, fontSize: 10, align: 'center', alpha: 1, stroke: 'true' } },
+    { label: 'Watermark', labelBn: 'ওয়াটারমার্ক', values: { x: 50, y: 88, fontSize: 4, align: 'center', alpha: 0.35, stroke: 'false' } },
+    { label: 'Top caption', labelBn: 'উপরের ক্যাপশন', values: { x: 50, y: 10, fontSize: 9, align: 'center', alpha: 1, stroke: 'true', strokeWidth: 4 } },
+    { label: 'Bottom caption', labelBn: 'নিচের ক্যাপশন', values: { x: 50, y: 90, fontSize: 9, align: 'center', alpha: 1, stroke: 'true', strokeWidth: 4 } },
+  ];
+  if (presetRow) {
+    presets.forEach(p => {
+      const btn = document.createElement('button');
+      btn.className = 'iconbtn';
+      btn.textContent = pick(p, 'label');
+      btn.addEventListener('click', () => {
+        Object.assign(state.settings, p.values);
+        loadSettings();
+        if (state.bitmap) apply();
+      });
+      presetRow.appendChild(btn);
+    });
+  }
 
   // Batch controls
   $('#batchRunBtn').addEventListener('click', async () => {
     batch.mode = 'text-overlay';
     batch.processFn = processBatchItem;
+    const ext = state.settings.format === 'webp' ? 'webp' : (state.settings.format === 'jpeg' ? 'jpg' : 'png');
     batch.onProgress = (item, pct) => {
-      renderBatchGrid($('#batchGrid'), { ext: 'png' });
+      renderBatchGrid($('#batchGrid'), { ext });
       document.getElementById('batchProgress').textContent = item.name + ': ' + Math.round(pct) + '%';
     };
     batch.onComplete = (ok, total) => {
       document.getElementById('batchProgress').textContent = t('to.batchDone', { ok, total });
       $('#batchZipBtn').classList.remove('hidden');
-      renderBatchGrid($('#batchGrid'), { ext: 'png' });
+      renderBatchGrid($('#batchGrid'), { ext });
     };
     await runBatch();
   });
@@ -389,44 +372,74 @@ async function processBatchItem(item, onProgress) {
 
   onProgress(30);
 
-  const text = s.text || '';
-  const fontSize = Math.max(12, Math.round((s.fontSize / 100) * Math.min(w, h)));
+  const text = String(s.text || '');
+  const fontSize = Math.max(12, Math.round((Number(s.fontSize) || 10) / 100 * Math.min(w, h)));
   const font = s.font || 'sans-serif';
   const color = s.color || '#ffffff';
-  const x = (s.x / 100) * w;
-  const y = (s.y / 100) * h;
-  const stroke = s.stroke === 'true';
+  const x = (Number(s.x) / 100) * w;
+  const y = (Number(s.y) / 100) * h;
+  const stroke = (s.stroke === 'true' || s.stroke === true);
   const strokeColor = s.strokeColor || '#000000';
-  const strokeWidth = s.strokeWidth || 3;
+  const strokeWidth = Number(s.strokeWidth) || 3;
   const align = s.align || 'center';
-  const alpha = s.alpha || 1;
+  const alpha = Math.max(0, Math.min(1, Number(s.alpha) || 0));
 
   if (text) {
     ctx.font = `${fontSize}px ${font}`;
     ctx.textAlign = align;
     ctx.textBaseline = 'middle';
     ctx.globalAlpha = alpha;
-    if (stroke) {
-      ctx.strokeStyle = strokeColor;
-      ctx.lineWidth = strokeWidth;
-      ctx.strokeText(text, x, y);
+    const lines = text.split(/\n/);
+    const lineHeight = Math.round(fontSize * 1.25);
+    const startY = y - ((lines.length - 1) * lineHeight) / 2;
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      const ly = startY + i * lineHeight;
+      if (stroke) {
+        ctx.strokeStyle = strokeColor;
+        ctx.lineWidth = strokeWidth;
+        ctx.lineJoin = 'round';
+        ctx.strokeText(line, x, ly);
+      }
+      ctx.fillStyle = color;
+      ctx.fillText(line, x, ly);
     }
-    ctx.fillStyle = color;
-    ctx.fillText(text, x, y);
     ctx.globalAlpha = 1;
   }
 
   onProgress(90);
+
+  const mime = s.format === 'webp' ? 'image/webp' : (s.format === 'jpeg' ? 'image/jpeg' : 'image/png');
+  const quality = (s.format === 'jpeg' || s.format === 'webp') ? ((Number(s.quality) || 92) / 100) : undefined;
+  const ext = s.format === 'webp' ? 'webp' : (s.format === 'jpeg' ? 'jpg' : 'png');
 
   return new Promise((resolve) => {
     cv.toBlob((blob) => {
       const blobUrl = URL.createObjectURL(blob);
       resolve({
         blobUrl,
-        downloadName: item.name.replace(/\.[a-z]+$/i, '') + '-text.png',
+        downloadName: item.name.replace(/\.[a-z]+$/i, '') + '-text.' + ext,
       });
-    }, 'image/png');
+    }, mime, quality);
   });
 }
 
+
+
+  const copyBtn = $('#copyBtn');
+  if (copyBtn) copyBtn.addEventListener('click', () => {
+    if (state.outBlob) copyBlobToClipboard(state.outBlob);
+  });
+/* ---------------------------------------------------------- paste */
+window.addEventListener('paste', (e) => {
+  const tag = (e.target?.tagName || '').toLowerCase();
+  if (tag === 'input' || tag === 'textarea' || e.target?.isContentEditable) return;
+  const items = e.clipboardData?.items || [];
+  for (const it of items) {
+    if (it.type && it.type.startsWith('image/')) {
+      const file = it.getAsFile();
+      if (file) { e.preventDefault(); loadFile(file); return; }
+    }
+  }
+});
 boot().catch((e) => { console.error(e); toast('Failed to load tool', 'err'); });

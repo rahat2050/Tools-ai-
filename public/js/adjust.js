@@ -1,10 +1,10 @@
 /* Tools AI — Color Adjust tool page (100% client-side) */
-import { t, pick, setLang, getLang } from './i18n.js';
+import { t, pick, setLang, getLang, applyI18n } from './i18n.js';
 import * as store from './store.js';
 import { renderControls } from './controls.js';
 import { batch, resetBatch, renderBatchGrid, runBatch, downloadBatchZip, loadBatchFiles, revokeBatchUrls } from './batch.js';
+import { $, toast, setStatus, setProgress, formatBytes, downloadBlob, copyBlobToClipboard, canvasToBlob } from './tool-common.js';
 
-const $ = (sel, root = document) => root.querySelector(sel);
 
 const state = {
   registry: null,
@@ -16,31 +16,11 @@ const state = {
   outBlob: null,
   outUrl: null,
   busy: false,
+  rerunPending: false,
   batchMode: false,
 };
 
 /* ---------------------------------------------------------- ui helpers */
-function toast(msg, kind) {
-  const box = $('#toasts');
-  const el = document.createElement('div');
-  el.className = 'toast' + (kind ? ' ' : '');
-  if (kind) el.classList.add(kind);
-  el.textContent = msg;
-  el.setAttribute('role', 'alert');
-  el.setAttribute('aria-live', 'polite');
-  box.appendChild(el);
-  setTimeout(() => el.remove(), 3600);
-}
-function setStatus(key, vars) {
-  $('#statusLine').textContent = t(key, vars);
-}
-function setProgress(pct) {
-  const bar = $('#progress > div');
-  bar.style.width = Math.max(0, Math.min(100, pct)) + '%';
-  const prog = $('#progress');
-  prog.setAttribute('aria-valuenow', Math.round(Math.max(0, Math.min(100, pct))));
-  prog.setAttribute('aria-label', t('a11y.progress', { pct: Math.round(pct) }));
-}
 
 /* ---------------------------------------------------------- load file */
 async function loadFile(file) {
@@ -58,6 +38,7 @@ async function loadFile(file) {
   document.getElementById('viewOriginal').classList.remove('hidden');
   document.getElementById('workspace').classList.remove('hidden');
   document.getElementById('downloadBtn').classList.add('hidden');
+  const _cbh = document.getElementById('copyBtn'); if (_cbh) _cbh.classList.add('hidden');
   setStatus('idle');
   setProgress(100);
 
@@ -86,18 +67,11 @@ async function loadFiles(fileList) {
   toast(t('adj.batchLoaded', { n: items.length }), 'ok');
 }
 
-function formatBytes(bytes, decimals = 1) {
-  if (bytes === 0) return '0 B';
-  const k = 1024;
-  const dm = decimals < 0 ? 0 : decimals;
-  const sizes = ['B', 'KB', 'MB', 'GB'];
-  const i = Math.floor(Math.log(bytes) / Math.log(k));
-  return parseFloat((bytes / Math.pow(k, i)).toFixed(dm)) + ' ' + sizes[i];
-}
 
 /* ---------------------------------------------------------- adjust (canvas color matrix) */
-function adjust() {
+async function adjust() {
   if (!state.bitmap) return;
+  if (state.busy) { state.rerunPending = true; return; }
   state.busy = true;
   $('#runBtn').disabled = true;
   setStatus('adj.adjusting');
@@ -187,23 +161,24 @@ function adjust() {
     const mime = s.format === 'webp' ? 'image/webp' : (s.format === 'jpeg' ? 'image/jpeg' : 'image/png');
     const quality = s.format === 'jpeg' ? (s.quality / 100) : undefined;
 
-    cv.toBlob((blob) => {
-      state.outBlob = blob;
-      state.outUrl = URL.createObjectURL(blob);
-      $('#resultImg').src = state.outUrl;
-      document.getElementById('resultSize').textContent = formatBytes(blob.size);
-      document.getElementById('viewResult').classList.remove('hidden');
-      document.getElementById('downloadBtn').classList.remove('hidden');
+    const blob = await canvasToBlob(cv, mime, quality);
+    if (state.outUrl) URL.revokeObjectURL(state.outUrl);
+    state.outBlob = blob;
+    state.outUrl = URL.createObjectURL(blob);
+    $('#resultImg').src = state.outUrl;
+    document.getElementById('resultSize').textContent = formatBytes(blob.size);
+    document.getElementById('viewResult').classList.remove('hidden');
+    document.getElementById('downloadBtn').classList.remove('hidden');
+    const _cb = document.getElementById('copyBtn'); if (_cb) _cb.classList.remove('hidden');
 
-      const saving = ((state.origFile.size - blob.size) / state.origFile.size * 100);
-      document.getElementById('savingLabel').textContent =
-        t('adj.saving', { pct: Math.round(saving) });
+    const saving = ((state.origFile.size - blob.size) / state.origFile.size * 100);
+    const _sl=document.getElementById('savingLabel'); if(_sl) _sl.textContent =
+      t('adj.saving', { pct: Math.round(saving) });
 
-      const ms = Math.round(performance.now() - t0);
-      setStatus('adj.done', { ms });
-      setProgress(100);
-      toast(t('adj.done'), 'ok');
-    }, mime, quality);
+    const ms = Math.round(performance.now() - t0);
+    setStatus('adj.done', { ms });
+    setProgress(100);
+    toast(t('adj.done'), 'ok');
 
   } catch (err) {
     console.error(err);
@@ -212,6 +187,10 @@ function adjust() {
   } finally {
     state.busy = false;
     $('#runBtn').disabled = false;
+    if (state.rerunPending) {
+      state.rerunPending = false;
+      setTimeout(() => adjust(), 0);
+    }
   }
 }
 
@@ -220,34 +199,60 @@ async function processBatchItem(item, onProgress) {
   const s = state.settings;
   const w = item.bitmap.width;
   const h = item.bitmap.height;
-
-  let drawW = w, drawH = h;
-  if (s.maxDim && s.maxDim !== 'original') {
-    const cap = Number(s.maxDim);
-    const scale = Math.min(1, cap / Math.max(w, h));
-    drawW = Math.max(1, Math.round(w * scale));
-    drawH = Math.max(1, Math.round(h * scale));
-  }
-
   const cv = document.createElement('canvas');
-  cv.width = drawW;
-  cv.height = drawH;
+  cv.width = w;
+  cv.height = h;
   const ctx = cv.getContext('2d', { willReadFrequently: true });
-  ctx.drawImage(item.bitmap, 0, 0, drawW, drawH);
-
+  ctx.drawImage(item.bitmap, 0, 0, w, h);
   onProgress(30);
 
-  const mime = s.format === 'webp' ? 'image/webp' : 'image/png';
-  const quality = s.format === 'jpeg' ? (s.quality / 100) : undefined;
+  const img = ctx.getImageData(0, 0, w, h);
+  const d = img.data;
+  const brightness = (Number(s.brightness) || 100) / 100;
+  const contrast = (Number(s.contrast) || 100) / 100;
+  const saturation = (Number(s.saturation) || 100) / 100;
+  const hue = Number(s.hue) || 0;
+  const hRad = (hue * Math.PI) / 180;
+  const sinH = Math.sin(hRad);
+  const cosH = Math.cos(hRad);
+  const m00 = 0.213 + cosH * 0.787 - sinH * 0.213;
+  const m01 = 0.715 - cosH * 0.715 - sinH * 0.715;
+  const m02 = 0.072 - cosH * 0.072 + sinH * 0.963;
+  const m10 = 0.213 - cosH * 0.213 + sinH * 0.143;
+  const m11 = 0.715 + cosH * 0.285 + sinH * 0.140;
+  const m12 = 0.072 - cosH * 0.072 - sinH * 0.283;
+  const m20 = 0.213 - cosH * 0.213 - sinH * 0.787;
+  const m21 = 0.715 - cosH * 0.715 + sinH * 0.715;
+  const m22 = 0.072 + cosH * 0.928 + sinH * 0.072;
+  const lumR = 0.2126, lumG = 0.7152, lumB = 0.0722;
+  for (let i = 0; i < d.length; i += 4) {
+    let r = d[i], g = d[i + 1], b = d[i + 2];
+    const gray = lumR * r + lumG * g + lumB * b;
+    r = gray + (r - gray) * saturation;
+    g = gray + (g - gray) * saturation;
+    b = gray + (b - gray) * saturation;
+    const hr = m00 * r + m01 * g + m02 * b;
+    const hg = m10 * r + m11 * g + m12 * b;
+    const hb = m20 * r + m21 * g + m22 * b;
+    r = hr; g = hg; b = hb;
+    r = 0.5 + (r - 0.5) * contrast;
+    g = 0.5 + (g - 0.5) * contrast;
+    b = 0.5 + (b - 0.5) * contrast;
+    r *= brightness; g *= brightness; b *= brightness;
+    d[i] = r < 0 ? 0 : r > 255 ? 255 : Math.round(r);
+    d[i + 1] = g < 0 ? 0 : g > 255 ? 255 : Math.round(g);
+    d[i + 2] = b < 0 ? 0 : b > 255 ? 255 : Math.round(b);
+  }
+  ctx.putImageData(img, 0, 0);
+  onProgress(80);
 
+  const mime = s.format === 'webp' ? 'image/webp' : (s.format === 'jpeg' ? 'image/jpeg' : 'image/png');
+  const quality = (s.format === 'jpeg' || s.format === 'webp') ? ((Number(s.quality) || 92) / 100) : undefined;
+  const ext = s.format === 'webp' ? 'webp' : (s.format === 'jpeg' ? 'jpg' : 'png');
   return new Promise((resolve) => {
     cv.toBlob((blob) => {
       const blobUrl = URL.createObjectURL(blob);
-      const ext = s.format === 'webp' ? 'webp' : 'png';
-      resolve({
-        blobUrl,
-        downloadName: item.name.replace(/\.[a-z]+$/i, '') + '-processed.' + ext,
-      });
+      resolve({ blobUrl, downloadName: item.name.replace(/\.[a-z]+$/i, '') + '-adjusted.' + ext });
     }, mime, quality);
   });
 }
@@ -255,31 +260,15 @@ async function processBatchItem(item, onProgress) {
 /* ---------------------------------------------------------- download */
 function download() {
   if (!state.outBlob) return;
-  const url = URL.createObjectURL(state.outBlob);
   const ext = state.settings.format === 'webp' ? 'webp' : (state.settings.format === 'jpeg' ? 'jpg' : 'png');
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = 'adjusted-' + Date.now() + '.' + ext;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  downloadBlob(state.outBlob, 'adjusted-' + Date.now() + '.' + ext);
 }
 
 /* ---------------------------------------------------------- settings */
 function loadSettings() {
-  const s = state.settings;
-  document.getElementById('brightnessSlider').value = s.brightness;
-  document.getElementById('brightnessVal').textContent = s.brightness + '%';
-  document.getElementById('contrastSlider').value = s.contrast;
-  document.getElementById('contrastVal').textContent = s.contrast + '%';
-  document.getElementById('saturationSlider').value = s.saturation;
-  document.getElementById('saturationVal').textContent = s.saturation + '%';
-  document.getElementById('hueSlider').value = s.hue;
-  document.getElementById('hueVal').textContent = s.hue + '°';
-  document.getElementById('formatSelect').value = s.format;
-  document.getElementById('qualitySlider').value = s.quality;
-  document.getElementById('qualityVal').textContent = s.quality + '%';
+  if (state.controlRefs && state.settings) {
+    for (const k of Object.keys(state.settings)) state.controlRefs.setValue(k, state.settings[k]);
+  }
 }
 
 /* ---------------------------------------------------------- keyboard shortcuts */
@@ -291,12 +280,34 @@ window.addEventListener('keydown', (e) => {
 
 /* ---------------------------------------------------------- boot */
 async function boot() {
+  store.loadAll();
+  document.documentElement.dataset.theme = store.getGlobal('theme') === 'dark' ? 'dark' : 'light';
+  setLang(store.getGlobal('lang') || 'en');
+  document.documentElement.lang = getLang();
+  const langBtn = $('#langBtn');
+  if (langBtn) {
+    langBtn.textContent = getLang() === 'bn' ? 'EN' : 'বাং';
+    langBtn.addEventListener('click', () => {
+      store.setGlobal('lang', getLang() === 'bn' ? 'en' : 'bn');
+      location.reload();
+    });
+  }
+  const themeBtn = $('#themeBtn');
+  if (themeBtn) {
+    themeBtn.addEventListener('click', () => {
+      const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+      store.setGlobal('theme', next);
+      document.documentElement.dataset.theme = next;
+    });
+  }
+  applyI18n();
+
   state.registry = await store.getRegistry();
   const tool = state.registry.tools.find(t => t.id === 'adjust');
   state.tool = tool || null;
-  document.getElementById('toolName').textContent = tool?.name || 'Color Adjust';
-  document.getElementById('toolDesc').textContent = tool?.description || '';
-  document.title = `${tool?.name || 'Color Adjust'} — ${t('nav.tools')}`;
+  document.getElementById('toolName').textContent = (tool ? pick(tool, 'name') : '') || 'Color Adjust';
+  document.getElementById('toolDesc').textContent = (tool ? pick(tool, 'description') : '') || '';
+  document.title = `${(tool ? pick(tool, 'name') : '') || 'Color Adjust'} — ${t('nav.tools')}`;
 
   state.settings = {
     brightness: 100,
@@ -307,16 +318,11 @@ async function boot() {
     quality: 92,
   };
 
-  renderControls(state.tool?.settings || [], $('#sideControls'), state.settings, (key, val) => {
+  state.controlRefs = renderControls($('#sideControls'), state.tool?.settings || [], state.settings, { onChange: (key, val) => {
     state.settings[key] = val;
-    if (key === 'brightness') document.getElementById('brightnessVal').textContent = val + '%';
-    if (key === 'contrast') document.getElementById('contrastVal').textContent = val + '%';
-    if (key === 'saturation') document.getElementById('saturationVal').textContent = val + '%';
-    if (key === 'hue') document.getElementById('hueVal').textContent = val + '°';
-    if (key === 'quality') document.getElementById('qualityVal').textContent = val + '%';
     if (state.debounceTimer) clearTimeout(state.debounceTimer);
     state.debounceTimer = setTimeout(() => { if (state.bitmap) adjust(); }, 400);
-  });
+  }, });
 
   $('#fileInput').addEventListener('change', (e) => {
     if (e.target.files.length) loadFiles(e.target.files);
@@ -341,27 +347,30 @@ async function boot() {
     if (state.bitmap) adjust();
   });
 
-  // Wire up sliders
-  ['brightness', 'contrast', 'saturation', 'hue'].forEach(key => {
-    document.getElementById(key + 'Slider').addEventListener('input', (e) => {
-      state.settings[key] = Number(e.target.value);
-      const valEl = document.getElementById(key + 'Val');
-      valEl.textContent = key === 'hue' ? state.settings[key] + '°' : state.settings[key] + '%';
-      if (state.debounceTimer) clearTimeout(state.debounceTimer);
-      state.debounceTimer = setTimeout(() => { if (state.bitmap) adjust(); }, 400);
+  const presetRow = document.getElementById('presetRow');
+  const presets = [
+    { label: 'Vivid', labelBn: 'প্রাণবন্ত', values: { brightness: 105, contrast: 115, saturation: 135, hue: 0 } },
+    { label: 'Warm', labelBn: 'উষ্ণ', values: { brightness: 105, contrast: 105, saturation: 110, hue: -8 } },
+    { label: 'Cool', labelBn: 'শীতল', values: { brightness: 100, contrast: 105, saturation: 95, hue: 12 } },
+    { label: 'Fade', labelBn: 'ফেড', values: { brightness: 110, contrast: 85, saturation: 80, hue: 0 } },
+    { label: 'B&W', labelBn: 'সাদা-কালো', values: { brightness: 100, contrast: 110, saturation: 0, hue: 0 } },
+    { label: 'Reset', labelBn: 'রিসেট', values: { brightness: 100, contrast: 100, saturation: 100, hue: 0 } },
+  ];
+  if (presetRow) {
+    presets.forEach(p => {
+      const btn = document.createElement('button');
+      btn.className = 'iconbtn';
+      btn.textContent = pick(p, 'label');
+      btn.addEventListener('click', () => {
+        Object.assign(state.settings, p.values);
+        loadSettings();
+        if (state.bitmap) adjust();
+      });
+      presetRow.appendChild(btn);
     });
-  });
+  }
 
-  document.getElementById('formatSelect').addEventListener('change', (e) => {
-    state.settings.format = e.target.value;
-    if (state.bitmap) adjust();
-  });
-  document.getElementById('qualitySlider').addEventListener('input', (e) => {
-    state.settings.quality = Number(e.target.value);
-    document.getElementById('qualityVal').textContent = state.settings.quality + '%';
-    if (state.debounceTimer) clearTimeout(state.debounceTimer);
-    state.debounceTimer = setTimeout(() => { if (state.bitmap) adjust(); }, 400);
-  });
+
   // Batch controls
   $('#batchRunBtn').addEventListener('click', async () => {
     batch.mode = 'adjust';
@@ -382,3 +391,23 @@ async function boot() {
     downloadBatchZip('adjust-batch.zip');
   });
 }
+
+
+  const copyBtn = $('#copyBtn');
+  if (copyBtn) copyBtn.addEventListener('click', () => {
+    if (state.outBlob) copyBlobToClipboard(state.outBlob);
+  });
+/* ---------------------------------------------------------- paste */
+window.addEventListener('paste', (e) => {
+  const tag = (e.target?.tagName || '').toLowerCase();
+  if (tag === 'input' || tag === 'textarea' || e.target?.isContentEditable) return;
+  const items = e.clipboardData?.items || [];
+  for (const it of items) {
+    if (it.type && it.type.startsWith('image/')) {
+      const file = it.getAsFile();
+      if (file) { e.preventDefault(); loadFile(file); return; }
+    }
+  }
+});
+
+boot().catch((e) => { console.error(e); toast('Failed to load tool', 'err'); });

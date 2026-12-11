@@ -16,6 +16,9 @@ jobs:
         run: |
           node --check server.js
           node --check scripts/smoke.mjs
+          node --check scripts/validate.mjs
           for f in public/js/*.js public/sw.js; do node --check "$f"; done
+      - name: Validate config & static consistency
+        run: node scripts/validate.mjs
       - name: Model + inference smoke test
         run: node scripts/smoke.mjs

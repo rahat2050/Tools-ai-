@@ -1,10 +1,10 @@
 /* Tools AI — Rotate / Flip tool page (100% client-side) */
-import { t, pick, setLang, getLang } from './i18n.js';
+import { t, pick, setLang, getLang, applyI18n } from './i18n.js';
 import * as store from './store.js';
 import { renderControls } from './controls.js';
 import { batch, resetBatch, renderBatchGrid, runBatch, downloadBatchZip, loadBatchFiles, revokeBatchUrls } from './batch.js';
+import { $, toast, setStatus, setProgress, formatBytes, downloadBlob, copyBlobToClipboard, canvasToBlob } from './tool-common.js';
 
-const $ = (sel, root = document) => root.querySelector(sel);
 
 const state = {
   registry: null,
@@ -16,31 +16,11 @@ const state = {
   outBlob: null,
   outUrl: null,
   busy: false,
+  rerunPending: false,
   batchMode: false,
 };
 
 /* ---------------------------------------------------------- ui helpers */
-function toast(msg, kind) {
-  const box = $('#toasts');
-  const el = document.createElement('div');
-  el.className = 'toast' + (kind ? ' ' : '');
-  if (kind) el.classList.add(kind);
-  el.textContent = msg;
-  el.setAttribute('role', 'alert');
-  el.setAttribute('aria-live', 'polite');
-  box.appendChild(el);
-  setTimeout(() => el.remove(), 3600);
-}
-function setStatus(key, vars) {
-  $('#statusLine').textContent = t(key, vars);
-}
-function setProgress(pct) {
-  const bar = $('#progress > div');
-  bar.style.width = Math.max(0, Math.min(100, pct)) + '%';
-  const prog = $('#progress');
-  prog.setAttribute('aria-valuenow', Math.round(Math.max(0, Math.min(100, pct))));
-  prog.setAttribute('aria-label', t('a11y.progress', { pct: Math.round(pct) }));
-}
 
 /* ---------------------------------------------------------- load file */
 async function loadFile(file) {
@@ -58,6 +38,7 @@ async function loadFile(file) {
   document.getElementById('viewOriginal').classList.remove('hidden');
   document.getElementById('workspace').classList.remove('hidden');
   document.getElementById('downloadBtn').classList.add('hidden');
+  const _cbh = document.getElementById('copyBtn'); if (_cbh) _cbh.classList.add('hidden');
   setStatus('idle');
   setProgress(100);
 
@@ -86,18 +67,11 @@ async function loadFiles(fileList) {
   toast(t('rf.batchLoaded', { n: items.length }), 'ok');
 }
 
-function formatBytes(bytes, decimals = 1) {
-  if (bytes === 0) return '0 B';
-  const k = 1024;
-  const dm = decimals < 0 ? 0 : decimals;
-  const sizes = ['B', 'KB', 'MB', 'GB'];
-  const i = Math.floor(Math.log(bytes) / Math.log(k));
-  return parseFloat((bytes / Math.pow(k, i)).toFixed(dm)) + ' ' + sizes[i];
-}
 
 /* ---------------------------------------------------------- apply (canvas rotate/flip) */
-function apply() {
+async function apply() {
   if (!state.bitmap) return;
+  if (state.busy) { state.rerunPending = true; return; }
   state.busy = true;
   $('#runBtn').disabled = true;
   setStatus('rf.applying');
@@ -143,23 +117,24 @@ function apply() {
     const mime = s.format === 'webp' ? 'image/webp' : (s.format === 'jpeg' ? 'image/jpeg' : 'image/png');
     const quality = s.format === 'jpeg' ? (s.quality / 100) : undefined;
 
-    cv.toBlob((blob) => {
-      state.outBlob = blob;
-      state.outUrl = URL.createObjectURL(blob);
-      $('#resultImg').src = state.outUrl;
-      document.getElementById('resultSize').textContent = formatBytes(blob.size);
-      document.getElementById('viewResult').classList.remove('hidden');
-      document.getElementById('downloadBtn').classList.remove('hidden');
+    const blob = await canvasToBlob(cv, mime, quality);
+    if (state.outUrl) URL.revokeObjectURL(state.outUrl);
+    state.outBlob = blob;
+    state.outUrl = URL.createObjectURL(blob);
+    $('#resultImg').src = state.outUrl;
+    document.getElementById('resultSize').textContent = formatBytes(blob.size);
+    document.getElementById('viewResult').classList.remove('hidden');
+    document.getElementById('downloadBtn').classList.remove('hidden');
+    const _cb = document.getElementById('copyBtn'); if (_cb) _cb.classList.remove('hidden');
 
-      const saving = ((state.origFile.size - blob.size) / state.origFile.size * 100);
-      document.getElementById('savingLabel').textContent =
-        t('rf.saving', { pct: Math.round(saving) });
+    const saving = ((state.origFile.size - blob.size) / state.origFile.size * 100);
+    const _sl=document.getElementById('savingLabel'); if(_sl) _sl.textContent =
+      t('rf.saving', { pct: Math.round(saving) });
 
-      const ms = Math.round(performance.now() - t0);
-      setStatus('rf.done', { ms });
-      setProgress(100);
-      toast(t('rf.done'), 'ok');
-    }, mime, quality);
+    const ms = Math.round(performance.now() - t0);
+    setStatus('rf.done', { ms });
+    setProgress(100);
+    toast(t('rf.done'), 'ok');
 
   } catch (err) {
     console.error(err);
@@ -168,6 +143,10 @@ function apply() {
   } finally {
     state.busy = false;
     $('#runBtn').disabled = false;
+    if (state.rerunPending) {
+      state.rerunPending = false;
+      setTimeout(() => apply(), 0);
+    }
   }
 }
 
@@ -176,34 +155,33 @@ async function processBatchItem(item, onProgress) {
   const s = state.settings;
   const w = item.bitmap.width;
   const h = item.bitmap.height;
-
-  let drawW = w, drawH = h;
-  if (s.maxDim && s.maxDim !== 'original') {
-    const cap = Number(s.maxDim);
-    const scale = Math.min(1, cap / Math.max(w, h));
-    drawW = Math.max(1, Math.round(w * scale));
-    drawH = Math.max(1, Math.round(h * scale));
-  }
+  const angle = Number(s.rotate) || 0;
+  const flipH = !!s.flipH;
+  const flipV = !!s.flipV;
+  const cos = Math.abs(Math.cos(angle * Math.PI / 180));
+  const sin = Math.abs(Math.sin(angle * Math.PI / 180));
+  let outW = w, outH = h;
+  if (angle === 90 || angle === 270) { outW = h; outH = w; }
+  else if (angle !== 0 && angle !== 180) { outW = Math.round(w * cos + h * sin); outH = Math.round(w * sin + h * cos); }
 
   const cv = document.createElement('canvas');
-  cv.width = drawW;
-  cv.height = drawH;
+  cv.width = outW;
+  cv.height = outH;
   const ctx = cv.getContext('2d', { willReadFrequently: true });
-  ctx.drawImage(item.bitmap, 0, 0, drawW, drawH);
+  ctx.translate(outW / 2, outH / 2);
+  if (flipH) ctx.scale(-1, 1);
+  if (flipV) ctx.scale(1, -1);
+  ctx.rotate(angle * Math.PI / 180);
+  ctx.drawImage(item.bitmap, -w / 2, -h / 2, w, h);
+  onProgress(70);
 
-  onProgress(30);
-
-  const mime = s.format === 'webp' ? 'image/webp' : 'image/png';
-  const quality = s.format === 'jpeg' ? (s.quality / 100) : undefined;
-
+  const mime = s.format === 'webp' ? 'image/webp' : (s.format === 'jpeg' ? 'image/jpeg' : 'image/png');
+  const quality = (s.format === 'jpeg' || s.format === 'webp') ? ((Number(s.quality) || 92) / 100) : undefined;
+  const ext = s.format === 'webp' ? 'webp' : (s.format === 'jpeg' ? 'jpg' : 'png');
   return new Promise((resolve) => {
     cv.toBlob((blob) => {
       const blobUrl = URL.createObjectURL(blob);
-      const ext = s.format === 'webp' ? 'webp' : 'png';
-      resolve({
-        blobUrl,
-        downloadName: item.name.replace(/\.[a-z]+$/i, '') + '-processed.' + ext,
-      });
+      resolve({ blobUrl, downloadName: item.name.replace(/\.[a-z]+$/i, '') + '-rotated.' + ext });
     }, mime, quality);
   });
 }
@@ -211,26 +189,17 @@ async function processBatchItem(item, onProgress) {
 /* ---------------------------------------------------------- download */
 function download() {
   if (!state.outBlob) return;
-  const url = URL.createObjectURL(state.outBlob);
   const ext = state.settings.format === 'webp' ? 'webp' : (state.settings.format === 'jpeg' ? 'jpg' : 'png');
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = 'rotated-' + Date.now() + '.' + ext;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  downloadBlob(state.outBlob, 'rotated-' + Date.now() + '.' + ext);
 }
 
 /* ---------------------------------------------------------- settings */
 function loadSettings() {
-  const s = state.settings;
-  document.getElementById('rotateSelect').value = s.rotate;
-  document.getElementById('flipHToggle').checked = s.flipH;
-  document.getElementById('flipVToggle').checked = s.flipV;
-  document.getElementById('formatSelect').value = s.format;
-  document.getElementById('qualitySlider').value = s.quality;
-  document.getElementById('qualityVal').textContent = s.quality + '%';
+  if (state.controlRefs && state.settings) {
+    for (const k of Object.keys(state.settings)) {
+      try { state.controlRefs.setValue(k, state.settings[k]); } catch {}
+    }
+  }
 }
 
 /* ---------------------------------------------------------- keyboard shortcuts */
@@ -242,12 +211,34 @@ window.addEventListener('keydown', (e) => {
 
 /* ---------------------------------------------------------- boot */
 async function boot() {
+  store.loadAll();
+  document.documentElement.dataset.theme = store.getGlobal('theme') === 'dark' ? 'dark' : 'light';
+  setLang(store.getGlobal('lang') || 'en');
+  document.documentElement.lang = getLang();
+  const langBtn = $('#langBtn');
+  if (langBtn) {
+    langBtn.textContent = getLang() === 'bn' ? 'EN' : 'বাং';
+    langBtn.addEventListener('click', () => {
+      store.setGlobal('lang', getLang() === 'bn' ? 'en' : 'bn');
+      location.reload();
+    });
+  }
+  const themeBtn = $('#themeBtn');
+  if (themeBtn) {
+    themeBtn.addEventListener('click', () => {
+      const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+      store.setGlobal('theme', next);
+      document.documentElement.dataset.theme = next;
+    });
+  }
+  applyI18n();
+
   state.registry = await store.getRegistry();
   const tool = state.registry.tools.find(t => t.id === 'rotate');
   state.tool = tool || null;
-  document.getElementById('toolName').textContent = tool?.name || 'Rotate / Flip';
-  document.getElementById('toolDesc').textContent = tool?.description || '';
-  document.title = `${tool?.name || 'Rotate / Flip'} — ${t('nav.tools')}`;
+  document.getElementById('toolName').textContent = (tool ? pick(tool, 'name') : '') || 'Rotate / Flip';
+  document.getElementById('toolDesc').textContent = (tool ? pick(tool, 'description') : '') || '';
+  document.title = `${(tool ? pick(tool, 'name') : '') || 'Rotate / Flip'} — ${t('nav.tools')}`;
 
   state.settings = {
     rotate: 0,
@@ -257,12 +248,11 @@ async function boot() {
     quality: 92,
   };
 
-  renderControls(state.tool?.settings || [], $('#sideControls'), state.settings, (key, val) => {
+  state.controlRefs = renderControls($('#sideControls'), state.tool?.settings || [], state.settings, { onChange: (key, val) => {
     state.settings[key] = val;
-    if (key === 'quality') document.getElementById('qualityVal').textContent = val + '%';
     if (state.debounceTimer) clearTimeout(state.debounceTimer);
     state.debounceTimer = setTimeout(() => { if (state.bitmap) apply(); }, 400);
-  });
+  }, });
 
   $('#fileInput').addEventListener('change', (e) => {
     if (e.target.files.length) loadFiles(e.target.files);
@@ -287,29 +277,29 @@ async function boot() {
     if (state.bitmap) apply();
   });
 
-  // Wire up controls
-  document.getElementById('rotateSelect').addEventListener('change', (e) => {
-    state.settings.rotate = Number(e.target.value);
-    if (state.bitmap) apply();
-  });
-  document.getElementById('flipHToggle').addEventListener('change', (e) => {
-    state.settings.flipH = e.target.checked;
-    if (state.bitmap) apply();
-  });
-  document.getElementById('flipVToggle').addEventListener('change', (e) => {
-    state.settings.flipV = e.target.checked;
-    if (state.bitmap) apply();
-  });
-  document.getElementById('formatSelect').addEventListener('change', (e) => {
-    state.settings.format = e.target.value;
-    if (state.bitmap) apply();
-  });
-  document.getElementById('qualitySlider').addEventListener('input', (e) => {
-    state.settings.quality = Number(e.target.value);
-    document.getElementById('qualityVal').textContent = state.settings.quality + '%';
-    if (state.debounceTimer) clearTimeout(state.debounceTimer);
-    state.debounceTimer = setTimeout(() => { if (state.bitmap) apply(); }, 400);
-  });
+  const presetRow = document.getElementById('presetRow');
+  const presets = [
+    { label: '↺ 90°', labelBn: '↺ ৯০°', action: () => { state.settings.rotate = ((Number(state.settings.rotate)||0) + 270) % 360; } },
+    { label: '↻ 90°', labelBn: '↻ ৯০°', action: () => { state.settings.rotate = ((Number(state.settings.rotate)||0) + 90) % 360; } },
+    { label: '180°', labelBn: '১৮০°', action: () => { state.settings.rotate = ((Number(state.settings.rotate)||0) + 180) % 360; } },
+    { label: 'Flip H', labelBn: 'আড়াআড়ি উল্টান', action: () => { state.settings.flipH = !state.settings.flipH; } },
+    { label: 'Flip V', labelBn: 'লম্বালম্বি উল্টান', action: () => { state.settings.flipV = !state.settings.flipV; } },
+    { label: 'Reset', labelBn: 'রিসেট', action: () => { state.settings.rotate = 0; state.settings.flipH = false; state.settings.flipV = false; } },
+  ];
+  if (presetRow) {
+    presets.forEach(p => {
+      const btn = document.createElement('button');
+      btn.className = 'iconbtn';
+      btn.textContent = pick(p, 'label');
+      btn.addEventListener('click', () => {
+        p.action();
+        loadSettings();
+        if (state.bitmap) apply();
+      });
+      presetRow.appendChild(btn);
+    });
+  }
+
   // Batch controls
   $('#batchRunBtn').addEventListener('click', async () => {
     batch.mode = 'rotate';
@@ -330,3 +320,23 @@ async function boot() {
     downloadBatchZip('rotate-batch.zip');
   });
 }
+
+
+  const copyBtn = $('#copyBtn');
+  if (copyBtn) copyBtn.addEventListener('click', () => {
+    if (state.outBlob) copyBlobToClipboard(state.outBlob);
+  });
+/* ---------------------------------------------------------- paste */
+window.addEventListener('paste', (e) => {
+  const tag = (e.target?.tagName || '').toLowerCase();
+  if (tag === 'input' || tag === 'textarea' || e.target?.isContentEditable) return;
+  const items = e.clipboardData?.items || [];
+  for (const it of items) {
+    if (it.type && it.type.startsWith('image/')) {
+      const file = it.getAsFile();
+      if (file) { e.preventDefault(); loadFile(file); return; }
+    }
+  }
+});
+
+boot().catch((e) => { console.error(e); toast('Failed to load tool', 'err'); });

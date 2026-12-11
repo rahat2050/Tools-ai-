@@ -1,10 +1,10 @@
 /* Tools AI — Grayscale Converter tool page (100% client-side) */
-import { t, pick, setLang, getLang } from './i18n.js';
+import { t, pick, setLang, getLang, applyI18n } from './i18n.js';
 import * as store from './store.js';
 import { renderControls } from './controls.js';
 import { batch, resetBatch, renderBatchGrid, runBatch, downloadBatchZip, loadBatchFiles, revokeBatchUrls } from './batch.js';
+import { $, toast, setStatus, setProgress, formatBytes, downloadBlob, copyBlobToClipboard, canvasToBlob } from './tool-common.js';
 
-const $ = (sel, root = document) => root.querySelector(sel);
 
 const state = {
   registry: null,
@@ -16,31 +16,11 @@ const state = {
   outBlob: null,
   outUrl: null,
   busy: false,
+  rerunPending: false,
   batchMode: false,
 };
 
 /* ---------------------------------------------------------- ui helpers */
-function toast(msg, kind) {
-  const box = $('#toasts');
-  const el = document.createElement('div');
-  el.className = 'toast' + (kind ? ' ' : '');
-  if (kind) el.classList.add(kind);
-  el.textContent = msg;
-  el.setAttribute('role', 'alert');
-  el.setAttribute('aria-live', 'polite');
-  box.appendChild(el);
-  setTimeout(() => el.remove(), 3600);
-}
-function setStatus(key, vars) {
-  $('#statusLine').textContent = t(key, vars);
-}
-function setProgress(pct) {
-  const bar = $('#progress > div');
-  bar.style.width = Math.max(0, Math.min(100, pct)) + '%';
-  const prog = $('#progress');
-  prog.setAttribute('aria-valuenow', Math.round(Math.max(0, Math.min(100, pct))));
-  prog.setAttribute('aria-label', t('a11y.progress', { pct: Math.round(pct) }));
-}
 
 /* ---------------------------------------------------------- load file */
 async function loadFile(file) {
@@ -58,6 +38,7 @@ async function loadFile(file) {
   document.getElementById('viewOriginal').classList.remove('hidden');
   document.getElementById('workspace').classList.remove('hidden');
   document.getElementById('downloadBtn').classList.add('hidden');
+  const _cbh = document.getElementById('copyBtn'); if (_cbh) _cbh.classList.add('hidden');
   setStatus('idle');
   setProgress(100);
 
@@ -86,18 +67,11 @@ async function loadFiles(fileList) {
   toast(t('gs.batchLoaded', { n: items.length }), 'ok');
 }
 
-function formatBytes(bytes, decimals = 1) {
-  if (bytes === 0) return '0 B';
-  const k = 1024;
-  const dm = decimals < 0 ? 0 : decimals;
-  const sizes = ['B', 'KB', 'MB', 'GB'];
-  const i = Math.floor(Math.log(bytes) / Math.log(k));
-  return parseFloat((bytes / Math.pow(k, i)).toFixed(dm)) + ' ' + sizes[i];
-}
 
 /* ---------------------------------------------------------- convert (canvas grayscale) */
-function convert() {
+async function convert() {
   if (!state.bitmap) return;
+  if (state.busy) { state.rerunPending = true; return; }
   state.busy = true;
   $('#runBtn').disabled = true;
   setStatus('gs.converting');
@@ -157,26 +131,27 @@ function convert() {
     setProgress(90);
 
     // Encode
-    const mime = s.format === 'webp' ? 'image/webp' : 'image/png';
-    const quality = s.format === 'jpeg' ? (s.quality / 100) : undefined;
+    const mime = s.format === 'webp' ? 'image/webp' : (s.format === 'jpeg' ? 'image/jpeg' : 'image/png');
+    const quality = (s.format === 'jpeg' || s.format === 'webp') ? ((Number(s.quality) || 92) / 100) : undefined;
 
-    cv.toBlob((blob) => {
-      state.outBlob = blob;
-      state.outUrl = URL.createObjectURL(blob);
-      $('#resultImg').src = state.outUrl;
-      document.getElementById('resultSize').textContent = formatBytes(blob.size);
-      document.getElementById('viewResult').classList.remove('hidden');
-      document.getElementById('downloadBtn').classList.remove('hidden');
+    const blob = await canvasToBlob(cv, mime, quality);
+    if (state.outUrl) URL.revokeObjectURL(state.outUrl);
+    state.outBlob = blob;
+    state.outUrl = URL.createObjectURL(blob);
+    $('#resultImg').src = state.outUrl;
+    document.getElementById('resultSize').textContent = formatBytes(blob.size);
+    document.getElementById('viewResult').classList.remove('hidden');
+    document.getElementById('downloadBtn').classList.remove('hidden');
+    const _cb = document.getElementById('copyBtn'); if (_cb) _cb.classList.remove('hidden');
 
-      const saving = ((state.origFile.size - blob.size) / state.origFile.size * 100);
-      document.getElementById('savingLabel').textContent =
-        t('gs.saving', { pct: Math.round(saving) });
+    const saving = ((state.origFile.size - blob.size) / state.origFile.size * 100);
+    const _sl=document.getElementById('savingLabel'); if(_sl) _sl.textContent =
+      t('gs.saving', { pct: Math.round(saving) });
 
-      const ms = Math.round(performance.now() - t0);
-      setStatus('gs.done', { ms });
-      setProgress(100);
-      toast(t('gs.done'), 'ok');
-    }, mime, quality);
+    const ms = Math.round(performance.now() - t0);
+    setStatus('gs.done', { ms });
+    setProgress(100);
+    toast(t('gs.done'), 'ok');
 
   } catch (err) {
     console.error(err);
@@ -185,6 +160,10 @@ function convert() {
   } finally {
     state.busy = false;
     $('#runBtn').disabled = false;
+    if (state.rerunPending) {
+      state.rerunPending = false;
+      setTimeout(() => convert(), 0);
+    }
   }
 }
 
@@ -207,19 +186,38 @@ async function processBatchItem(item, onProgress) {
   cv.height = drawH;
   const ctx = cv.getContext('2d', { willReadFrequently: true });
   ctx.drawImage(item.bitmap, 0, 0, drawW, drawH);
-
   onProgress(30);
 
-  const mime = s.format === 'webp' ? 'image/webp' : 'image/compress';
-  const quality = s.format === 'jpeg' ? (s.quality / 100) : undefined;
+  const img = ctx.getImageData(0, 0, drawW, drawH);
+  const d = img.data;
+  const mode = s.mode || 'luminance';
+  for (let i = 0; i < d.length; i += 4) {
+    const r = d[i], g = d[i + 1], b = d[i + 2];
+    let gray;
+    if (mode === 'average') gray = (r + g + b) / 3;
+    else if (mode === 'luminance') gray = 0.299 * r + 0.587 * g + 0.114 * b;
+    else if (mode === 'desaturation') gray = (Math.max(r, g, b) + Math.min(r, g, b)) / 2;
+    else if (mode === 'red') gray = r;
+    else if (mode === 'green') gray = g;
+    else if (mode === 'blue') gray = b;
+    else gray = 0.299 * r + 0.587 * g + 0.114 * b;
+    const inv = s.invert ? 255 - gray : gray;
+    const v = inv < 0 ? 0 : inv > 255 ? 255 : inv;
+    d[i] = v; d[i + 1] = v; d[i + 2] = v;
+  }
+  ctx.putImageData(img, 0, 0);
+  onProgress(80);
+
+  const mime = s.format === 'webp' ? 'image/webp' : (s.format === 'jpeg' ? 'image/jpeg' : 'image/png');
+  const quality = (s.format === 'jpeg' || s.format === 'webp') ? ((Number(s.quality) || 92) / 100) : undefined;
+  const ext = s.format === 'webp' ? 'webp' : (s.format === 'jpeg' ? 'jpg' : 'png');
 
   return new Promise((resolve) => {
     cv.toBlob((blob) => {
       const blobUrl = URL.createObjectURL(blob);
-      const ext = s.format === 'webp' ? 'webp' : 'compress';
       resolve({
         blobUrl,
-        downloadName: item.name.replace(/\.[a-z]+$/i, '') + '-processed.' + ext,
+        downloadName: item.name.replace(/\.[a-z]+$/i, '') + '-grayscale.' + ext,
       });
     }, mime, quality);
   });
@@ -228,26 +226,17 @@ async function processBatchItem(item, onProgress) {
 /* ---------------------------------------------------------- download */
 function download() {
   if (!state.outBlob) return;
-  const url = URL.createObjectURL(state.outBlob);
-  const ext = state.settings.format === 'webp' ? 'webp' : 'png';
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = 'grayscale-' + Date.now() + '.' + ext;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  const ext = state.settings.format === 'webp' ? 'webp' : (state.settings.format === 'jpeg' ? 'jpg' : 'png');
+  downloadBlob(state.outBlob, 'grayscale-' + Date.now() + '.' + ext);
 }
 
 /* ---------------------------------------------------------- settings */
 function loadSettings() {
-  const s = state.settings;
-  document.getElementById('modeSelect').value = s.mode;
-  document.getElementById('invertToggle').checked = s.invert;
-  document.getElementById('formatSelect').value = s.format;
-  document.getElementById('qualitySlider').value = s.quality;
-  document.getElementById('qualityVal').textContent = s.quality + '%';
-  document.getElementById('maxDimSelect').value = s.maxDim;
+  if (state.controlRefs && state.settings) {
+    for (const k of Object.keys(state.settings)) {
+      try { state.controlRefs.setValue(k, state.settings[k]); } catch {}
+    }
+  }
 }
 
 /* ---------------------------------------------------------- keyboard shortcuts */
@@ -259,12 +248,34 @@ window.addEventListener('keydown', (e) => {
 
 /* ---------------------------------------------------------- boot */
 async function boot() {
+  store.loadAll();
+  document.documentElement.dataset.theme = store.getGlobal('theme') === 'dark' ? 'dark' : 'light';
+  setLang(store.getGlobal('lang') || 'en');
+  document.documentElement.lang = getLang();
+  const langBtn = $('#langBtn');
+  if (langBtn) {
+    langBtn.textContent = getLang() === 'bn' ? 'EN' : 'বাং';
+    langBtn.addEventListener('click', () => {
+      store.setGlobal('lang', getLang() === 'bn' ? 'en' : 'bn');
+      location.reload();
+    });
+  }
+  const themeBtn = $('#themeBtn');
+  if (themeBtn) {
+    themeBtn.addEventListener('click', () => {
+      const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+      store.setGlobal('theme', next);
+      document.documentElement.dataset.theme = next;
+    });
+  }
+  applyI18n();
+
   state.registry = await store.getRegistry();
   const tool = state.registry.tools.find(t => t.id === 'grayscale');
   state.tool = tool || null;
-  document.getElementById('toolName').textContent = tool?.name || 'Grayscale Converter';
-  document.getElementById('toolDesc').textContent = tool?.description || '';
-  document.title = `${tool?.name || 'Grayscale Converter'} — ${t('nav.tools')}`;
+  document.getElementById('toolName').textContent = (tool ? pick(tool, 'name') : '') || 'Grayscale Converter';
+  document.getElementById('toolDesc').textContent = (tool ? pick(tool, 'description') : '') || '';
+  document.title = `${(tool ? pick(tool, 'name') : '') || 'Grayscale Converter'} — ${t('nav.tools')}`;
 
   state.settings = {
     mode: 'luminance',
@@ -274,12 +285,11 @@ async function boot() {
     maxDim: 'original',
   };
 
-  renderControls(state.tool?.settings || [], $('#sideControls'), state.settings, (key, val) => {
+  state.controlRefs = renderControls($('#sideControls'), state.tool?.settings || [], state.settings, { onChange: (key, val) => {
     state.settings[key] = val;
-    if (key === 'quality') document.getElementById('qualityVal').textContent = val + '%';
     if (state.debounceTimer) clearTimeout(state.debounceTimer);
     state.debounceTimer = setTimeout(() => { if (state.bitmap) convert(); }, 400);
-  });
+  }, });
 
   $('#fileInput').addEventListener('change', (e) => {
     if (e.target.files.length) loadFiles(e.target.files);
@@ -304,29 +314,27 @@ async function boot() {
     if (state.bitmap) convert();
   });
 
-  // Wire up controls
-  document.getElementById('modeSelect').addEventListener('change', (e) => {
-    state.settings.mode = e.target.value;
-    if (state.bitmap) convert();
-  });
-  document.getElementById('invertToggle').addEventListener('change', (e) => {
-    state.settings.invert = e.target.checked;
-    if (state.bitmap) convert();
-  });
-  document.getElementById('formatSelect').addEventListener('change', (e) => {
-    state.settings.format = e.target.value;
-    if (state.bitmap) convert();
-  });
-  document.getElementById('qualitySlider').addEventListener('input', (e) => {
-    state.settings.quality = Number(e.target.value);
-    document.getElementById('qualityVal').textContent = state.settings.quality + '%';
-    if (state.debounceTimer) clearTimeout(state.debounceTimer);
-    state.debounceTimer = setTimeout(() => { if (state.bitmap) convert(); }, 400);
-  });
-  document.getElementById('maxDimSelect').addEventListener('change', (e) => {
-    state.settings.maxDim = e.target.value;
-    if (state.bitmap) convert();
-  });
+  const presetRow = document.getElementById('presetRow');
+  const presets = [
+    { label: 'Luminance', labelBn: 'লুমিন্যান্স', values: { mode: 'luminance', invert: false } },
+    { label: 'Average', labelBn: 'গড়', values: { mode: 'average', invert: false } },
+    { label: 'Desaturate', labelBn: 'স্যাচুরেশন কমান', values: { mode: 'desaturate', invert: false } },
+    { label: 'Invert', labelBn: 'উল্টো', values: { mode: 'luminance', invert: true } },
+  ];
+  if (presetRow) {
+    presets.forEach(p => {
+      const btn = document.createElement('button');
+      btn.className = 'iconbtn';
+      btn.textContent = pick(p, 'label');
+      btn.addEventListener('click', () => {
+        Object.assign(state.settings, p.values);
+        loadSettings();
+        if (state.bitmap) convert();
+      });
+      presetRow.appendChild(btn);
+    });
+  }
+
   // Batch controls
   $('#batchRunBtn').addEventListener('click', async () => {
     batch.mode = 'grayscale';
@@ -347,3 +355,23 @@ async function boot() {
     downloadBatchZip('grayscale-batch.zip');
   });
 }
+
+
+  const copyBtn = $('#copyBtn');
+  if (copyBtn) copyBtn.addEventListener('click', () => {
+    if (state.outBlob) copyBlobToClipboard(state.outBlob);
+  });
+/* ---------------------------------------------------------- paste */
+window.addEventListener('paste', (e) => {
+  const tag = (e.target?.tagName || '').toLowerCase();
+  if (tag === 'input' || tag === 'textarea' || e.target?.isContentEditable) return;
+  const items = e.clipboardData?.items || [];
+  for (const it of items) {
+    if (it.type && it.type.startsWith('image/')) {
+      const file = it.getAsFile();
+      if (file) { e.preventDefault(); loadFile(file); return; }
+    }
+  }
+});
+
+boot().catch((e) => { console.error(e); toast('Failed to load tool', 'err'); });

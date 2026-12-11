@@ -53,9 +53,12 @@
       <div id="workspace" class="hidden" style="display:flex;flex-direction:column;gap:14px">
         <div class="ctl-row" style="flex-wrap:wrap">
           <button class="iconbtn" id="downloadBtn" data-i18n="md.downloadMeta">Download metadata JSON</button>
+          <button class="iconbtn" id="copyBtn" data-i18n="md.copyJson">Copy JSON</button>
+          <button class="iconbtn primary" id="stripBtn" data-i18n="md.stripDownload">Strip metadata &amp; download</button>
           <span class="spacer"></span>
-          <span style="font-size:12px;color:var(--muted)"><span class="kbd">Ctrl</span>+<span class="kbd">S</span> save</span>
+          <span style="font-size:12px;color:var(--muted)"><span class="kbd">Ctrl</span>+<span class="kbd">S</span> save JSON</span>
         </div>
+        <div id="gpsWarning" class="hidden" style="padding:10px 12px;border-radius:10px;background:#fff7ed;color:#9a3412;border:1px solid #fed7aa;font-size:13px"></div>
         <div class="progress" id="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Metadata read progress"><div></div></div>
         <div class="statusline" id="statusLine" aria-live="polite">Idle</div>
 
