@@ -1,9 +1,9 @@
 /* Tools AI — Face / Plate Blur tool page */
-import { t, pick, setLang, getLang } from './i18n.js';
+import { t, pick, setLang, getLang, applyI18n } from './i18n.js';
 import * as store from './store.js';
 import { renderControls } from './controls.js';
+import { $, toast, setStatus, setProgress, downloadBlob, copyBlobToClipboard } from './tool-common.js';
 
-const $ = (sel, root = document) => root.querySelector(sel);
 const MODEL_S = 1024;
 const MAX_BATCH = 12;
 
@@ -21,27 +21,6 @@ const state = {
 };
 
 /* ---------------------------------------------------------- ui helpers */
-function toast(msg, kind) {
-  const box = $('#toasts');
-  const el = document.createElement('div');
-  el.className = 'toast' + (kind ? ' ' : '');
-  if (kind) el.classList.add(kind);
-  el.textContent = msg;
-  el.setAttribute('role', 'alert');
-  el.setAttribute('aria-live', 'polite');
-  box.appendChild(el);
-  setTimeout(() => el.remove(), 3600);
-}
-function setStatus(key, vars) {
-  $('#statusLine').textContent = t(key, vars);
-}
-function setProgress(pct) {
-  const bar = $('#progress > div');
-  bar.style.width = Math.max(0, Math.min(100, pct)) + '%';
-  const prog = $('#progress');
-  prog.setAttribute('aria-valuenow', Math.round(Math.max(0, Math.min(100, pct))));
-  prog.setAttribute('aria-label', t('a11y.progress', { pct: Math.round(pct) }));
-}
 
 /* ---------------------------------------------------------- image helpers */
 function currentRGBA(bitmap, w, h) {
@@ -67,6 +46,7 @@ async function loadFile(file) {
   document.getElementById('viewTabs').classList.remove('hidden');
   document.getElementById('workspace').classList.remove('hidden');
   document.getElementById('downloadBtn').classList.add('hidden');
+  const _cbh=document.getElementById('copyBtn'); if(_cbh) _cbh.classList.add('hidden');
   document.getElementById('modelNotice').classList.add('hidden');
   setStatus('idle');
   setProgress(0);
@@ -82,11 +62,9 @@ function showImage(imgEl, file) {
 /* ---------------------------------------------------------- model check */
 function checkModelAvailable() {
   const notice = $('#modelNotice');
-  // The model notice is hidden by default in HTML; server will tell us if model exists
-  // For now, show it since we don't have yunet.onnx
+  // Model may not be bundled in this environment. Keep UI usable; server will return a clear error if missing.
   notice.classList.remove('hidden');
-  $('#runBtn').disabled = true;
-  setStatus('fb.modelNeeded');
+  setStatus('idle');
 }
 
 /* ---------------------------------------------------------- server inference */
@@ -124,6 +102,7 @@ async function runBlur() {
   state.busy = true;
   $('#runBtn').disabled = true;
   $('#downloadBtn').classList.add('hidden');
+  const _cbh=$('#copyBtn'); if(_cbh) _cbh.classList.add('hidden');
   setStatus('fb.processing');
   setProgress(0);
 
@@ -139,6 +118,7 @@ async function runBlur() {
     $('#compareCut').src = state.outUrl;
     document.getElementById('viewResult').classList.remove('hidden');
     document.getElementById('downloadBtn').classList.remove('hidden');
+    const _cb=document.getElementById('copyBtn'); if(_cb) _cb.classList.remove('hidden');
     const ms = Math.round(performance.now() - t0);
     setStatus('fb.done', { ms });
     setProgress(100);
@@ -155,11 +135,11 @@ async function runBlur() {
 
 /* ---------------------------------------------------------- settings */
 function loadSettings() {
-  const s = state.settings;
-  $('#detectFaces').checked = s.detectFaces;
-  $('#detectPlates').checked = s.detectPlates;
-  document.getElementById('blurStrength').value = s.blurStrength;
-  document.getElementById('blurStrengthVal').textContent = s.blurStrength + 'px';
+  if (state.controlRefs && state.settings) {
+    for (const k of Object.keys(state.settings)) {
+      try { state.controlRefs.setValue(k, state.settings[k]); } catch {}
+    }
+  }
 }
 
 /* ---------------------------------------------------------- compare slider */
@@ -226,24 +206,39 @@ window.addEventListener('keydown', (e) => {
 /* ---------------------------------------------------------- download */
 function download() {
   if (!state.outBlob) return;
-  const url = URL.createObjectURL(state.outBlob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = 'blurred-' + Date.now() + '.png';
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  downloadBlob(state.outBlob, 'blurred-' + Date.now() + '.png');
 }
 
 /* ---------------------------------------------------------- boot */
 async function boot() {
+  store.loadAll();
+  document.documentElement.dataset.theme = store.getGlobal('theme') === 'dark' ? 'dark' : 'light';
+  setLang(store.getGlobal('lang') || 'en');
+  document.documentElement.lang = getLang();
+  const langBtn = $('#langBtn');
+  if (langBtn) {
+    langBtn.textContent = getLang() === 'bn' ? 'EN' : 'বাং';
+    langBtn.addEventListener('click', () => {
+      store.setGlobal('lang', getLang() === 'bn' ? 'en' : 'bn');
+      location.reload();
+    });
+  }
+  const themeBtn = $('#themeBtn');
+  if (themeBtn) {
+    themeBtn.addEventListener('click', () => {
+      const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+      store.setGlobal('theme', next);
+      document.documentElement.dataset.theme = next;
+    });
+  }
+  applyI18n();
+
   state.registry = await store.getRegistry();
   const tool = state.registry.tools.find(t => t.id === 'face-blur');
   state.tool = tool || null;
-  document.getElementById('toolName').textContent = tool?.name || 'Face / Plate Blur';
-  document.getElementById('toolDesc').textContent = tool?.description || '';
-  document.title = `${tool?.name || 'Face / Plate Blur'} — ${t('nav.tools')}`;
+  document.getElementById('toolName').textContent = (tool ? pick(tool, 'name') : '') || 'Face / Plate Blur';
+  document.getElementById('toolDesc').textContent = (tool ? pick(tool, 'description') : '') || '';
+  document.title = `${(tool ? pick(tool, 'name') : '') || 'Face / Plate Blur'} — ${t('nav.tools')}`;
 
   // Default settings
   state.settings = {
@@ -252,13 +247,9 @@ async function boot() {
     blurStrength: 25,
   };
 
-  renderControls(state.tool?.settings || [], $('#sideControls'), state.settings, (key, val) => {
+  state.controlRefs = renderControls($('#sideControls'), state.tool?.settings || [], state.settings, { onChange: (key, val) => {
     state.settings[key] = val;
-    if (key === 'blurStrength') document.getElementById('blurStrengthVal').textContent = val + 'px';
-  });
-
-  $('#detectFaces').addEventListener('change', (e) => { state.settings.detectFaces = e.target.checked; });
-  $('#detectPlates').addEventListener('change', (e) => { state.settings.detectPlates = e.target.checked; });
+  }, });
 
   $('#fileInput').addEventListener('change', (e) => {
     if (e.target.files[0]) loadFile(e.target.files[0]);
@@ -277,6 +268,10 @@ async function boot() {
 
   $('#runBtn').addEventListener('click', runBlur);
   $('#downloadBtn').addEventListener('click', download);
+  const copyBtn = $('#copyBtn');
+  if (copyBtn) copyBtn.addEventListener('click', () => {
+    if (state.outBlob) copyBlobToClipboard(state.outBlob);
+  });
   $('#resetBtn').addEventListener('click', () => {
     state.settings = { detectFaces: true, detectPlates: false, blurStrength: 25 };
     loadSettings();
@@ -289,12 +284,22 @@ async function boot() {
   try {
     const res = await fetch('/api/health');
     const health = await res.json();
-    if (health.models && health.models.includes('yunet')) {
-      $('#modelNotice').classList.add('hidden');
-      $('#runBtn').disabled = false;
-      setStatus('idle');
-    }
+    // yunet may not be listed in health; leave UI enabled (server will report missing model)
+    if (health) { /* no-op */ }
   } catch {}
 }
 
+
+/* ---------------------------------------------------------- paste */
+window.addEventListener('paste', (e) => {
+  const tag = (e.target?.tagName || '').toLowerCase();
+  if (tag === 'input' || tag === 'textarea' || e.target?.isContentEditable) return;
+  const items = e.clipboardData?.items || [];
+  for (const it of items) {
+    if (it.type && it.type.startsWith('image/')) {
+      const file = it.getAsFile();
+      if (file) { e.preventDefault(); loadFile(file); return; }
+    }
+  }
+});
 boot().catch((e) => { console.error(e); toast('Failed to load tool', 'err'); });

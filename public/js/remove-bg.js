@@ -4,7 +4,7 @@ import * as store from './store.js';
 import { renderControls } from './controls.js';
 import { makeZip } from './zip.js';
 
-const $ = (sel, root = document) => root.querySelector(sel);
+import { $, toast, setStatus, setProgress, downloadBlob, copyBlobToClipboard } from './tool-common.js';
 const MODEL_S = 1024;
 const MAX_BATCH = 12;
 
@@ -23,28 +23,6 @@ const state = {
   cmpPct: 50,
   batch: { items: [], running: false },
 };
-
-/* ---------------------------------------------------------- ui helpers */
-function toast(msg, kind) {
-  const box = $('#toasts');
-  const el = document.createElement('div');
-  el.className = 'toast' + (kind ? ' ' + kind : '');
-  el.textContent = msg;
-  el.setAttribute('role', 'alert');
-  el.setAttribute('aria-live', 'polite');
-  box.appendChild(el);
-  setTimeout(() => el.remove(), 3600);
-}
-function setStatus(key, vars) {
-  $('#statusLine').textContent = t(key, vars);
-}
-function setProgress(pct) {
-  const bar = $('#progress > div');
-  bar.style.width = Math.max(0, Math.min(100, pct)) + '%';
-  const prog = $('#progress');
-  prog.setAttribute('aria-valuenow', Math.round(Math.max(0, Math.min(100, pct))));
-  prog.setAttribute('aria-label', t('a11y.progress', { pct: Math.round(pct) }));
-}
 
 /* ---------------------------------------------------------- environment */
 function localCapable() {
@@ -325,6 +303,7 @@ async function renderOutput() {
   $('#compareCut').src = state.outUrl;
   $('#downloadBtn').classList.remove('hidden');
   $('#downloadBtn').textContent = `${t('rb.download')} (${(blob.size / 1024).toFixed(0)} KB ${state.settings.format.toUpperCase()})`;
+  const _cb = $('#copyBtn'); if (_cb) _cb.classList.remove('hidden');
   $('#viewTabs').classList.remove('hidden');
   setView(state.view);
 }
@@ -454,11 +433,7 @@ async function downloadZip() {
   }
   const zip = makeZip(entries);
   const blob = new Blob([zip], { type: 'application/zip' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = `background-removed-batch-${entries.length}.zip`;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  downloadBlob(blob, `background-removed-batch-${entries.length}.zip`);
 }
 
 /* ---------------------------------------------------------- image loading */
@@ -524,6 +499,7 @@ function installImage(bmp) {
   $('#workspace').classList.remove('hidden');
   setView('original');
   $('#downloadBtn').classList.add('hidden');
+  const _cbh = $('#copyBtn'); if (_cbh) _cbh.classList.add('hidden');
   $('#viewTabs').classList.add('hidden');
   setStatus('rb.status.idle');
 }
@@ -644,10 +620,11 @@ async function boot() {
   $('#runBtn').addEventListener('click', run);
   $('#downloadBtn').addEventListener('click', () => {
     if (!state.outBlob) return;
-    const a = document.createElement('a');
-    a.href = state.outUrl;
-    a.download = `background-removed-${Date.now()}.${extFor(state.settings.format)}`;
-    a.click();
+    downloadBlob(state.outBlob, `background-removed-${Date.now()}.${extFor(state.settings.format)}`);
+  });
+  const copyBtn = $('#copyBtn');
+  if (copyBtn) copyBtn.addEventListener('click', () => {
+    if (state.outBlob) copyBlobToClipboard(state.outBlob);
   });
   window.addEventListener('keydown', (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); run(); }

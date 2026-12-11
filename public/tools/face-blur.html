@@ -34,15 +34,6 @@
     <aside class="side">
       <h2 data-i18n="tool.settings">Tool settings</h2>
       <div id="sideControls"></div>
-      <div class="ctl group-title" data-i18n="fb.detect">Detection</div>
-      <div class="ctl-row" style="flex-wrap:wrap;gap:8px">
-        <label class="ctl toggle" style="display:flex;align-items:center;gap:8px;cursor:pointer">
-          <input type="checkbox" id="detectFaces" checked data-i18n="fb.faces"> <span data-i18n="fb.faces">Faces</span>
-        </label>
-        <label class="ctl toggle" style="display:flex;align-items:center;gap:8px;cursor:pointer">
-          <input type="checkbox" id="detectPlates" data-i18n="fb.plates"> <span data-i18n="fb.plates">License plates</span>
-        </label>
-      </div>
       <div class="foot" style="position:static;padding:12px 0 0">
         <button class="iconbtn danger" id="resetBtn" data-i18n="settings.resetTool">Reset to defaults</button>
       </div>
@@ -63,6 +54,7 @@
         <div class="ctl-row" style="flex-wrap:wrap">
           <button class="iconbtn primary" id="runBtn" data-i18n="fb.run">Blur now</button>
           <button class="iconbtn" id="downloadBtn" data-i18n="rb.download">Download result</button>
+          <button class="iconbtn hidden" id="copyBtn" data-i18n="common.copy">Copy result</button>
           <span class="spacer"></span>
           <span style="font-size:12px;color:var(--muted)"><span class="kbd">Ctrl</span>+<span class="kbd">Enter</span> run · <span class="kbd">Ctrl</span>+<span class="kbd">S</span> save</span>
         </div>

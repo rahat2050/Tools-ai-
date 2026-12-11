@@ -107,6 +107,13 @@ function buildControl(s, value, onChange, refs) {
     wrap.appendChild(row);
     refs[s.key] = { sync(v) { input.checked = !!v; } };
     return wrap;
+  } else if (s.type === 'textarea') {
+    input = document.createElement('textarea');
+    input.value = value ?? '';
+    input.rows = s.rows || 3;
+    input.style.width = '100%';
+    input.style.resize = 'vertical';
+    input.addEventListener('input', () => onChange(input.value));
   } else {
     input = document.createElement('input');
     input.type = 'text';

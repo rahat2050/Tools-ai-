@@ -1,10 +1,10 @@
 /* Tools AI — Border / Frame tool page (100% client-side) */
-import { t, pick, setLang, getLang } from './i18n.js';
+import { t, pick, setLang, getLang, applyI18n } from './i18n.js';
 import * as store from './store.js';
 import { renderControls } from './controls.js';
 import { batch, resetBatch, renderBatchGrid, runBatch, downloadBatchZip, loadBatchFiles, revokeBatchUrls } from './batch.js';
+import { $, toast, setStatus, setProgress, formatBytes, downloadBlob, copyBlobToClipboard, canvasToBlob } from './tool-common.js';
 
-const $ = (sel, root = document) => root.querySelector(sel);
 
 const state = {
   registry: null,
@@ -16,31 +16,11 @@ const state = {
   outBlob: null,
   outUrl: null,
   busy: false,
+  rerunPending: false,
   batchMode: false,
 };
 
 /* ---------------------------------------------------------- ui helpers */
-function toast(msg, kind) {
-  const box = $('#toasts');
-  const el = document.createElement('div');
-  el.className = 'toast' + (kind ? ' ' : '');
-  if (kind) el.classList.add(kind);
-  el.textContent = msg;
-  el.setAttribute('role', 'alert');
-  el.setAttribute('aria-live', 'polite');
-  box.appendChild(el);
-  setTimeout(() => el.remove(), 3600);
-}
-function setStatus(key, vars) {
-  $('#statusLine').textContent = t(key, vars);
-}
-function setProgress(pct) {
-  const bar = $('#progress > div');
-  bar.style.width = Math.max(0, Math.min(100, pct)) + '%';
-  const prog = $('#progress');
-  prog.setAttribute('aria-valuenow', Math.round(Math.max(0, Math.min(100, pct))));
-  prog.setAttribute('aria-label', t('a11y.progress', { pct: Math.round(pct) }));
-}
 
 /* ---------------------------------------------------------- load file */
 async function loadFile(file) {
@@ -58,20 +38,13 @@ async function loadFile(file) {
   document.getElementById('viewOriginal').classList.remove('hidden');
   document.getElementById('workspace').classList.remove('hidden');
   document.getElementById('downloadBtn').classList.add('hidden');
+  const _cbh = document.getElementById('copyBtn'); if (_cbh) _cbh.classList.add('hidden');
   setStatus('idle');
   setProgress(100);
 
   apply();
 }
 
-function formatBytes(bytes, decimals = 1) {
-  if (bytes === 0) return '0 B';
-  const k = 1024;
-  const dm = decimals < 0 ? 0 : decimals;
-  const sizes = ['B', 'KB', 'MB', 'GB'];
-  const i = Math.floor(Math.log(bytes) / Math.log(k));
-  return parseFloat((bytes / Math.pow(k, i)).toFixed(dm)) + ' ' + sizes[i];
-}
 
 async function loadFiles(fileList) {
   const files = Array.from(fileList || []);
@@ -94,9 +67,21 @@ async function loadFiles(fileList) {
   toast(t('bd.batchLoaded', { n: items.length }), 'ok');
 }
 
+function roundRectPath(ctx, x, y, w, h, r) {
+  const rr = Math.max(0, Math.min(Number(r) || 0, w / 2, h / 2));
+  ctx.beginPath();
+  ctx.moveTo(x + rr, y);
+  ctx.arcTo(x + w, y, x + w, y + h, rr);
+  ctx.arcTo(x + w, y + h, x, y + h, rr);
+  ctx.arcTo(x, y + h, x, y, rr);
+  ctx.arcTo(x, y, x + w, y, rr);
+  ctx.closePath();
+}
+
 /* ---------------------------------------------------------- apply border (canvas) */
-function apply() {
+async function apply() {
   if (!state.bitmap) return;
+  if (state.busy) { state.rerunPending = true; return; }
   state.busy = true;
   $('#runBtn').disabled = true;
   setStatus('bd.applying');
@@ -125,6 +110,12 @@ function apply() {
     cv.height = outH;
     const ctx = cv.getContext('2d', { willReadFrequently: true });
 
+    if (rounded && radius > 0) {
+      roundRectPath(ctx, 0, 0, outW, outH, radius);
+      ctx.save();
+      ctx.clip();
+    }
+
     // Draw border background
     ctx.fillStyle = borderColor;
     ctx.fillRect(0, 0, outW, outH);
@@ -138,29 +129,34 @@ function apply() {
     // Draw image
     ctx.drawImage(state.bitmap, borderW + (inner ? innerWidth : 0), borderW + (inner ? innerWidth : 0));
 
+    if (rounded && radius > 0) {
+      ctx.restore();
+    }
+
     setProgress(70);
 
     // Encode
     const mime = s.format === 'webp' ? 'image/webp' : (s.format === 'jpeg' ? 'image/jpeg' : 'image/png');
     const quality = s.format === 'jpeg' ? (s.quality / 100) : undefined;
 
-    cv.toBlob((blob) => {
-      state.outBlob = blob;
-      state.outUrl = URL.createObjectURL(blob);
-      $('#resultImg').src = state.outUrl;
-      document.getElementById('resultSize').textContent = formatBytes(blob.size);
-      document.getElementById('viewResult').classList.remove('hidden');
-      document.getElementById('downloadBtn').classList.remove('hidden');
+    const blob = await canvasToBlob(cv, mime, quality);
+    if (state.outUrl) URL.revokeObjectURL(state.outUrl);
+    state.outBlob = blob;
+    state.outUrl = URL.createObjectURL(blob);
+    $('#resultImg').src = state.outUrl;
+    document.getElementById('resultSize').textContent = formatBytes(blob.size);
+    document.getElementById('viewResult').classList.remove('hidden');
+    document.getElementById('downloadBtn').classList.remove('hidden');
+    const _cb = document.getElementById('copyBtn'); if (_cb) _cb.classList.remove('hidden');
 
-      const saving = ((state.origFile.size - blob.size) / state.origFile.size * 100);
-      document.getElementById('savingLabel').textContent =
-        t('bd.saving', { pct: Math.round(saving) });
+    const saving = ((state.origFile.size - blob.size) / state.origFile.size * 100);
+    const _sl=document.getElementById('savingLabel'); if(_sl) _sl.textContent =
+      t('bd.saving', { pct: Math.round(saving) });
 
-      const ms = Math.round(performance.now() - t0);
-      setStatus('bd.done', { ms });
-      setProgress(100);
-      toast(t('bd.done'), 'ok');
-    }, mime, quality);
+    const ms = Math.round(performance.now() - t0);
+    setStatus('bd.done', { ms });
+    setProgress(100);
+    toast(t('bd.done'), 'ok');
 
   } catch (err) {
     console.error(err);
@@ -169,39 +165,27 @@ function apply() {
   } finally {
     state.busy = false;
     $('#runBtn').disabled = false;
+    if (state.rerunPending) {
+      state.rerunPending = false;
+      setTimeout(() => apply(), 0);
+    }
   }
 }
 
 /* ---------------------------------------------------------- download */
 function download() {
   if (!state.outBlob) return;
-  const url = URL.createObjectURL(state.outBlob);
   const ext = state.settings.format === 'webp' ? 'webp' : (state.settings.format === 'jpeg' ? 'jpg' : 'png');
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = 'bordered-' + Date.now() + '.' + ext;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  downloadBlob(state.outBlob, 'bordered-' + Date.now() + '.' + ext);
 }
 
 /* ---------------------------------------------------------- settings */
 function loadSettings() {
-  const s = state.settings;
-  document.getElementById('borderWidthSlider').value = s.borderWidth;
-  document.getElementById('borderWidthVal').textContent = s.borderWidth + 'px';
-  document.getElementById('borderColor').value = s.borderColor;
-  document.getElementById('roundedToggle').checked = s.rounded === 'true';
-  document.getElementById('radiusSlider').value = s.radius;
-  document.getElementById('radiusVal').textContent = s.radius + 'px';
-  document.getElementById('innerToggle').checked = s.inner === 'true';
-  document.getElementById('innerColor').value = s.innerColor;
-  document.getElementById('innerWidthSlider').value = s.innerWidth;
-  document.getElementById('innerWidthVal').textContent = s.innerWidth + 'px';
-  document.getElementById('formatSelect').value = s.format;
-  document.getElementById('qualitySlider').value = s.quality;
-  document.getElementById('qualityVal').textContent = s.quality + '%';
+  if (state.controlRefs && state.settings) {
+    for (const k of Object.keys(state.settings)) {
+      try { state.controlRefs.setValue(k, state.settings[k]); } catch {}
+    }
+  }
 }
 
 /* ---------------------------------------------------------- keyboard shortcuts */
@@ -213,12 +197,34 @@ window.addEventListener('keydown', (e) => {
 
 /* ---------------------------------------------------------- boot */
 async function boot() {
+  store.loadAll();
+  document.documentElement.dataset.theme = store.getGlobal('theme') === 'dark' ? 'dark' : 'light';
+  setLang(store.getGlobal('lang') || 'en');
+  document.documentElement.lang = getLang();
+  const langBtn = $('#langBtn');
+  if (langBtn) {
+    langBtn.textContent = getLang() === 'bn' ? 'EN' : 'বাং';
+    langBtn.addEventListener('click', () => {
+      store.setGlobal('lang', getLang() === 'bn' ? 'en' : 'bn');
+      location.reload();
+    });
+  }
+  const themeBtn = $('#themeBtn');
+  if (themeBtn) {
+    themeBtn.addEventListener('click', () => {
+      const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+      store.setGlobal('theme', next);
+      document.documentElement.dataset.theme = next;
+    });
+  }
+  applyI18n();
+
   state.registry = await store.getRegistry();
   const tool = state.registry.tools.find(t => t.id === 'border');
   state.tool = tool || null;
-  document.getElementById('toolName').textContent = tool?.name || 'Border / Frame';
-  document.getElementById('toolDesc').textContent = tool?.description || '';
-  document.title = `${tool?.name || 'Border / Frame'} — ${t('nav.tools')}`;
+  document.getElementById('toolName').textContent = (tool ? pick(tool, 'name') : '') || 'Border / Frame';
+  document.getElementById('toolDesc').textContent = (tool ? pick(tool, 'description') : '') || '';
+  document.title = `${(tool ? pick(tool, 'name') : '') || 'Border / Frame'} — ${t('nav.tools')}`;
 
   state.settings = {
     borderWidth: 20,
@@ -232,15 +238,11 @@ async function boot() {
     quality: 92,
   };
 
-  renderControls(state.tool?.settings || [], $('#sideControls'), state.settings, (key, val) => {
+  state.controlRefs = renderControls($('#sideControls'), state.tool?.settings || [], state.settings, { onChange: (key, val) => {
     state.settings[key] = val;
-    if (key === 'borderWidth') document.getElementById('borderWidthVal').textContent = val + 'px';
-    if (key === 'radius') document.getElementById('radiusVal').textContent = val + 'px';
-    if (key === 'innerWidth') document.getElementById('innerWidthVal').textContent = val + 'px';
-    if (key === 'quality') document.getElementById('qualityVal').textContent = val + '%';
     if (state.debounceTimer) clearTimeout(state.debounceTimer);
     state.debounceTimer = setTimeout(() => { if (state.bitmap) apply(); }, 400);
-  });
+  }, });
 
   $('#fileInput').addEventListener('change', (e) => {
     if (e.target.files.length) loadFiles(e.target.files);
@@ -268,64 +270,41 @@ async function boot() {
     if (state.bitmap) apply();
   });
 
-  // Wire up controls
-  document.getElementById('borderWidthSlider').addEventListener('input', (e) => {
-    state.settings.borderWidth = Number(e.target.value);
-    document.getElementById('borderWidthVal').textContent = state.settings.borderWidth + 'px';
-    if (state.debounceTimer) clearTimeout(state.debounceTimer);
-    state.debounceTimer = setTimeout(() => { if (state.bitmap) apply(); }, 400);
-  });
-  document.getElementById('borderColor').addEventListener('input', (e) => {
-    state.settings.borderColor = e.target.value;
-    if (state.bitmap) apply();
-  });
-  document.getElementById('roundedToggle').addEventListener('change', (e) => {
-    state.settings.rounded = e.target.checked ? 'true' : 'false';
-    if (state.bitmap) apply();
-  });
-  document.getElementById('radiusSlider').addEventListener('input', (e) => {
-    state.settings.radius = Number(e.target.value);
-    document.getElementById('radiusVal').textContent = state.settings.radius + 'px';
-    if (state.debounceTimer) clearTimeout(state.debounceTimer);
-    state.debounceTimer = setTimeout(() => { if (state.bitmap) apply(); }, 400);
-  });
-  document.getElementById('innerToggle').addEventListener('change', (e) => {
-    state.settings.inner = e.target.checked ? 'true' : 'false';
-    if (state.bitmap) apply();
-  });
-  document.getElementById('innerColor').addEventListener('input', (e) => {
-    state.settings.innerColor = e.target.value;
-    if (state.bitmap) apply();
-  });
-  document.getElementById('innerWidthSlider').addEventListener('input', (e) => {
-    state.settings.innerWidth = Number(e.target.value);
-    document.getElementById('innerWidthVal').textContent = state.settings.innerWidth + 'px';
-    if (state.debounceTimer) clearTimeout(state.debounceTimer);
-    state.debounceTimer = setTimeout(() => { if (state.bitmap) apply(); }, 400);
-  });
-  document.getElementById('formatSelect').addEventListener('change', (e) => {
-    state.settings.format = e.target.value;
-    if (state.bitmap) apply();
-  });
-  document.getElementById('qualitySlider').addEventListener('input', (e) => {
-    state.settings.quality = Number(e.target.value);
-    document.getElementById('qualityVal').textContent = state.settings.quality + '%';
-    if (state.debounceTimer) clearTimeout(state.debounceTimer);
-    state.debounceTimer = setTimeout(() => { if (state.bitmap) apply(); }, 400);
-  });
+  const presetRow = document.getElementById('presetRow');
+  const presets = [
+    { label: 'White', labelBn: 'সাদা', values: { borderWidth: 24, borderColor: '#ffffff', rounded: 'false', radius: 0, inner: 'false', innerWidth: 0 } },
+    { label: 'Black', labelBn: 'কালো', values: { borderWidth: 20, borderColor: '#111111', rounded: 'false', radius: 0, inner: 'false', innerWidth: 0 } },
+    { label: 'Polaroid', labelBn: 'পোলারয়েড', values: { borderWidth: 36, borderColor: '#f8f8f5', rounded: 'false', radius: 0, inner: 'true', innerColor: '#e5e5e5', innerWidth: 2 } },
+    { label: 'Rounded', labelBn: 'গোলাকার', values: { borderWidth: 18, borderColor: '#ffffff', rounded: 'true', radius: 28, inner: 'false', innerWidth: 0 } },
+    { label: 'None', labelBn: 'কোনোটিই নয়', values: { borderWidth: 0, rounded: 'false', radius: 0, inner: 'false', innerWidth: 0 } },
+  ];
+  if (presetRow) {
+    presets.forEach(p => {
+      const btn = document.createElement('button');
+      btn.className = 'iconbtn';
+      btn.textContent = pick(p, 'label');
+      btn.addEventListener('click', () => {
+        Object.assign(state.settings, p.values);
+        loadSettings();
+        if (state.bitmap) apply();
+      });
+      presetRow.appendChild(btn);
+    });
+  }
 
   // Batch controls
   $('#batchRunBtn').addEventListener('click', async () => {
     batch.mode = 'border';
     batch.processFn = processBatchItem;
+    const ext = state.settings.format === 'webp' ? 'webp' : (state.settings.format === 'jpeg' ? 'jpg' : 'png');
     batch.onProgress = (item, pct) => {
-      renderBatchGrid($('#batchGrid'), { ext: 'png' });
+      renderBatchGrid($('#batchGrid'), { ext });
       document.getElementById('batchProgress').textContent = item.name + ': ' + Math.round(pct) + '%';
     };
     batch.onComplete = (ok, total) => {
       document.getElementById('batchProgress').textContent = t('bd.batchDone', { ok, total });
       $('#batchZipBtn').classList.remove('hidden');
-      renderBatchGrid($('#batchGrid'), { ext: 'png' });
+      renderBatchGrid($('#batchGrid'), { ext });
     };
     await runBatch();
   });
@@ -340,11 +319,13 @@ async function processBatchItem(item, onProgress) {
   const w = item.bitmap.width;
   const h = item.bitmap.height;
 
-  const borderW = s.borderWidth || 0;
+  const borderW = Number(s.borderWidth) || 0;
   const borderColor = s.borderColor || '#ffffff';
+  const rounded = s.rounded === 'true';
+  const radius = Number(s.radius) || 0;
   const inner = s.inner === 'true';
   const innerColor = s.innerColor || '#000000';
-  const innerWidth = s.innerWidth || 0;
+  const innerWidth = Number(s.innerWidth) || 0;
 
   const outW = w + borderW * 2;
   const outH = h + borderW * 2;
@@ -353,6 +334,12 @@ async function processBatchItem(item, onProgress) {
   cv.width = outW;
   cv.height = outH;
   const ctx = cv.getContext('2d', { willReadFrequently: true });
+
+  if (rounded && radius > 0) {
+    roundRectPath(ctx, 0, 0, outW, outH, radius);
+    ctx.save();
+    ctx.clip();
+  }
 
   ctx.fillStyle = borderColor;
   ctx.fillRect(0, 0, outW, outH);
@@ -363,18 +350,41 @@ async function processBatchItem(item, onProgress) {
   }
 
   ctx.drawImage(item.bitmap, borderW + (inner ? innerWidth : 0), borderW + (inner ? innerWidth : 0));
+  if (rounded && radius > 0) ctx.restore();
 
   onProgress(90);
+
+  const mime = s.format === 'webp' ? 'image/webp' : (s.format === 'jpeg' ? 'image/jpeg' : 'image/png');
+  const quality = (s.format === 'jpeg' || s.format === 'webp') ? ((Number(s.quality) || 92) / 100) : undefined;
+  const ext = s.format === 'webp' ? 'webp' : (s.format === 'jpeg' ? 'jpg' : 'png');
 
   return new Promise((resolve) => {
     cv.toBlob((blob) => {
       const blobUrl = URL.createObjectURL(blob);
       resolve({
         blobUrl,
-        downloadName: item.name.replace(/\.[a-z]+$/i, '') + '-bordered.png',
+        downloadName: item.name.replace(/\.[a-z]+$/i, '') + '-bordered.' + ext,
       });
-    }, 'image/png');
+    }, mime, quality);
   });
 }
 
+
+
+  const copyBtn = $('#copyBtn');
+  if (copyBtn) copyBtn.addEventListener('click', () => {
+    if (state.outBlob) copyBlobToClipboard(state.outBlob);
+  });
+/* ---------------------------------------------------------- paste */
+window.addEventListener('paste', (e) => {
+  const tag = (e.target?.tagName || '').toLowerCase();
+  if (tag === 'input' || tag === 'textarea' || e.target?.isContentEditable) return;
+  const items = e.clipboardData?.items || [];
+  for (const it of items) {
+    if (it.type && it.type.startsWith('image/')) {
+      const file = it.getAsFile();
+      if (file) { e.preventDefault(); loadFile(file); return; }
+    }
+  }
+});
 boot().catch((e) => { console.error(e); toast('Failed to load tool', 'err'); });

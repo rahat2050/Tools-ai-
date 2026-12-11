@@ -34,6 +34,16 @@
     <aside class="side">
       <h2 data-i18n="tool.settings">Tool settings</h2>
       <div id="sideControls"></div>
+      <div class="ctl group-title" data-i18n="cc.presets">Quality presets</div>
+      <div class="ctl-row" id="presetRow" style="flex-wrap:wrap;gap:6px"></div>
+      <div class="ctl group-title" data-i18n="cc.target.title">Target size (approx)</div>
+      <div class="ctl-row" style="gap:8px;align-items:center;flex-wrap:wrap">
+        <label class="sr-only" for="targetKb" data-i18n="cc.target.inputLabel">Target size in kilobytes</label>
+        <input id="targetKb" type="number" min="10" step="10" placeholder="e.g. 200" data-i18n-placeholder="cc.target.placeholder" style="width:120px">
+        <span style="font-size:12px;color:var(--muted)">KB</span>
+        <button class="iconbtn" id="targetBtn" type="button" data-i18n="cc.target.button">Compress to target</button>
+      </div>
+      <div id="targetNote" style="font-size:12px;color:var(--muted);margin-top:6px"></div>
       <div class="foot" style="position:static;padding:12px 0 0">
         <button class="iconbtn danger" id="resetBtn" data-i18n="settings.resetTool">Reset to defaults</button>
       </div>
@@ -54,6 +64,7 @@
         <div class="ctl-row" style="flex-wrap:wrap">
           <button class="iconbtn primary" id="runBtn" data-i18n="cc.compress">Compress</button>
           <button class="iconbtn" id="downloadBtn" data-i18n="rb.download">Download result</button>
+          <button class="iconbtn hidden" id="copyBtn" data-i18n="common.copy">Copy result</button>
           <span class="spacer"></span>
           <span style="font-size:12px;color:var(--muted)"><span class="kbd">Ctrl</span>+<span class="kbd">Enter</span> compress · <span class="kbd">Ctrl</span>+<span class="kbd">S</span> save</span>
         </div>

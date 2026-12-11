@@ -43,24 +43,22 @@ Status legend: ✅ shipped · 🚧 in progress / next · ⏳ later.
 | # | Area | Improvement | Why it matters |
 |---|------|-------------|----------------|
 | 21 | features | ✅ ID Photo Maker (uses Background Remover cutout + plain background compositing) | Passport/ID ratios on plain background, print-sheet layout. |
-| 21b | features | 🚧 Face / Plate Blur (UI + server endpoint ready; needs yunet.onnx detection model) | Detect and blur faces/license plates. Tool page and API built — place yunet.onnx in /v1/ to enable. |
-| 27 | features | ✅ Image Compressor (100% client-side, no model needed) | Canvas-based JPEG/WebP compression with quality slider, max-dimension resize, before/after size comparison. Works immediately without any model. |
-| 28 | features | ✅ Grayscale Converter (100% client-side, no model needed) | Canvas-based grayscale conversion with luminance/average/desaturation/channel modes, invert toggle, format/quality/max-dim settings. |
-| 29 | features | ✅ Rotate / Flip (100% client-side, no model needed) | Canvas-based rotation (0°/90°/180°/270°) and horizontal/vertical flipping with format/quality settings. |
-| 30 | features | ✅ Image Resizer (100% client-side, no model needed) | Canvas-based resizing by percentage, width, height, or exact dimensions with aspect-ratio lock. |
-| 31 | features | ✅ Image Crop (100% client-side, no model needed) | Canvas-based crop with percentage sliders and aspect ratio presets (1:1, 4:3, 3:2, 16:9). Works immediately without any model. |
-| 32 | features | ✅ Color Adjust (100% client-side, no model needed) | Canvas-based brightness/contrast/saturation/hue adjustment with format/quality settings. Works immediately without any model. |
-| 33 | features | ✅ Image Filters (100% client-side, no model needed) | Canvas-based sepia/invert/grayscale/blur/sharpen/emboss filters. Works immediately without any model. |
-| 34 | features | ✅ Text Overlay (100% client-side, no model needed) | Canvas-based text overlay with font/color/size/position/stroke/opacity controls. Works immediately without any model. |
-| 35 | features | ✅ Border / Frame (100% client-side, no model needed) | Canvas-based border/frame with color/width/rounded-corner/inner-border options. Works immediately without any model. |
-| 36 | features | ✅ Image Metadata / EXIF Reader (100% client-side, no model needed) | Canvas-based EXIF and metadata reader for JPEG/PNG/WebP. Shows dimensions, GPS coordinates, camera info, and custom tags. Download metadata as JSON. |
-| 32 | features | ✅ Color Adjust (100% client-side, no model needed) | Canvas-based brightness/contrast/saturation/hue adjustment with format/quality settings. Works immediately without any model. |
-| 33 | features | ✅ Image Filters (100% client-side, no model needed) | Canvas-based sepia/invert/grayscale/blur/sharpen/emboss filters. Works immediately without any model. |
-| 22 | performance | ✅ Tiled/streaming inference above 40 MP | Images up to 160 MP processed in overlapping 2048×2048 tiles with blended seams |
-| 23 | platform | ✅ Accounts with encrypted settings sync | Sign up/sign in with PBKDF2 + AES-GCM. Settings export/import as encrypted backup blob for cross-device sync. Toggle in global settings. Metered hosting deferred. |
-| 24 | platform | ✅ Plugin SDK for third-party tools on the verified runtime | `POST /api/plugins/register`, `GET /api/plugins`, `DELETE /api/plugins/<id>`, `POST /api/infer/plugin/<id>` — plugins run on ISNet-small and appear in /api/tools |
-| 25 | infra | ✅ Docker image for self-hosting | `Dockerfile` + `.dockerignore` — `docker run -p 3000:3000 tools-ai` |
-| 26 | quality | ✅ WCAG AA accessibility audit + opt-in perf telemetry | Skip links, nav labels, focus outlines, keyboard access, ARIA roles (en/bn). Telemetry: opt-in localStorage metrics (infer/upscale/matting/decontaminate counts + timing), toggle in global settings, export via settings JSON. |
+| 21b | features | ✅ Face / Plate Blur (beta; model setup required) | Tool page + API are shipped. Detection runs when `yunet.onnx` is placed in `/v1/`; the model is not bundled. |
+| 22 | performance | ✅ Tiled/streaming inference above 40 MP | Images up to 160 MP processed in overlapping 2048×2048 tiles with blended seams. |
+| 23 | platform | ✅ Accounts with encrypted settings sync | Sign up/sign in with PBKDF2 + AES-GCM. Settings export/import as encrypted backup blob for cross-device sync. Metered hosting deferred. |
+| 24 | platform | ✅ Plugin SDK for third-party tools on the verified runtime | `POST /api/plugins/register`, `GET /api/plugins`, `DELETE /api/plugins/<id>`, `POST /api/infer/plugin/<id>` — plugins run on ISNet-small and appear in `/api/tools`. |
+| 25 | infra | ✅ Docker image for self-hosting | `Dockerfile` + `.dockerignore` — `docker run -p 3000:3000 tools-ai`. |
+| 26 | quality | ✅ WCAG AA accessibility audit + opt-in perf telemetry | Skip links, nav labels, focus outlines, keyboard access, ARIA roles (en/bn). Telemetry is local/opt-in and exportable via settings JSON. |
+| 27 | features | ✅ Image Compressor (100% client-side, no model needed) | Canvas-based JPEG/WebP compression with quality slider, max-dimension resize, approximate target-size compression, and before/after size comparison. |
+| 28 | features | ✅ Grayscale Converter (100% client-side, no model needed) | Luminance/average/desaturation/channel modes, invert toggle, format/quality/max-dim settings. |
+| 29 | features | ✅ Rotate / Flip (100% client-side, no model needed) | 0°/90°/180°/270° rotation plus horizontal/vertical flip. |
+| 30 | features | ✅ Image Resizer (100% client-side, no model needed) | Resize by percentage, width, height, or exact dimensions with aspect-ratio lock. |
+| 31 | features | ✅ Image Crop (100% client-side, no model needed) | Draggable/resizable crop overlay + percentage controls + aspect ratio presets (1:1, 4:3, 3:2, 16:9). |
+| 32 | features | ✅ Color Adjust (100% client-side, no model needed) | Brightness/contrast/saturation/hue adjustment with format/quality settings. |
+| 33 | features | ✅ Image Filters (100% client-side, no model needed) | Sepia, invert, grayscale, blur, sharpen, emboss. |
+| 34 | features | ✅ Text Overlay (100% client-side, no model needed) | Text overlay with font/color/size/position/stroke/opacity controls. |
+| 35 | features | ✅ Border / Frame (100% client-side, no model needed) | Border/frame with color/width/rounded corners/inner-border options. |
+| 36 | features | ✅ Image Metadata / EXIF Reader (100% client-side, no model needed) | EXIF/metadata reader for JPEG/PNG/WebP with JSON copy/export, GPS warning, and metadata-stripped download. |
 
 ## How to add an item
 

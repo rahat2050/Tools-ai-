@@ -87,8 +87,8 @@ function renderTools(registry) {
     const h3 = document.createElement('h3');
     h3.textContent = pick(tool, 'name');
     const badge = document.createElement('span');
-    badge.className = 'badge ' + (planned ? 'soon' : enabled ? 'live' : '');
-    badge.textContent = planned ? t('tools.soon') : enabled ? 'live' : t('tools.disabled');
+    badge.className = 'badge ' + (planned ? 'soon' : isBeta ? 'beta' : enabled ? 'live' : '');
+    badge.textContent = planned ? t('tools.soon') : isBeta ? t('tools.beta') : enabled ? 'live' : t('tools.disabled');
     head.appendChild(h3);
     head.appendChild(document.createElement('br'));
     head.appendChild(badge);
@@ -737,6 +737,11 @@ async function boot() {
     applyTheme(next);
   });
   $('#settingsBtn').addEventListener('click', () => openGlobalDrawer(null));
+  // Apply static i18n labels (skip buttons that have custom short labels)
+  for (const el of document.querySelectorAll('[data-i18n]')) {
+    if (el.id === 'langBtn' || el.id === 'themeBtn') continue;
+    el.textContent = t(el.dataset.i18n);
+  }
 
   store.registerSW();
   const registry = await store.getRegistry();

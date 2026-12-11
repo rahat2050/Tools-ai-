@@ -1,22 +1,50 @@
 /* Tools AI service worker — offline app shell + runtime caching of heavy assets.
    The model itself lives in the Cache API bucket 'toolsai-model-v1' managed by the app;
    here we cache-first the raw runtime binaries so repeat visits are instant even offline. */
-const SHELL_CACHE = 'toolsai-shell-v1';
-const RUNTIME_CACHE = 'toolsai-runtime-v1';
+const SHELL_CACHE = 'toolsai-shell-v3';
+const RUNTIME_CACHE = 'toolsai-runtime-v3';
 const SHELL = [
   '/',
   '/index.html',
   '/roadmap.html',
-  '/tools/remove-bg.html',
   '/css/app.css',
-  '/js/i18n.js',
-  '/js/store.js',
-  '/js/controls.js',
-  '/js/zip.js',
-  '/js/dashboard.js',
-  '/js/remove-bg.js',
-  '/js/roadmap.js',
   '/vendor/ort.wasm.bundle.min.mjs',
+  '/js/adjust.js',
+  '/js/batch.js',
+  '/js/border.js',
+  '/js/compress.js',
+  '/js/controls.js',
+  '/js/crop.js',
+  '/js/dashboard.js',
+  '/js/face-blur.js',
+  '/js/filter.js',
+  '/js/grayscale.js',
+  '/js/i18n.js',
+  '/js/metadata.js',
+  '/js/remove-bg.js',
+  '/js/resize.js',
+  '/js/roadmap.js',
+  '/js/rotate.js',
+  '/js/store.js',
+  '/js/text-overlay.js',
+  '/js/upscale.js',
+  '/js/id-photo.js',
+  '/js/tool-common.js',
+  '/js/zip.js',
+  '/tools/adjust.html',
+  '/tools/border.html',
+  '/tools/compress.html',
+  '/tools/crop.html',
+  '/tools/face-blur.html',
+  '/tools/filter.html',
+  '/tools/grayscale.html',
+  '/tools/id-photo.html',
+  '/tools/metadata.html',
+  '/tools/remove-bg.html',
+  '/tools/resize.html',
+  '/tools/rotate.html',
+  '/tools/text-overlay.html',
+  '/tools/upscale.html',
 ];
 
 self.addEventListener('install', (event) => {
@@ -76,7 +104,7 @@ self.addEventListener('fetch', (event) => {
           return res;
         } catch {
           const cache = await caches.open(SHELL_CACHE);
-          const hit = await cache.match(req);
+          const hit = await cache.match(req, { ignoreSearch: true });
           if (hit) return hit;
           const idx = await cache.match('/index.html');
           return idx || Response.error();
