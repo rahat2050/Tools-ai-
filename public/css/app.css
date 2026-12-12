@@ -15,6 +15,13 @@
   --radius: 12px;
   --shadow: 0 1px 2px rgb(16 24 40 / 6%), 0 4px 16px rgb(16 24 40 / 6%);
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  /* status colours (referenced by batch cards, notices and tool pages) */
+  --fg: var(--text);
+  --ok-fg: var(--ok);
+  --err-fg: var(--danger);
+  --warn-fg: var(--warn);
+  --warn-bg: #fef3c7;
+  --muted-bg: var(--panel-2);
 }
 html[data-theme='dark'] {
   --bg: #0e1116;
@@ -27,6 +34,7 @@ html[data-theme='dark'] {
   --accent-2: #5eead4;
   --accent-soft: #2dd4bf1f;
   --shadow: 0 1px 2px rgb(0 0 0 / 40%), 0 8px 24px rgb(0 0 0 / 30%);
+  --warn-bg: #3a2a0c;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; }
@@ -264,3 +272,8 @@ footer.site .wrap { display: flex; gap: 14px; flex-wrap: wrap; align-items: cent
 .top { display: flex; align-items: center; gap: 8px; }
 .favbtn { font-size: 16px; padding: 4px 8px; line-height: 1; }
 .favbtn.filled { color: var(--danger); filter: drop-shadow(0 0 1px currentColor); }
+
+/* Accessibility: honour the OS "reduce motion" setting. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; }
+}

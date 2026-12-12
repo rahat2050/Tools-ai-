@@ -6,6 +6,40 @@ import { batch, resetBatch, renderBatchGrid, runBatch, downloadBatchZip, loadBat
 
 const $ = (sel, root = document) => root.querySelector(sel);
 
+/* Translate the static markup and restore the saved theme. Until now every tool page
+   fetched Bengali strings but only the dynamic controls were ever translated. */
+function sweepI18n() {
+  for (const el of document.querySelectorAll('[data-i18n]')) {
+    const key = el.dataset.i18n;
+    const text = t(key);
+    if (text !== key) el.textContent = text;
+  }
+  for (const el of document.querySelectorAll('[data-i18n-aria]')) el.setAttribute('aria-label', t(el.dataset.i18nAria));
+}
+function bootChrome() {
+  store.loadAll();
+  setLang(store.getGlobal('lang') || 'en');
+  document.documentElement.dataset.theme = store.getGlobal('theme') === 'dark' ? 'dark' : 'light';
+  sweepI18n();
+  const langBtn = $('#langBtn');
+  if (langBtn) {
+    langBtn.textContent = getLang() === 'bn' ? 'EN' : 'বাং';
+    langBtn.addEventListener('click', () => {
+      store.setGlobal('lang', getLang() === 'bn' ? 'en' : 'bn');
+      location.reload();
+    });
+  }
+  const themeBtn = $('#themeBtn');
+  if (themeBtn) {
+    themeBtn.addEventListener('click', () => {
+      const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+      store.setGlobal('theme', next);
+      document.documentElement.dataset.theme = next;
+    });
+  }
+  store.registerSW();
+}
+
 const state = {
   registry: null,
   tool: null,
@@ -32,7 +66,14 @@ function toast(msg, kind) {
   setTimeout(() => el.remove(), 3600);
 }
 function setStatus(key, vars) {
-  $('#statusLine').textContent = t(key, vars);
+  const msg = t(key, vars);
+  const el = document.getElementById('statusLine');
+  if (el) el.textContent = msg;
+  return msg;
+}
+/** Status line + a toast, so a change is never silent. */
+function notifyStatus(key, vars) {
+  toast(setStatus(key, vars), 'ok');
 }
 function setProgress(pct) {
   const bar = $('#progress > div');
@@ -58,7 +99,7 @@ async function loadFile(file) {
   document.getElementById('viewOriginal').classList.remove('hidden');
   document.getElementById('workspace').classList.remove('hidden');
   document.getElementById('downloadBtn').classList.add('hidden');
-  setStatus('idle');
+  setStatus('status.idle');
   setProgress(100);
 
   // Reset crop to full image
@@ -66,8 +107,8 @@ async function loadFile(file) {
   state.settings.top = 0;
   state.settings.right = 100;
   state.settings.bottom = 100;
-  loadSettingsUI();
-  crop();
+  hydrateControls();
+  cropRender();
 }
 
 async function loadFiles(fileList) {
@@ -89,7 +130,7 @@ async function loadFiles(fileList) {
   $('#batchPanel').classList.remove('hidden');
   renderBatchGrid($('#batchGrid'), { ext: 'png' });
   setStatus('cr.batchLoaded', { n: items.length });
-  toast(t('cr.batchLoaded', { n: items.length }), 'ok');
+  notifyStatus('cr.batchLoaded', { n: items.length });
 }
 
 function formatBytes(bytes, decimals = 1) {
@@ -102,7 +143,7 @@ function formatBytes(bytes, decimals = 1) {
 }
 
 /* ---------------------------------------------------------- crop (canvas) */
-function crop() {
+function cropRender() {
   if (!state.bitmap) return;
   state.busy = true;
   $('#runBtn').disabled = true;
@@ -147,18 +188,16 @@ function crop() {
       document.getElementById('downloadBtn').classList.remove('hidden');
 
       const saving = ((state.origFile.size - blob.size) / state.origFile.size * 100);
-      document.getElementById('savingLabel').textContent =
-        t('cr.saving', { pct: Math.round(saving) });
+      { const _sl = document.getElementById('savingLabel'); if (_sl) _sl.textContent = t('cr.saving', { pct: Math.round(saving) }); }
 
       const dims = `${outW}×${outH}`;
       setStatus('cr.done', { ms: Math.round(performance.now() - t0), dims });
       setProgress(100);
-      toast(t('cr.done'), 'ok');
     }, mime, quality);
 
   } catch (err) {
     console.error(err);
-    setStatus('error');
+    setStatus('status.error');
     toast(err.message || 'Crop failed', 'err');
   } finally {
     state.busy = false;
@@ -246,35 +285,43 @@ function applyAspect(ratioName, ratioW, ratioH) {
   state.settings.top = top;
   state.settings.right = right;
   state.settings.bottom = bottom;
-  loadSettingsUI();
-  crop();
+  hydrateControls();
+  cropRender();
 }
 
 /* ---------------------------------------------------------- settings */
-function loadSettingsUI() {
+function hydrateControls() {
   const s = state.settings;
-  document.getElementById('leftSlider').value = s.left;
-  document.getElementById('leftVal').textContent = s.left + '%';
-  document.getElementById('topSlider').value = s.top;
-  document.getElementById('topVal').textContent = s.top + '%';
-  document.getElementById('rightSlider').value = s.right;
-  document.getElementById('rightVal').textContent = s.right + '%';
-  document.getElementById('bottomSlider').value = s.bottom;
-  document.getElementById('bottomVal').textContent = s.bottom + '%';
-  document.getElementById('formatSelect').value = s.format;
-  document.getElementById('qualitySlider').value = s.quality;
-  document.getElementById('qualityVal').textContent = s.quality + '%';
+  { const _el = document.getElementById('leftSlider'); if (_el) _el.value = s.left; }
+  { const _el = document.getElementById('leftVal'); if (_el) _el.textContent = s.left + '%'; }
+  { const _el = document.getElementById('topSlider'); if (_el) _el.value = s.top; }
+  { const _el = document.getElementById('topVal'); if (_el) _el.textContent = s.top + '%'; }
+  { const _el = document.getElementById('rightSlider'); if (_el) _el.value = s.right; }
+  { const _el = document.getElementById('rightVal'); if (_el) _el.textContent = s.right + '%'; }
+  { const _el = document.getElementById('bottomSlider'); if (_el) _el.value = s.bottom; }
+  { const _el = document.getElementById('bottomVal'); if (_el) _el.textContent = s.bottom + '%'; }
+  { const _el = document.getElementById('formatSelect'); if (_el) _el.value = s.format; }
+  { const _el = document.getElementById('qualitySlider'); if (_el) _el.value = s.quality; }
+  { const _el = document.getElementById('qualityVal'); if (_el) _el.textContent = s.quality + '%'; }
 }
 
 /* ---------------------------------------------------------- keyboard shortcuts */
 window.addEventListener('keydown', (e) => {
   if (e.target.tagName === 'INPUT' && e.target.type === 'text') return;
-  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); crop(); }
+  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); cropRender(); }
   if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); $('#downloadBtn').click(); }
 });
 
+/* ---------------------------------------------------------- debounced re-render */
+function scheduleRender(fn) {
+  if (!state.bitmap) return;
+  if (state.debounceTimer) clearTimeout(state.debounceTimer);
+  state.debounceTimer = setTimeout(fn, 350);
+}
+
 /* ---------------------------------------------------------- boot */
 async function boot() {
+  bootChrome();
   state.registry = await store.getRegistry();
   const tool = state.registry.tools.find(t => t.id === 'crop');
   state.tool = tool || null;
@@ -291,11 +338,10 @@ async function boot() {
     quality: 92,
   };
 
-  renderControls(state.tool?.settings || [], $('#sideControls'), state.settings, (key, val) => {
-    state.settings[key] = val;
-    if (key === 'quality') document.getElementById('qualityVal').textContent = val + '%';
-    if (state.debounceTimer) clearTimeout(state.debounceTimer);
-    state.debounceTimer = setTimeout(() => { if (state.bitmap) crop(); }, 400);
+  // renderControls(container, schema, values, opts) — the old call passed
+  // (schema, container, values, callback) and threw "schema is not iterable" at boot.
+  renderControls($('#sideControls'), state.tool?.settings || [], state.settings, {
+    onChange: (key, val) => { state.settings[key] = val; scheduleRender(cropRender); },
   });
 
   $('#fileInput').addEventListener('change', (e) => {
@@ -313,66 +359,22 @@ async function boot() {
     if (e.dataTransfer.files[0]) loadFile(e.dataTransfer.files[0]);
   });
 
-  $('#runBtn').addEventListener('click', crop);
+  $('#runBtn').addEventListener('click', cropRender);
   $('#downloadBtn').addEventListener('click', download);
   $('#resetBtn').addEventListener('click', () => {
     state.settings = { left: 0, top: 0, right: 100, bottom: 100, format: 'png', quality: 92 };
     state.aspectLocked = false;
-    loadSettingsUI();
-    if (state.bitmap) crop();
+    hydrateControls();
+    if (state.bitmap) cropRender();
   });
 
-  // Wire up sliders
-  ['left', 'top', 'right', 'bottom'].forEach(key => {
-    document.getElementById(key + 'Slider').addEventListener('input', (e) => {
-      state.settings[key] = Number(e.target.value);
-      document.getElementById(key + 'Val').textContent = state.settings[key] + '%';
-      if (state.debounceTimer) clearTimeout(state.debounceTimer);
-      state.debounceTimer = setTimeout(() => { if (state.bitmap) crop(); }, 400);
-    });
-  });
+  // The rest of the sidebar is schema-driven, so only these two static selects
+  // need explicit wiring. Every lookup is optional — a missing element cannot break boot.
+  const on = (id, ev, fn) => document.getElementById(id)?.addEventListener(ev, fn);
+  on('formatSelect', 'change', (e) => { state.settings.format = e.target.value; scheduleRender(cropRender); });
+  on('maxDimSelect', 'change', (e) => { state.settings.maxDim = e.target.value; scheduleRender(cropRender); });
+  hydrateControls();
 
-  document.getElementById('formatSelect').addEventListener('change', (e) => {
-    state.settings.format = e.target.value;
-    if (state.bitmap) crop();
-  });
-  document.getElementById('qualitySlider').addEventListener('input', (e) => {
-    state.settings.quality = Number(e.target.value);
-    document.getElementById('qualityVal').textContent = state.settings.quality + '%';
-    if (state.debounceTimer) clearTimeout(state.debounceTimer);
-    state.debounceTimer = setTimeout(() => { if (state.bitmap) crop(); }, 400);
-  });
-
-  // Aspect ratio preset buttons
-  const presets = [
-    { name: 'free', w: 1, h: 1, label: 'cr.preset.free', labelBn: 'cr.preset.freeBn' },
-    { name: '1:1', w: 1, h: 1, label: 'cr.preset.square', labelBn: 'cr.preset.squareBn' },
-    { name: '4:3', w: 4, h: 3, label: 'cr.preset.4x3', labelBn: 'cr.preset.4x3Bn' },
-    { name: '3:2', w: 3, h: 2, label: 'cr.preset.3x2', labelBn: 'cr.preset.3x2Bn' },
-    { name: '16:9', w: 16, h: 9, label: 'cr.preset.16x9', labelBn: 'cr.preset.16x9Bn' },
-  ];
-  const presetRow = document.getElementById('presetRow');
-  presets.forEach(p => {
-    const btn = document.createElement('button');
-    btn.className = 'iconbtn';
-    btn.textContent = p.name;
-    btn.title = t(p.label);
-    btn.addEventListener('click', () => {
-      if (p.name === 'free') {
-        state.aspectLocked = false;
-        // Reset to full image
-        state.settings.left = 0;
-        state.settings.top = 0;
-        state.settings.right = 100;
-        state.settings.bottom = 100;
-        loadSettingsUI();
-        crop();
-      } else {
-        applyAspect(p.name, p.w, p.h);
-      }
-    });
-    presetRow.appendChild(btn);
-  });
   // Batch controls
   $('#batchRunBtn').addEventListener('click', async () => {
     batch.mode = 'crop';
@@ -393,3 +395,5 @@ async function boot() {
     downloadBatchZip('crop-batch.zip');
   });
 }
+
+boot().catch((e) => { console.error(e); toast('Failed to load tool', 'err'); });

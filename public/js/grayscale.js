@@ -6,6 +6,40 @@ import { batch, resetBatch, renderBatchGrid, runBatch, downloadBatchZip, loadBat
 
 const $ = (sel, root = document) => root.querySelector(sel);
 
+/* Translate the static markup and restore the saved theme. Until now every tool page
+   fetched Bengali strings but only the dynamic controls were ever translated. */
+function sweepI18n() {
+  for (const el of document.querySelectorAll('[data-i18n]')) {
+    const key = el.dataset.i18n;
+    const text = t(key);
+    if (text !== key) el.textContent = text;
+  }
+  for (const el of document.querySelectorAll('[data-i18n-aria]')) el.setAttribute('aria-label', t(el.dataset.i18nAria));
+}
+function bootChrome() {
+  store.loadAll();
+  setLang(store.getGlobal('lang') || 'en');
+  document.documentElement.dataset.theme = store.getGlobal('theme') === 'dark' ? 'dark' : 'light';
+  sweepI18n();
+  const langBtn = $('#langBtn');
+  if (langBtn) {
+    langBtn.textContent = getLang() === 'bn' ? 'EN' : 'বাং';
+    langBtn.addEventListener('click', () => {
+      store.setGlobal('lang', getLang() === 'bn' ? 'en' : 'bn');
+      location.reload();
+    });
+  }
+  const themeBtn = $('#themeBtn');
+  if (themeBtn) {
+    themeBtn.addEventListener('click', () => {
+      const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+      store.setGlobal('theme', next);
+      document.documentElement.dataset.theme = next;
+    });
+  }
+  store.registerSW();
+}
+
 const state = {
   registry: null,
   tool: null,
@@ -32,7 +66,14 @@ function toast(msg, kind) {
   setTimeout(() => el.remove(), 3600);
 }
 function setStatus(key, vars) {
-  $('#statusLine').textContent = t(key, vars);
+  const msg = t(key, vars);
+  const el = document.getElementById('statusLine');
+  if (el) el.textContent = msg;
+  return msg;
+}
+/** Status line + a toast, so a change is never silent. */
+function notifyStatus(key, vars) {
+  toast(setStatus(key, vars), 'ok');
 }
 function setProgress(pct) {
   const bar = $('#progress > div');
@@ -58,10 +99,10 @@ async function loadFile(file) {
   document.getElementById('viewOriginal').classList.remove('hidden');
   document.getElementById('workspace').classList.remove('hidden');
   document.getElementById('downloadBtn').classList.add('hidden');
-  setStatus('idle');
+  setStatus('status.idle');
   setProgress(100);
 
-  convert();
+  convertRender();
 }
 
 async function loadFiles(fileList) {
@@ -74,16 +115,16 @@ async function loadFiles(fileList) {
   }
   // Batch mode
   const items = await loadBatchFiles(files, (item) => {
-    renderBatchGrid($('#batchGrid'), { ext: 'compress' });
+    renderBatchGrid($('#batchGrid'), { ext: 'png' });
   });
   if (!items.length) return;
   state.batchMode = true;
   $('#dropzone').classList.add('hidden');
   $('#workspace').classList.add('hidden');
   $('#batchPanel').classList.remove('hidden');
-  renderBatchGrid($('#batchGrid'), { ext: 'compress' });
+  renderBatchGrid($('#batchGrid'), { ext: 'png' });
   setStatus('gs.batchLoaded', { n: items.length });
-  toast(t('gs.batchLoaded', { n: items.length }), 'ok');
+  notifyStatus('gs.batchLoaded', { n: items.length });
 }
 
 function formatBytes(bytes, decimals = 1) {
@@ -96,7 +137,7 @@ function formatBytes(bytes, decimals = 1) {
 }
 
 /* ---------------------------------------------------------- convert (canvas grayscale) */
-function convert() {
+function convertRender() {
   if (!state.bitmap) return;
   state.busy = true;
   $('#runBtn').disabled = true;
@@ -157,7 +198,7 @@ function convert() {
     setProgress(90);
 
     // Encode
-    const mime = s.format === 'webp' ? 'image/webp' : 'image/png';
+    const mime = s.format === 'webp' ? 'image/webp' : (s.format === 'jpeg' ? 'image/jpeg' : 'image/png');
     const quality = s.format === 'jpeg' ? (s.quality / 100) : undefined;
 
     cv.toBlob((blob) => {
@@ -169,18 +210,16 @@ function convert() {
       document.getElementById('downloadBtn').classList.remove('hidden');
 
       const saving = ((state.origFile.size - blob.size) / state.origFile.size * 100);
-      document.getElementById('savingLabel').textContent =
-        t('gs.saving', { pct: Math.round(saving) });
+      { const _sl = document.getElementById('savingLabel'); if (_sl) _sl.textContent = t('gs.saving', { pct: Math.round(saving) }); }
 
       const ms = Math.round(performance.now() - t0);
       setStatus('gs.done', { ms });
       setProgress(100);
-      toast(t('gs.done'), 'ok');
     }, mime, quality);
 
   } catch (err) {
     console.error(err);
-    setStatus('error');
+    setStatus('status.error');
     toast(err.message || 'Conversion failed', 'err');
   } finally {
     state.busy = false;
@@ -210,13 +249,13 @@ async function processBatchItem(item, onProgress) {
 
   onProgress(30);
 
-  const mime = s.format === 'webp' ? 'image/webp' : 'image/compress';
+  const mime = s.format === 'webp' ? 'image/webp' : (s.format === 'jpeg' ? 'image/jpeg' : 'image/png');
   const quality = s.format === 'jpeg' ? (s.quality / 100) : undefined;
 
   return new Promise((resolve) => {
     cv.toBlob((blob) => {
       const blobUrl = URL.createObjectURL(blob);
-      const ext = s.format === 'webp' ? 'webp' : 'compress';
+      const ext = s.format === 'webp' ? 'webp' : (s.format === 'jpeg' ? 'jpg' : 'png');
       resolve({
         blobUrl,
         downloadName: item.name.replace(/\.[a-z]+$/i, '') + '-processed.' + ext,
@@ -229,7 +268,7 @@ async function processBatchItem(item, onProgress) {
 function download() {
   if (!state.outBlob) return;
   const url = URL.createObjectURL(state.outBlob);
-  const ext = state.settings.format === 'webp' ? 'webp' : 'png';
+  const ext = state.settings.format === 'webp' ? 'webp' : (state.settings.format === 'jpeg' ? 'jpg' : 'png');
   const a = document.createElement('a');
   a.href = url;
   a.download = 'grayscale-' + Date.now() + '.' + ext;
@@ -242,23 +281,31 @@ function download() {
 /* ---------------------------------------------------------- settings */
 function loadSettings() {
   const s = state.settings;
-  document.getElementById('modeSelect').value = s.mode;
-  document.getElementById('invertToggle').checked = s.invert;
-  document.getElementById('formatSelect').value = s.format;
-  document.getElementById('qualitySlider').value = s.quality;
-  document.getElementById('qualityVal').textContent = s.quality + '%';
-  document.getElementById('maxDimSelect').value = s.maxDim;
+  { const _el = document.getElementById('modeSelect'); if (_el) _el.value = s.mode; }
+  { const _el = document.getElementById('invertToggle'); if (_el) _el.checked = s.invert; }
+  { const _el = document.getElementById('formatSelect'); if (_el) _el.value = s.format; }
+  { const _el = document.getElementById('qualitySlider'); if (_el) _el.value = s.quality; }
+  { const _el = document.getElementById('qualityVal'); if (_el) _el.textContent = s.quality + '%'; }
+  { const _el = document.getElementById('maxDimSelect'); if (_el) _el.value = s.maxDim; }
 }
 
 /* ---------------------------------------------------------- keyboard shortcuts */
 window.addEventListener('keydown', (e) => {
   if (e.target.tagName === 'INPUT' && e.target.type === 'text') return;
-  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); convert(); }
+  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); convertRender(); }
   if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); $('#downloadBtn').click(); }
 });
 
+/* ---------------------------------------------------------- debounced re-render */
+function scheduleRender(fn) {
+  if (!state.bitmap) return;
+  if (state.debounceTimer) clearTimeout(state.debounceTimer);
+  state.debounceTimer = setTimeout(fn, 350);
+}
+
 /* ---------------------------------------------------------- boot */
 async function boot() {
+  bootChrome();
   state.registry = await store.getRegistry();
   const tool = state.registry.tools.find(t => t.id === 'grayscale');
   state.tool = tool || null;
@@ -274,11 +321,10 @@ async function boot() {
     maxDim: 'original',
   };
 
-  renderControls(state.tool?.settings || [], $('#sideControls'), state.settings, (key, val) => {
-    state.settings[key] = val;
-    if (key === 'quality') document.getElementById('qualityVal').textContent = val + '%';
-    if (state.debounceTimer) clearTimeout(state.debounceTimer);
-    state.debounceTimer = setTimeout(() => { if (state.bitmap) convert(); }, 400);
+  // renderControls(container, schema, values, opts) — the old call passed
+  // (schema, container, values, callback) and threw "schema is not iterable" at boot.
+  renderControls($('#sideControls'), state.tool?.settings || [], state.settings, {
+    onChange: (key, val) => { state.settings[key] = val; scheduleRender(convertRender); },
   });
 
   $('#fileInput').addEventListener('change', (e) => {
@@ -296,49 +342,33 @@ async function boot() {
     if (e.dataTransfer.files[0]) loadFile(e.dataTransfer.files[0]);
   });
 
-  $('#runBtn').addEventListener('click', convert);
+  $('#runBtn').addEventListener('click', convertRender);
   $('#downloadBtn').addEventListener('click', download);
   $('#resetBtn').addEventListener('click', () => {
     state.settings = { mode: 'luminance', invert: false, format: 'png', quality: 92, maxDim: 'original' };
     loadSettings();
-    if (state.bitmap) convert();
+    if (state.bitmap) convertRender();
   });
 
-  // Wire up controls
-  document.getElementById('modeSelect').addEventListener('change', (e) => {
-    state.settings.mode = e.target.value;
-    if (state.bitmap) convert();
-  });
-  document.getElementById('invertToggle').addEventListener('change', (e) => {
-    state.settings.invert = e.target.checked;
-    if (state.bitmap) convert();
-  });
-  document.getElementById('formatSelect').addEventListener('change', (e) => {
-    state.settings.format = e.target.value;
-    if (state.bitmap) convert();
-  });
-  document.getElementById('qualitySlider').addEventListener('input', (e) => {
-    state.settings.quality = Number(e.target.value);
-    document.getElementById('qualityVal').textContent = state.settings.quality + '%';
-    if (state.debounceTimer) clearTimeout(state.debounceTimer);
-    state.debounceTimer = setTimeout(() => { if (state.bitmap) convert(); }, 400);
-  });
-  document.getElementById('maxDimSelect').addEventListener('change', (e) => {
-    state.settings.maxDim = e.target.value;
-    if (state.bitmap) convert();
-  });
+  // The rest of the sidebar is schema-driven, so only these two static selects
+  // need explicit wiring. Every lookup is optional — a missing element cannot break boot.
+  const on = (id, ev, fn) => document.getElementById(id)?.addEventListener(ev, fn);
+  on('formatSelect', 'change', (e) => { state.settings.format = e.target.value; scheduleRender(convertRender); });
+  on('maxDimSelect', 'change', (e) => { state.settings.maxDim = e.target.value; scheduleRender(convertRender); });
+  loadSettings();
+
   // Batch controls
   $('#batchRunBtn').addEventListener('click', async () => {
     batch.mode = 'grayscale';
     batch.processFn = processBatchItem;
     batch.onProgress = (item, pct) => {
-      renderBatchGrid($('#batchGrid'), { ext: 'compress' });
+      renderBatchGrid($('#batchGrid'), { ext: 'png' });
       document.getElementById('batchProgress').textContent = item.name + ': ' + Math.round(pct) + '%';
     };
     batch.onComplete = (ok, total) => {
       document.getElementById('batchProgress').textContent = t('gs.batchDone', { ok, total });
       $('#batchZipBtn').classList.remove('hidden');
-      renderBatchGrid($('#batchGrid'), { ext: 'compress' });
+      renderBatchGrid($('#batchGrid'), { ext: 'png' });
     };
     await runBatch();
   });
@@ -347,3 +377,5 @@ async function boot() {
     downloadBatchZip('grayscale-batch.zip');
   });
 }
+
+boot().catch((e) => { console.error(e); toast('Failed to load tool', 'err'); });

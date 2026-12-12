@@ -1,0 +1,19 @@
+/* Tools AI — roadmap page styles (moved out of an inline <style> block) */
+.rm-section { margin: 26px 0 8px; }
+.rm-section h2 { font-size: 19px; margin: 0 0 4px; display: flex; align-items: center; gap: 10px; }
+.rm-section p.sub { color: var(--muted); margin: 0 0 14px; font-size: 13.5px; }
+.rm-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.rm-item {
+  background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 12px 14px; display: flex; gap: 12px; align-items: flex-start; box-shadow: var(--shadow);
+}
+.rm-item .dot { width: 9px; height: 9px; border-radius: 50%; margin-top: 6px; flex: none; }
+.rm-item.done .dot { background: var(--ok); }
+.rm-item.soon .dot { background: var(--warn-fg, #b45309); }
+.rm-item.soon .what { opacity: .85; }
+.rm-item.now .dot { background: var(--accent-2); }
+.rm-item.later .dot { background: var(--muted); }
+.rm-item .cat { font-size: 11px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; color: var(--muted); }
+.rm-item .what { font-size: 14px; }
+.rm-item .why { font-size: 12.5px; color: var(--muted); }
+.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 22px; }

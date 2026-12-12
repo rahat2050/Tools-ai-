@@ -4,6 +4,40 @@ import * as store from './store.js';
 import { renderControls } from './controls.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
+
+/* Translate the static markup and restore the saved theme. Until now every tool page
+   fetched Bengali strings but only the dynamic controls were ever translated. */
+function sweepI18n() {
+  for (const el of document.querySelectorAll('[data-i18n]')) {
+    const key = el.dataset.i18n;
+    const text = t(key);
+    if (text !== key) el.textContent = text;
+  }
+  for (const el of document.querySelectorAll('[data-i18n-aria]')) el.setAttribute('aria-label', t(el.dataset.i18nAria));
+}
+function bootChrome() {
+  store.loadAll();
+  setLang(store.getGlobal('lang') || 'en');
+  document.documentElement.dataset.theme = store.getGlobal('theme') === 'dark' ? 'dark' : 'light';
+  sweepI18n();
+  const langBtn = $('#langBtn');
+  if (langBtn) {
+    langBtn.textContent = getLang() === 'bn' ? 'EN' : 'বাং';
+    langBtn.addEventListener('click', () => {
+      store.setGlobal('lang', getLang() === 'bn' ? 'en' : 'bn');
+      location.reload();
+    });
+  }
+  const themeBtn = $('#themeBtn');
+  if (themeBtn) {
+    themeBtn.addEventListener('click', () => {
+      const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+      store.setGlobal('theme', next);
+      document.documentElement.dataset.theme = next;
+    });
+  }
+  store.registerSW();
+}
 const MODEL_S = 1024;
 const MAX_BATCH = 12;
 
@@ -33,7 +67,14 @@ function toast(msg, kind) {
   setTimeout(() => el.remove(), 3600);
 }
 function setStatus(key, vars) {
-  $('#statusLine').textContent = t(key, vars);
+  const msg = t(key, vars);
+  const el = document.getElementById('statusLine');
+  if (el) el.textContent = msg;
+  return msg;
+}
+/** Status line + a toast, so a change is never silent. */
+function notifyStatus(key, vars) {
+  toast(setStatus(key, vars), 'ok');
 }
 function setProgress(pct) {
   const bar = $('#progress > div');
@@ -68,7 +109,7 @@ async function loadFile(file) {
   document.getElementById('workspace').classList.remove('hidden');
   document.getElementById('downloadBtn').classList.add('hidden');
   document.getElementById('modelNotice').classList.add('hidden');
-  setStatus('idle');
+  setStatus('status.idle');
   setProgress(0);
   checkModelAvailable();
 }
@@ -142,10 +183,9 @@ async function runBlur() {
     const ms = Math.round(performance.now() - t0);
     setStatus('fb.done', { ms });
     setProgress(100);
-    toast(t('fb.done'), 'ok');
   } catch (err) {
     console.error(err);
-    setStatus('error');
+    setStatus('status.error');
     toast(err.message || 'Blur failed', 'err');
   } finally {
     state.busy = false;
@@ -158,8 +198,8 @@ function loadSettings() {
   const s = state.settings;
   $('#detectFaces').checked = s.detectFaces;
   $('#detectPlates').checked = s.detectPlates;
-  document.getElementById('blurStrength').value = s.blurStrength;
-  document.getElementById('blurStrengthVal').textContent = s.blurStrength + 'px';
+  { const _el = document.getElementById('blurStrength'); if (_el) _el.value = s.blurStrength; }
+  { const _el = document.getElementById('blurStrengthVal'); if (_el) _el.textContent = s.blurStrength + 'px'; }
 }
 
 /* ---------------------------------------------------------- compare slider */
@@ -238,12 +278,32 @@ function download() {
 
 /* ---------------------------------------------------------- boot */
 async function boot() {
+  bootChrome();
   state.registry = await store.getRegistry();
   const tool = state.registry.tools.find(t => t.id === 'face-blur');
   state.tool = tool || null;
   document.getElementById('toolName').textContent = tool?.name || 'Face / Plate Blur';
   document.getElementById('toolDesc').textContent = tool?.description || '';
   document.title = `${tool?.name || 'Face / Plate Blur'} — ${t('nav.tools')}`;
+
+  // The tool is registered as `planned` because the detector model is not shipped yet.
+  // Say so on the page instead of letting the user upload and wait for a 400.
+  if (state.tool && state.tool.status !== 'available') {
+    const notice = document.getElementById('toolDesc');
+    if (notice) {
+      const warn = document.createElement('span');
+      warn.className = 'badge soon';
+      warn.style.marginLeft = '8px';
+      warn.textContent = t('tools.soon');
+      notice.appendChild(warn);
+    }
+    const dz = $('#dropzone');
+    if (dz) {
+      dz.setAttribute('aria-disabled', 'true');
+      dz.insertAdjacentHTML('beforeend',
+        '<p class="sub" style="margin-top:8px">' + t('fb.notReady') + '</p>');
+    }
+  }
 
   // Default settings
   state.settings = {
@@ -252,9 +312,9 @@ async function boot() {
     blurStrength: 25,
   };
 
-  renderControls(state.tool?.settings || [], $('#sideControls'), state.settings, (key, val) => {
-    state.settings[key] = val;
-    if (key === 'blurStrength') document.getElementById('blurStrengthVal').textContent = val + 'px';
+  // renderControls(container, schema, values, opts)
+  renderControls($('#sideControls'), state.tool?.settings || [], state.settings, {
+    onChange: (key, val) => { state.settings[key] = val; },
   });
 
   $('#detectFaces').addEventListener('change', (e) => { state.settings.detectFaces = e.target.checked; });
@@ -292,7 +352,7 @@ async function boot() {
     if (health.models && health.models.includes('yunet')) {
       $('#modelNotice').classList.add('hidden');
       $('#runBtn').disabled = false;
-      setStatus('idle');
+      setStatus('status.idle');
     }
   } catch {}
 }

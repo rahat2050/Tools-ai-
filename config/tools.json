@@ -451,14 +451,15 @@
           "type": "slider",
           "label": "Export quality",
           "labelBn": "এক্সপোর্ট কোয়ালিটি",
-          "default": 0.92,
-          "min": 0.5,
-          "max": 1,
-          "step": 0.01,
-          "hint": "Applies to JPEG.",
+          "default": 92,
+          "min": 10,
+          "max": 100,
+          "step": 1,
+          "hint": "Applies to JPEG/WebP output.",
           "hintBn": "শুধু JPEG-এর জন্য প্রযোজ্য।"
         }
-      ]
+      ],
+      "page": "/tools/id-photo.html"
     },
     {
       "id": "upscale",
@@ -496,17 +497,18 @@
           "hint": "Input is capped before 4× upscale; output = input × 4.",
           "hintBn": "ইনপুট ক্যাপ করা হয় ৪× আপস্কেলের আগে; আউটপুট = ইনপুট × ৪।"
         }
-      ]
+      ],
+      "page": "/tools/upscale.html"
     },
     {
       "id": "face-blur",
-      "status": "available",
+      "status": "planned",
       "page": "/tools/face-blur.html",
       "icon": "🙈",
       "name": "Face / Plate Blur",
       "nameBn": "মুখ / প্লেট ব্লার",
-      "description": "Detect and blur faces or license plates before sharing photos. Requires yunet.onnx model in /v1/ to run.",
-      "descriptionBn": "শেয়ার করার আগে মুখ বা লাইসেন্স প্লেট ব্লার। চলে যাওয়ার জন্য /v1/-এ yunet.onnx মডেল প্রয়োজন।",
+      "description": "Blur faces and license plates before sharing. UI and server endpoint are built; detection needs yunet.onnx in /v1/.",
+      "descriptionBn": "শেয়ার করার আগে মুখ ও নম্বর প্লেট ব্লার করুন। UI ও সার্ভার এন্ডপয়েন্ট তৈরি; ডিটেকশনের জন্য /v1/ এ yunet.onnx দরকার।",
       "tags": [
         "image",
         "privacy"

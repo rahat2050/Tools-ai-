@@ -1,6 +1,8 @@
 .git
+.gitignore
 .github
 .cache
 node_modules
 *.log
 .DS_Store
+docs
