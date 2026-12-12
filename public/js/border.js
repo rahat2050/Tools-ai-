@@ -6,6 +6,40 @@ import { batch, resetBatch, renderBatchGrid, runBatch, downloadBatchZip, loadBat
 
 const $ = (sel, root = document) => root.querySelector(sel);
 
+/* Translate the static markup and restore the saved theme. Until now every tool page
+   fetched Bengali strings but only the dynamic controls were ever translated. */
+function sweepI18n() {
+  for (const el of document.querySelectorAll('[data-i18n]')) {
+    const key = el.dataset.i18n;
+    const text = t(key);
+    if (text !== key) el.textContent = text;
+  }
+  for (const el of document.querySelectorAll('[data-i18n-aria]')) el.setAttribute('aria-label', t(el.dataset.i18nAria));
+}
+function bootChrome() {
+  store.loadAll();
+  setLang(store.getGlobal('lang') || 'en');
+  document.documentElement.dataset.theme = store.getGlobal('theme') === 'dark' ? 'dark' : 'light';
+  sweepI18n();
+  const langBtn = $('#langBtn');
+  if (langBtn) {
+    langBtn.textContent = getLang() === 'bn' ? 'EN' : 'বাং';
+    langBtn.addEventListener('click', () => {
+      store.setGlobal('lang', getLang() === 'bn' ? 'en' : 'bn');
+      location.reload();
+    });
+  }
+  const themeBtn = $('#themeBtn');
+  if (themeBtn) {
+    themeBtn.addEventListener('click', () => {
+      const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+      store.setGlobal('theme', next);
+      document.documentElement.dataset.theme = next;
+    });
+  }
+  store.registerSW();
+}
+
 const state = {
   registry: null,
   tool: null,
@@ -32,7 +66,14 @@ function toast(msg, kind) {
   setTimeout(() => el.remove(), 3600);
 }
 function setStatus(key, vars) {
-  $('#statusLine').textContent = t(key, vars);
+  const msg = t(key, vars);
+  const el = document.getElementById('statusLine');
+  if (el) el.textContent = msg;
+  return msg;
+}
+/** Status line + a toast, so a change is never silent. */
+function notifyStatus(key, vars) {
+  toast(setStatus(key, vars), 'ok');
 }
 function setProgress(pct) {
   const bar = $('#progress > div');
@@ -58,10 +99,10 @@ async function loadFile(file) {
   document.getElementById('viewOriginal').classList.remove('hidden');
   document.getElementById('workspace').classList.remove('hidden');
   document.getElementById('downloadBtn').classList.add('hidden');
-  setStatus('idle');
+  setStatus('status.idle');
   setProgress(100);
 
-  apply();
+  applyRender();
 }
 
 function formatBytes(bytes, decimals = 1) {
@@ -91,11 +132,11 @@ async function loadFiles(fileList) {
   $('#batchPanel').classList.remove('hidden');
   renderBatchGrid($('#batchGrid'), { ext: 'png' });
   setStatus('bd.batchLoaded', { n: items.length });
-  toast(t('bd.batchLoaded', { n: items.length }), 'ok');
+  notifyStatus('bd.batchLoaded', { n: items.length });
 }
 
 /* ---------------------------------------------------------- apply border (canvas) */
-function apply() {
+function applyRender() {
   if (!state.bitmap) return;
   state.busy = true;
   $('#runBtn').disabled = true;
@@ -111,9 +152,10 @@ function apply() {
 
     const borderW = s.borderWidth || 0;
     const borderColor = s.borderColor || '#ffffff';
-    const rounded = s.rounded === 'true';
-    const radius = s.radius || 0;
-    const inner = s.inner === 'true';
+    const rounded = s.rounded === true || s.rounded === 'true';
+    const radius = Number(s.radius) || 0; // FEATURE GAP: rounded/radius are not applied to the canvas yet
+    void radius;
+    const inner = s.inner === true || s.inner === 'true';
     const innerColor = s.innerColor || '#000000';
     const innerWidth = s.innerWidth || 0;
 
@@ -153,18 +195,16 @@ function apply() {
       document.getElementById('downloadBtn').classList.remove('hidden');
 
       const saving = ((state.origFile.size - blob.size) / state.origFile.size * 100);
-      document.getElementById('savingLabel').textContent =
-        t('bd.saving', { pct: Math.round(saving) });
+      { const _sl = document.getElementById('savingLabel'); if (_sl) _sl.textContent = t('bd.saving', { pct: Math.round(saving) }); }
 
       const ms = Math.round(performance.now() - t0);
       setStatus('bd.done', { ms });
       setProgress(100);
-      toast(t('bd.done'), 'ok');
     }, mime, quality);
 
   } catch (err) {
     console.error(err);
-    setStatus('error');
+    setStatus('status.error');
     toast(err.message || 'Apply failed', 'err');
   } finally {
     state.busy = false;
@@ -189,30 +229,38 @@ function download() {
 /* ---------------------------------------------------------- settings */
 function loadSettings() {
   const s = state.settings;
-  document.getElementById('borderWidthSlider').value = s.borderWidth;
-  document.getElementById('borderWidthVal').textContent = s.borderWidth + 'px';
-  document.getElementById('borderColor').value = s.borderColor;
-  document.getElementById('roundedToggle').checked = s.rounded === 'true';
-  document.getElementById('radiusSlider').value = s.radius;
-  document.getElementById('radiusVal').textContent = s.radius + 'px';
-  document.getElementById('innerToggle').checked = s.inner === 'true';
-  document.getElementById('innerColor').value = s.innerColor;
-  document.getElementById('innerWidthSlider').value = s.innerWidth;
-  document.getElementById('innerWidthVal').textContent = s.innerWidth + 'px';
-  document.getElementById('formatSelect').value = s.format;
-  document.getElementById('qualitySlider').value = s.quality;
-  document.getElementById('qualityVal').textContent = s.quality + '%';
+  { const _el = document.getElementById('borderWidthSlider'); if (_el) _el.value = s.borderWidth; }
+  { const _el = document.getElementById('borderWidthVal'); if (_el) _el.textContent = s.borderWidth + 'px'; }
+  { const _el = document.getElementById('borderColor'); if (_el) _el.value = s.borderColor; }
+  { const _el = document.getElementById('roundedToggle'); if (_el) _el.checked = (s.rounded === true || s.rounded === 'true'); }
+  { const _el = document.getElementById('radiusSlider'); if (_el) _el.value = s.radius; }
+  { const _el = document.getElementById('radiusVal'); if (_el) _el.textContent = s.radius + 'px'; }
+  { const _el = document.getElementById('innerToggle'); if (_el) _el.checked = (s.inner === true || s.inner === 'true'); }
+  { const _el = document.getElementById('innerColor'); if (_el) _el.value = s.innerColor; }
+  { const _el = document.getElementById('innerWidthSlider'); if (_el) _el.value = s.innerWidth; }
+  { const _el = document.getElementById('innerWidthVal'); if (_el) _el.textContent = s.innerWidth + 'px'; }
+  { const _el = document.getElementById('formatSelect'); if (_el) _el.value = s.format; }
+  { const _el = document.getElementById('qualitySlider'); if (_el) _el.value = s.quality; }
+  { const _el = document.getElementById('qualityVal'); if (_el) _el.textContent = s.quality + '%'; }
 }
 
 /* ---------------------------------------------------------- keyboard shortcuts */
 window.addEventListener('keydown', (e) => {
   if (e.target.tagName === 'INPUT' && e.target.type === 'text') return;
-  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); apply(); }
+  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); applyRender(); }
   if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); $('#downloadBtn').click(); }
 });
 
+/* ---------------------------------------------------------- debounced re-render */
+function scheduleRender(fn) {
+  if (!state.bitmap) return;
+  if (state.debounceTimer) clearTimeout(state.debounceTimer);
+  state.debounceTimer = setTimeout(fn, 350);
+}
+
 /* ---------------------------------------------------------- boot */
 async function boot() {
+  bootChrome();
   state.registry = await store.getRegistry();
   const tool = state.registry.tools.find(t => t.id === 'border');
   state.tool = tool || null;
@@ -232,14 +280,10 @@ async function boot() {
     quality: 92,
   };
 
-  renderControls(state.tool?.settings || [], $('#sideControls'), state.settings, (key, val) => {
-    state.settings[key] = val;
-    if (key === 'borderWidth') document.getElementById('borderWidthVal').textContent = val + 'px';
-    if (key === 'radius') document.getElementById('radiusVal').textContent = val + 'px';
-    if (key === 'innerWidth') document.getElementById('innerWidthVal').textContent = val + 'px';
-    if (key === 'quality') document.getElementById('qualityVal').textContent = val + '%';
-    if (state.debounceTimer) clearTimeout(state.debounceTimer);
-    state.debounceTimer = setTimeout(() => { if (state.bitmap) apply(); }, 400);
+  // renderControls(container, schema, values, opts) — the old call passed
+  // (schema, container, values, callback) and threw "schema is not iterable" at boot.
+  renderControls($('#sideControls'), state.tool?.settings || [], state.settings, {
+    onChange: (key, val) => { state.settings[key] = val; scheduleRender(applyRender); },
   });
 
   $('#fileInput').addEventListener('change', (e) => {
@@ -257,7 +301,7 @@ async function boot() {
     if (e.dataTransfer.files[0]) loadFiles(e.dataTransfer.files);
   });
 
-  $('#runBtn').addEventListener('click', apply);
+  $('#runBtn').addEventListener('click', applyRender);
   $('#downloadBtn').addEventListener('click', download);
   $('#resetBtn').addEventListener('click', () => {
     state.settings = {
@@ -265,54 +309,15 @@ async function boot() {
       inner: 'false', innerColor: '#000000', innerWidth: 0, format: 'png', quality: 92,
     };
     loadSettings();
-    if (state.bitmap) apply();
+    if (state.bitmap) applyRender();
   });
 
-  // Wire up controls
-  document.getElementById('borderWidthSlider').addEventListener('input', (e) => {
-    state.settings.borderWidth = Number(e.target.value);
-    document.getElementById('borderWidthVal').textContent = state.settings.borderWidth + 'px';
-    if (state.debounceTimer) clearTimeout(state.debounceTimer);
-    state.debounceTimer = setTimeout(() => { if (state.bitmap) apply(); }, 400);
-  });
-  document.getElementById('borderColor').addEventListener('input', (e) => {
-    state.settings.borderColor = e.target.value;
-    if (state.bitmap) apply();
-  });
-  document.getElementById('roundedToggle').addEventListener('change', (e) => {
-    state.settings.rounded = e.target.checked ? 'true' : 'false';
-    if (state.bitmap) apply();
-  });
-  document.getElementById('radiusSlider').addEventListener('input', (e) => {
-    state.settings.radius = Number(e.target.value);
-    document.getElementById('radiusVal').textContent = state.settings.radius + 'px';
-    if (state.debounceTimer) clearTimeout(state.debounceTimer);
-    state.debounceTimer = setTimeout(() => { if (state.bitmap) apply(); }, 400);
-  });
-  document.getElementById('innerToggle').addEventListener('change', (e) => {
-    state.settings.inner = e.target.checked ? 'true' : 'false';
-    if (state.bitmap) apply();
-  });
-  document.getElementById('innerColor').addEventListener('input', (e) => {
-    state.settings.innerColor = e.target.value;
-    if (state.bitmap) apply();
-  });
-  document.getElementById('innerWidthSlider').addEventListener('input', (e) => {
-    state.settings.innerWidth = Number(e.target.value);
-    document.getElementById('innerWidthVal').textContent = state.settings.innerWidth + 'px';
-    if (state.debounceTimer) clearTimeout(state.debounceTimer);
-    state.debounceTimer = setTimeout(() => { if (state.bitmap) apply(); }, 400);
-  });
-  document.getElementById('formatSelect').addEventListener('change', (e) => {
-    state.settings.format = e.target.value;
-    if (state.bitmap) apply();
-  });
-  document.getElementById('qualitySlider').addEventListener('input', (e) => {
-    state.settings.quality = Number(e.target.value);
-    document.getElementById('qualityVal').textContent = state.settings.quality + '%';
-    if (state.debounceTimer) clearTimeout(state.debounceTimer);
-    state.debounceTimer = setTimeout(() => { if (state.bitmap) apply(); }, 400);
-  });
+  // The rest of the sidebar is schema-driven, so only these two static selects
+  // need explicit wiring. Every lookup is optional — a missing element cannot break boot.
+  const on = (id, ev, fn) => document.getElementById(id)?.addEventListener(ev, fn);
+  on('formatSelect', 'change', (e) => { state.settings.format = e.target.value; scheduleRender(applyRender); });
+  on('maxDimSelect', 'change', (e) => { state.settings.maxDim = e.target.value; scheduleRender(applyRender); });
+  loadSettings();
 
   // Batch controls
   $('#batchRunBtn').addEventListener('click', async () => {
@@ -342,7 +347,7 @@ async function processBatchItem(item, onProgress) {
 
   const borderW = s.borderWidth || 0;
   const borderColor = s.borderColor || '#ffffff';
-  const inner = s.inner === 'true';
+  const inner = s.inner === true || s.inner === 'true';
   const innerColor = s.innerColor || '#000000';
   const innerWidth = s.innerWidth || 0;
 

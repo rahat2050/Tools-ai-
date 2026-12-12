@@ -5,6 +5,40 @@ import { renderControls } from './controls.js';
 import { makeZip } from './zip.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
+
+/* Translate the static markup and restore the saved theme. Until now every tool page
+   fetched Bengali strings but only the dynamic controls were ever translated. */
+function sweepI18n() {
+  for (const el of document.querySelectorAll('[data-i18n]')) {
+    const key = el.dataset.i18n;
+    const text = t(key);
+    if (text !== key) el.textContent = text;
+  }
+  for (const el of document.querySelectorAll('[data-i18n-aria]')) el.setAttribute('aria-label', t(el.dataset.i18nAria));
+}
+function bootChrome() {
+  store.loadAll();
+  setLang(store.getGlobal('lang') || 'en');
+  document.documentElement.dataset.theme = store.getGlobal('theme') === 'dark' ? 'dark' : 'light';
+  sweepI18n();
+  const langBtn = $('#langBtn');
+  if (langBtn) {
+    langBtn.textContent = getLang() === 'bn' ? 'EN' : 'বাং';
+    langBtn.addEventListener('click', () => {
+      store.setGlobal('lang', getLang() === 'bn' ? 'en' : 'bn');
+      location.reload();
+    });
+  }
+  const themeBtn = $('#themeBtn');
+  if (themeBtn) {
+    themeBtn.addEventListener('click', () => {
+      const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+      store.setGlobal('theme', next);
+      document.documentElement.dataset.theme = next;
+    });
+  }
+  store.registerSW();
+}
 const MODEL_S = 1024;
 const MAX_BATCH = 12;
 
@@ -36,7 +70,14 @@ function toast(msg, kind) {
   setTimeout(() => el.remove(), 3600);
 }
 function setStatus(key, vars) {
-  $('#statusLine').textContent = t(key, vars);
+  const msg = t(key, vars);
+  const el = document.getElementById('statusLine');
+  if (el) el.textContent = msg;
+  return msg;
+}
+/** Status line + a toast, so a change is never silent. */
+function notifyStatus(key, vars) {
+  toast(setStatus(key, vars), 'ok');
 }
 function setProgress(pct) {
   const bar = $('#progress > div');
@@ -47,6 +88,8 @@ function setProgress(pct) {
 }
 
 /* ---------------------------------------------------------- environment */
+/** Threaded WASM needs SharedArrayBuffer, which needs cross-origin isolation.
+ *  Hidden iframe previews are usually NOT isolated, so this is checked, not assumed. */
 function localCapable() {
   return typeof SharedArrayBuffer !== 'undefined' && !!globalThis.crossOriginIsolated;
 }
@@ -156,7 +199,6 @@ async function inferMask(bitmap, onProgress) {
     } catch (err) {
       if (mode === 'local') throw err;
       console.warn('local inference failed, falling back to server:', err);
-      toast(t('rb.status.fallback'));
       usedMode = 'server';
     }
   }
@@ -503,7 +545,7 @@ async function loadFiles(fileList) {
   state.batch.items = items;
   $('#dropzone').classList.add('hidden');
   renderBatch();
-  if (items.length) toast(t('rb.batch.loaded', { n: items.length }), 'ok');
+  if (items.length) notifyStatus('rb.batch.loaded', { n: items.length });
 }
 function installImage(bmp) {
   state.bitmap = bmp;
@@ -530,9 +572,7 @@ function installImage(bmp) {
 
 /* ---------------------------------------------------------- boot */
 async function boot() {
-  store.loadAll();
-  document.documentElement.dataset.theme = store.getGlobal('theme') === 'dark' ? 'dark' : 'light';
-  setLang(store.getGlobal('lang') || 'en');
+  bootChrome();
 
   $('#langBtn').textContent = getLang() === 'bn' ? 'EN' : 'বাং';
   $('#langBtn').addEventListener('click', () => {
@@ -605,7 +645,6 @@ async function boot() {
     for (const item of e.clipboardData?.items || []) {
       if (item.type.startsWith('image/')) {
         loadFiles([item.getAsFile()]);
-        toast(t('rb.paste'), 'ok');
         break;
       }
     }

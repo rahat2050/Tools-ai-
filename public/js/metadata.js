@@ -2,8 +2,43 @@
 import { t, pick, setLang, getLang } from './i18n.js';
 import * as store from './store.js';
 import { renderControls } from './controls.js';
+import { makeZip } from './zip.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
+
+/* Translate the static markup and restore the saved theme. Until now every tool page
+   fetched Bengali strings but only the dynamic controls were ever translated. */
+function sweepI18n() {
+  for (const el of document.querySelectorAll('[data-i18n]')) {
+    const key = el.dataset.i18n;
+    const text = t(key);
+    if (text !== key) el.textContent = text;
+  }
+  for (const el of document.querySelectorAll('[data-i18n-aria]')) el.setAttribute('aria-label', t(el.dataset.i18nAria));
+}
+function bootChrome() {
+  store.loadAll();
+  setLang(store.getGlobal('lang') || 'en');
+  document.documentElement.dataset.theme = store.getGlobal('theme') === 'dark' ? 'dark' : 'light';
+  sweepI18n();
+  const langBtn = $('#langBtn');
+  if (langBtn) {
+    langBtn.textContent = getLang() === 'bn' ? 'EN' : 'বাং';
+    langBtn.addEventListener('click', () => {
+      store.setGlobal('lang', getLang() === 'bn' ? 'en' : 'bn');
+      location.reload();
+    });
+  }
+  const themeBtn = $('#themeBtn');
+  if (themeBtn) {
+    themeBtn.addEventListener('click', () => {
+      const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+      store.setGlobal('theme', next);
+      document.documentElement.dataset.theme = next;
+    });
+  }
+  store.registerSW();
+}
 
 const state = {
   registry: null,
@@ -31,7 +66,14 @@ function toast(msg, kind) {
   setTimeout(() => el.remove(), 3600);
 }
 function setStatus(key, vars) {
-  $('#statusLine').textContent = t(key, vars);
+  const msg = t(key, vars);
+  const el = document.getElementById('statusLine');
+  if (el) el.textContent = msg;
+  return msg;
+}
+/** Status line + a toast, so a change is never silent. */
+function notifyStatus(key, vars) {
+  toast(setStatus(key, vars), 'ok');
 }
 function setProgress(pct) {
   const bar = $('#progress > div');
@@ -220,14 +262,13 @@ async function loadFile(file) {
   document.getElementById('viewOriginal')?.classList?.remove?.('hidden');
   document.getElementById('workspace')?.classList?.remove?.('hidden');
   document.getElementById('downloadBtn')?.classList?.add?.('hidden');
-  setStatus('idle');
+  setStatus('status.idle');
   setProgress(100);
   const buf = await file.arrayBuffer();
   state.metadata = parseMetadata(buf, file.name, file.type);
   renderMetadata(state.metadata);
   document.getElementById('downloadBtn')?.classList?.remove?.('hidden');
   setStatus('md.done');
-  toast(t('md.done'), 'ok');
 }
 
 async function loadFiles(fileList) {
@@ -361,6 +402,7 @@ function renderBatchGrid() {
       info.textContent = `${item.meta.format} · ${item.meta.width}×${item.meta.height} · ${formatBytes(item.meta.fileSize)}`;
     }
     card.appendChild(info);
+    if (!item.meta) { container.appendChild(card); continue; }
     const dl = document.createElement('a');
     dl.className = 'iconbtn'; dl.textContent = '↓';
     dl.setAttribute('aria-label', 'Download metadata ' + item.name);
@@ -402,6 +444,7 @@ window.addEventListener('keydown', (e) => {
 
 /* ---------------------------------------------------------- boot */
 async function boot() {
+  bootChrome();
   state.registry = await store.getRegistry();
   const tool = state.registry.tools.find(t => t.id === 'metadata');
   state.tool = tool || null;
@@ -424,6 +467,29 @@ async function boot() {
   });
 
   $('#downloadBtn').addEventListener('click', downloadMeta);
+
+  // Batch controls: the page renders Run all / Download ZIP but nothing was bound to them.
+  document.getElementById('batchRunBtn')?.addEventListener('click', () => {
+    const done = state.batchItems.filter((i) => i.meta);
+    const line = document.getElementById('batchProgress');
+    if (line) line.textContent = t('md.batchDone', { ok: done.length, total: state.batchItems.length });
+    document.getElementById('batchZipBtn')?.classList.toggle('hidden', !done.length);
+  });
+  document.getElementById('batchZipBtn')?.addEventListener('click', () => {
+    const entries = state.batchItems
+      .filter((i) => i.meta)
+      .map((i) => ({
+        name: i.name.replace(/\.[a-z]+$/i, '') + '-metadata.json',
+        data: new TextEncoder().encode(JSON.stringify({ fileName: i.name, ...i.meta }, null, 2)),
+      }));
+    if (!entries.length) return;
+    const blob = new Blob([makeZip(entries)], { type: 'application/zip' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'image-metadata.zip';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  });
 }
 
 boot().catch((e) => { console.error(e); toast('Failed to load tool', 'err'); });

@@ -12,6 +12,47 @@ export const STRINGS = {
     'dash.noFavs': 'No favorite tools yet. Click ★ on a tool to favorite it.',
     'dash.noFavsBn': 'এখনও কোনো প্রিয় টুল নেই। একটি টুলের চিহ্নে ★ ক্লিক করে প্রিয় করুন।',
     'nav.about': 'About',
+    'a11y.skip': 'Skip to main content',
+    'a11y.navMain': 'Main navigation',
+    'a11y.lang': 'Change language',
+    'a11y.theme': 'Change theme',
+    'a11y.upload': 'Upload image',
+    'a11y.progress': 'Progress: {pct}%',
+    'a11y.toast': 'Notification',
+    'telemetry.title': 'পারফরম্যান্স টেলিমেট্রি',
+    'telemetry.enable': 'Collect local performance stats',
+    'telemetry.enableHint': 'Counts and timings stay in this browser. Nothing is uploaded.',
+    'telemetry.noData': 'No telemetry data yet.',
+    'telemetry.reset': 'Reset telemetry data',
+    'telemetry.resetDone': 'Telemetry data reset.',
+    'acct.title': 'অ্যাকাউন্ট',
+    'acct.notSignedIn': 'Not signed in — settings stay in this browser.',
+    'acct.signIn': 'Sign in',
+    'acct.signUp': 'Create account',
+    'acct.signOut': 'Sign out',
+    'acct.signedIn': 'Signed in.',
+    'acct.signedOut': 'Signed out.',
+    'acct.signedInAs': 'Signed in as {username}',
+    'acct.username': 'Username',
+    'acct.password': 'Password',
+    'acct.confirmPassword': 'Confirm password',
+    'acct.currentPassword': 'Current password',
+    'acct.newPassword': 'New password',
+    'acct.changePassword': 'Change password',
+    'acct.backupHint': 'Export an encrypted backup to move your settings to another device.',
+    'acct.exportBackup': 'Export encrypted backup',
+    'acct.importBackup': 'Import encrypted backup',
+    'acct.accountCreated': 'Account created.',
+    'acct.settingsRestored': 'Settings restored.',
+    'fb.modelNotice': 'Face detection needs yunet.onnx in /v1/ — see the notice below.',
+    'cc.batch.title': 'Batch queue',
+    'cc.batch.runAll': 'Run all',
+    'cc.batch.zip': 'Download ZIP',
+    'cc.batchLoaded': '{n} images queued — press Run all.',
+    'cc.batchDone': 'Compressed {ok} of {total} images.',
+    'status.idle': 'Ready.',
+    'status.error': 'Something went wrong.',
+
     'hero.title': 'AI tools that run where you want them to',
     'hero.sub':
       'Every tool below runs inference on a versioned, checksum-verified model. Prefer privacy? Inference happens entirely in your browser. Need raw power? Route it to the server API instead.',
@@ -111,6 +152,7 @@ export const STRINGS = {
     'fb.done': 'Done',
     'fb.processing': 'Blurring faces…',
     'fb.modelNeeded': 'Face detection model required',
+    'fb.notReady': 'Detection model is not installed yet, so uploads cannot be processed on this build.',
     'fb.modelRequired': 'Model required:',
     'fb.modelRequiredDetail': 'The face detection model is not yet installed. Place a yunet.onnx file in /v1/ and restart the server to enable this tool.',
     'fb.detect': 'Detection',
@@ -501,6 +543,7 @@ export const STRINGS = {
     'fb.done': 'সম্পন্ন',
     'fb.processing': 'মুখ ব্লার করা হচ্ছে…',
     'fb.modelNeeded': 'মুখ শনাক্তকরণ মডেল প্রয়োজন',
+    'fb.notReady': 'ডিটেকশন মডেল এখনো ইনস্টল হয়নি, তাই এই বিল্ডে ছবি প্রসেস করা যাবে না।',
     'fb.modelRequired': 'মডেল প্রয়োজন:',
     'fb.modelRequiredDetail': 'মুখ শনাক্তকরণ মডেল এখনও ইনস্টল করা নেই। সার্ভারে /v1/ ডিরেক্টরিতে yunet.onnx ফাইল রেখে সার্ভার রিস্টার্ট করুন।',
     'fb.detect': 'শনাক্তকরণ',
@@ -524,11 +567,13 @@ export const STRINGS = {
     'cc.format.webp': 'WebP',
     'cc.maxDim.original': 'মূল',
     'cc.maxDim.2048': 'সর্বোচ্চ ২০৪৮ পিক্সেল',
+    'cc.batchLoaded': '{n}টি ছবি কিউতে যোগ হয়েছে — Run all চাপুন।',
+    'cc.batchDone': '{total}টির মধ্যে {ok}টি ছবি কমপ্রেস হয়েছে।',
     'cc.maxDim.1024': 'সর্বোচ্চ ১০২৪ পিক্সেল',
     'cc.maxDim.512': 'সর্বোচ্চ ৫১২ পিক্সেল',
     /* Accessibility */
-    'a11y.skip': 'Skip to main content',
-    'a11y.skipBn': 'মुख্যাকাঙ্ক্ষিত বিষয়ে যান',
+    'a11y.skip': 'মূল কনটেন্টে যান',
+    'a11y.skipBn': 'মূল কনটেন্টে যান',
     'a11y.navMain': 'Main navigation',
     'a11y.navMainBn': 'মূল নেভিগেশন',
 
@@ -543,14 +588,14 @@ export const STRINGS = {
     'a11y.progress': 'Progress: {pct}%',
     'a11y.progressBn': 'অগ্রগতি: {pct}%',
     'a11y.toast': 'Notification',
-    'a11y.toastBn': 'সूचना',
+    'a11y.toastBn': 'বিজ্ঞপ্তি',
     'a11y.switchOn': 'Enabled',
     'a11y.switchOnBn': 'চালু',
     'a11y.switchOff': 'Disabled',
     'a11y.switchOffBn': 'বন্ধ',
 
     /* Opt-in performance telemetry */
-    'telemetry.title': 'Performance telemetry',
+    'telemetry.title': 'পারফরম্যান্স টেলিমেট্রি',
     'telemetry.titleBn': 'পারফর্ম্যান্স টেলিমেট্রি',
     'telemetry.enable': 'Send anonymous usage stats',
     'telemetry.enableBn': 'গোপন ব্যবহার পাঠান',
@@ -576,7 +621,7 @@ export const STRINGS = {
     'telemetry.decontaminateRequestsBn': 'ডিকন্টামিনেট অনুরোধ',
 
     /* Accounts */
-    'acct.title': 'Account',
+    'acct.title': 'অ্যাকাউন্ট',
     'acct.titleBn': 'অ্যাকাউন্ট',
     'acct.signIn': 'Sign in',
     'acct.signInBn': 'সাইন ইন করুন',
@@ -807,7 +852,7 @@ export const STRINGS = {
     'flt.batch.zip': 'ZIP ডাউনলোড',
     'flt.batchLoaded': '{n}টি ছবি লোড করা হলো',
     'flt.batchDone': 'ব্যাচ শেষ: {ok}/{total}',
-    'to.title': 'টেক্সট ওভারলேய',
+    'to.title': 'টেক্সট ওভারলে',
     'to.drop': 'একটি ছবি এখানে ড্রপ করুন, ক্লিক করে বেছে নিন, বা ক্লিপবোর্ড থেকে পেস্ট করুন',
     'to.dropHint': 'PNG · JPEG · WebP — আপনার ব্রাউজারে টেক্সট ওভারলேய যোগ করুন',
     'to.apply': 'টেক্সত প্রয়োগ করুন',
@@ -888,6 +933,15 @@ export const STRINGS = {
   },
 };
 
+
+/* The bn block historically stored a few strings only as `XBn`. Normalise so t('X')
+   finds them, instead of silently falling back to English. */
+for (const [key, value] of Object.entries(STRINGS.bn)) {
+  if (key.endsWith('Bn') && STRINGS.bn[key.slice(0, -2)] === undefined) {
+    STRINGS.bn[key.slice(0, -2)] = value;
+  }
+}
+
 export function detectLang() {
   const nav = (navigator.language || 'en').toLowerCase();
   return nav.startsWith('bn') ? 'bn' : 'en';
@@ -906,6 +960,22 @@ export function t(key, vars) {
   if (vars) for (const k of Object.keys(vars)) s = s.replaceAll(`{${k}}`, vars[k]);
   return s;
 }
+/* Aliases used by the standalone page scripts (id-photo / upscale). */
+export async function loadI18n() {
+  const saved = (typeof localStorage !== 'undefined' && localStorage.getItem('toolsai.settings.v1')) || null;
+  let lang = null;
+  try { lang = saved ? JSON.parse(saved).lang : null; } catch {}
+  setLang(lang || detectLang());
+  if (typeof document !== 'undefined') {
+    document.documentElement.lang = current;
+    for (const el of document.querySelectorAll('[data-i18n]')) el.textContent = t(el.dataset.i18n);
+  }
+  return current;
+}
+export function setTheme(theme) {
+  if (typeof document !== 'undefined') document.documentElement.dataset.theme = theme === 'dark' ? 'dark' : 'light';
+}
+
 /** Pick the localized field of an object: obj.name vs obj.nameBn */
 export function pick(obj, field) {
   const bn = obj[field + 'Bn'];

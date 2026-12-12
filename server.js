@@ -16,6 +16,7 @@
  * Run: node server.js   (PORT / THREADS env optional)
  */
 import http from 'node:http';
+import { gzipSync } from 'node:zlib';
 import { createReadStream, existsSync, readFileSync, statSync, writeFileSync, mkdirSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -31,6 +32,8 @@ const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const V1_DIR = path.join(ROOT, 'v1');
 const CACHE_DIR = path.join(ROOT, '.cache');
+const pkg = JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+const VERSION = pkg.version;
 const PORT = Number(process.env.PORT || 3000);
 const HOST = '0.0.0.0';
 const INFER_TIMEOUT_MS = 180_000;
@@ -53,9 +56,71 @@ const MIME = {
   '.map': 'application/json; charset=utf-8',
   '.md': 'text/markdown; charset=utf-8',
   '.txt': 'text/plain; charset=utf-8',
+  '.xml': 'application/xml; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
 };
 
-const stats = { startedAt: Date.now(), requests: 0, inferRequests: 0, inferMsTotal: 0, modelServed: 0, errors: 0 };
+/* Plugin registration mutates what the server is willing to execute, so it is gated:
+   when TOOLS_AI_ADMIN_KEY / ADMIN_KEY is set, callers must send it as `x-admin-key`
+   (or `Authorization: Bearer …`). Unset = open registration, but only from this host
+   (see isLocalRequest), which keeps local development unchanged. */
+const ADMIN_KEY = process.env.TOOLS_AI_ADMIN_KEY || process.env.ADMIN_KEY || '';
+function isLocalRequest(req) {
+  const ip = String(req.socket.remoteAddress || '');
+  return ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1';
+}
+function pluginWriteAllowed(req) {
+  if (!ADMIN_KEY) return isLocalRequest(req);
+  const header = String(req.headers['x-admin-key'] || '');
+  const bearer = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+  return header === ADMIN_KEY || bearer === ADMIN_KEY;
+}
+
+const stats = { startedAt: Date.now(), requests: 0, inferRequests: 0, inferMsTotal: 0, modelServed: 0, errors: 0, rateLimited: 0 };
+
+/* ---- tiny in-memory rate limiter for mutating endpoints (no deps) ---- */
+const RATE_LIMITS = {
+  '/api/infer/remove-bg': { max: 30, windowMs: 60_000 },
+  '/api/infer/upscale': { max: 30, windowMs: 60_000 },
+  '/api/infer/face-blur': { max: 30, windowMs: 60_000 },
+  '/api/infer/remove-bg/batch': { max: 6, windowMs: 60_000 },
+  '/api/fetch-image': { max: 30, windowMs: 60_000 },
+  '/api/plugins/register': { max: 10, windowMs: 60_000 },
+};
+const rateBuckets = new Map(); // key -> { count, resetAt }
+function rateLimitHit(req, pathname) {
+  const rule = RATE_LIMITS[pathname];
+  if (!rule) return false;
+  const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
+  const key = ip + ' ' + pathname;
+  const now = Date.now();
+  const b = rateBuckets.get(key);
+  if (!b || b.resetAt < now) {
+    rateBuckets.set(key, { count: 1, resetAt: now + rule.windowMs });
+    return false;
+  }
+  b.count += 1;
+  if (b.count > rule.max) { stats.rateLimited += 1; return true; }
+  return false;
+}
+setInterval(() => {
+  const now = Date.now();
+  for (const [k, v] of rateBuckets) if (v.resetAt < now) rateBuckets.delete(k);
+}, 120_000).unref();
+
+/** Reject if `promise` takes longer than `ms` (the work itself cannot be cancelled, but the
+ *  request stops waiting and the client gets a real answer instead of a hung socket). */
+function withTimeout(promise, ms, message) {
+  let timer;
+  return Promise.race([
+    promise.finally(() => clearTimeout(timer)),
+    new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(message)), ms);
+      timer.unref?.();
+    }),
+  ]);
+}
+
 const manifest = JSON.parse(readFileSync(path.join(V1_DIR, 'manifest.json'), 'utf8'));
 
 /* ------------------------------------------------------------------ headers */
@@ -217,7 +282,25 @@ const pluginError = (m, code = 400) => Object.assign(new Error(m), { code });
  * in /api/tools and can be executed via /api/infer/plugin/<id>.
  * All plugin tools run on the same verified ISNet-small runtime.
  */
+const PLUGINS_FILE = path.join(CACHE_DIR, 'plugins.json');
 const plugins = new Map(); // id -> { definition, registeredAt }
+/* Load registrations written by an earlier run. */
+try {
+  if (existsSync(PLUGINS_FILE)) {
+    for (const p of JSON.parse(readFileSync(PLUGINS_FILE, 'utf8'))) plugins.set(p.id, p);
+    console.log(`[tools-ai] restored ${plugins.size} plugin registration(s)`);
+  }
+} catch (err) {
+  console.warn('[tools-ai] could not restore plugins:', err.message);
+}
+function savePlugins() {
+  try {
+    mkdirSync(CACHE_DIR, { recursive: true });
+    writeFileSync(PLUGINS_FILE, JSON.stringify(Array.from(plugins.values()), null, 1));
+  } catch (err) {
+    console.warn('[tools-ai] could not persist plugins:', err.message);
+  }
+}
 
 /** Validate and register a plugin tool definition.
  * Returns the normalized tool object or throws a 400 error.
@@ -255,6 +338,7 @@ function registerPlugin(def) {
     registeredAt: new Date().toISOString(),
   };
   plugins.set(def.id, plugin);
+  savePlugins();
   console.log(`[tools-ai] plugin registered: ${def.id}`);
   return plugin;
 }
@@ -1688,7 +1772,20 @@ async function handleInfer(req, res, url) {
     }
   }
   const t0 = Date.now();
-  const f32 = w * h > DIRECT_LIMIT ? await tileInfer(rgba, w, h) : await runMask(rgba, w, h);
+  let f32;
+  try {
+    // INFER_TIMEOUT_MS used to be declared and never used: a stalled tile loop could hold
+    // the queue (and the request) forever. Bound it and answer 504 instead.
+    f32 = await withTimeout(
+      w * h > DIRECT_LIMIT ? tileInfer(rgba, w, h) : runMask(rgba, w, h),
+      INFER_TIMEOUT_MS,
+      'inference timed out',
+    );
+  } catch (err) {
+    stats.errors += 1;
+    console.warn('[tools-ai] infer failed:', err.message);
+    return sendJSON(res, 504, { error: err.message || 'inference failed', timeoutMs: INFER_TIMEOUT_MS });
+  }
   const num = (v, dflt, lo2, hi2) => {
     const n = Number(v);
     return Number.isFinite(n) ? Math.min(hi2, Math.max(lo2, n)) : dflt;
@@ -1987,6 +2084,23 @@ async function handleBatch(req, res) {
   res.end(Buffer.from(zip));
 }
 
+/* Compressible text assets get gzip on the fly (only the small ones: HTML/CSS/JS/JSON/SVG/manifest).
+   Buffers are cached by path+mtime so a hit costs one lookup, not one deflate. */
+const gzipCache = new Map(); // filePath -> { key, buf }
+const COMPRESSIBLE = new Set(['.html', '.css', '.js', '.json', '.svg', '.webmanifest', '.txt', '.xml', '.md']);
+function maybeGzip(req, filePath, ext, st) {
+  if (!COMPRESSIBLE.has(ext) || st.size > 2 * 1024 * 1024) return null;
+  const accept = String(req.headers['accept-encoding'] || '');
+  if (!/\bgzip\b/.test(accept)) return null;
+  const key = `${st.size}-${st.mtimeMs}`;
+  const hit = gzipCache.get(filePath);
+  if (hit && hit.key === key) return hit.buf;
+  const buf = gzipSync(readFileSync(filePath), { level: 6 });
+  gzipCache.set(filePath, { key, buf });
+  if (gzipCache.size > 200) gzipCache.delete(gzipCache.keys().next().value);
+  return buf;
+}
+
 function serveFile(res, filePath, cacheControl) {
   let st;
   try {
@@ -1997,14 +2111,29 @@ function serveFile(res, filePath, cacheControl) {
   if (st.isDirectory()) return null;
   const ext = path.extname(filePath).toLowerCase();
   securityHeaders(res);
-  res.writeHead(200, {
+  const etag = `W/"${st.size}-${st.mtimeMs.toString(36)}"`;
+  const inm = res.req.headers['if-none-match'];
+  if (inm && inm.split(',').map((v) => v.trim()).includes(etag)) {
+    res.writeHead(304, { ETag: etag, 'Cache-Control': cacheControl });
+    return res.end();
+  }
+  const gz = maybeGzip(res.req, filePath, ext, st);
+  const headers = {
     'Content-Type': MIME[ext] || 'application/octet-stream',
-    'Content-Length': st.size,
     'Last-Modified': st.mtime.toUTCString(),
     'Cache-Control': cacheControl,
-    ETag: `W/"${st.size}-${st.mtimeMs.toString(36)}"`,
-  });
+    ETag: etag,
+    Vary: 'Accept-Encoding',
+  };
+  if (gz) {
+    headers['Content-Encoding'] = 'gzip';
+    headers['Content-Length'] = gz.length;
+  } else {
+    headers['Content-Length'] = st.size;
+  }
+  res.writeHead(200, headers);
   if (res.req.method === 'HEAD') return res.end();
+  if (gz) return res.end(gz);
   const stream = createReadStream(filePath);
   stream.on('error', () => res.destroy());
   stream.pipe(res);
@@ -2014,14 +2143,25 @@ function serveFile(res, filePath, cacheControl) {
 const server = http.createServer(async (req, res) => {
   stats.requests += 1;
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
-  const pathname = decodeURIComponent(url.pathname);
+  let pathname;
   try {
+    pathname = decodeURIComponent(url.pathname);
+  } catch {
+    // A malformed escape (e.g. /%zz) used to throw outside the try block and kill the
+    // process. Answer 400 instead — a request bug must never take the service down.
+    stats.errors += 1;
+    return sendJSON(res, 400, { error: 'malformed URL path' });
+  }
+  try {
+    if ((req.method === 'POST' || req.method === 'DELETE') && rateLimitHit(req, url.pathname)) {
+      return sendJSON(res, 429, { error: 'too many requests — slow down', retryAfterSec: 60 });
+    }
     if (req.method === 'GET' || req.method === 'HEAD') {
       if (pathname === '/api/health') {
         return sendJSON(res, 200, {
           ok: true,
           service: 'tools-ai',
-          version: '0.4.0',
+          version: VERSION,
           uptimeSec: Math.round((Date.now() - stats.startedAt) / 1000),
           isolation: { crossOriginIsolatedHint: true },
           engine: engineInfo,
@@ -2063,7 +2203,7 @@ const server = http.createServer(async (req, res) => {
           'Content-Type': 'application/octet-stream',
           'Content-Length': buf.length,
           'Cache-Control': 'public, max-age=604800, immutable',
-          ETag: `W/\"${manifest.models['espcn-x4'].sha256.slice(0, 16)}\"`,
+          ETag: `W/"${manifest.models['espcn-x4'].sha256.slice(0, 16)}"`,
         });
         if (req.method === 'HEAD') return res.end();
         return res.end(buf);
@@ -2095,6 +2235,14 @@ const server = http.createServer(async (req, res) => {
       return sendJSON(res, 200, { plugins: list, count: list.length });
     }
     if (req.method === 'POST' && pathname === '/api/plugins/register') {
+      if (!pluginWriteAllowed(req)) {
+        return sendJSON(res, 403, {
+          error: 'plugin registration is restricted',
+          hint: ADMIN_KEY
+            ? 'send the operator key in x-admin-key'
+            : 'set TOOLS_AI_ADMIN_KEY to enable remote registration',
+        });
+      }
       const body = await readBody(req, 64 * 1024);
       let def;
       try { def = JSON.parse(body.toString('utf8')); } catch { return sendJSON(res, 400, { error: 'invalid JSON body' }); }
@@ -2109,13 +2257,24 @@ const server = http.createServer(async (req, res) => {
     const pluginDel = pathname.match(/^\/api\/plugins\/([a-z0-9-]+)$/);
     if (req.method === 'DELETE' && pluginDel) {
       const id = pluginDel[1];
+      if (!pluginWriteAllowed(req)) return sendJSON(res, 403, { error: 'plugin registration is restricted' });
       if (!plugins.has(id)) return sendJSON(res, 404, { error: `unknown plugin: ${id}` });
       plugins.delete(id);
+      savePlugins();
       return sendJSON(res, 200, { ok: true, id });
     }
     const pluginInfer = pathname.match(/^\/api\/infer\/plugin\/([a-z0-9-]+)$/);
     if (req.method === 'POST' && pluginInfer) {
       return await handlePluginInfer(req, res, url, pluginInfer[1]);
+    }
+
+    if (req.method === 'OPTIONS') {
+      securityHeaders(res);
+      res.writeHead(204, { Allow: 'GET, HEAD, POST, DELETE, OPTIONS' });
+      return res.end();
+    }
+    if (pathname.startsWith('/api/') || pathname.startsWith('/v1/')) {
+      return sendJSON(res, 405, { error: `method ${req.method} not allowed on ${pathname}` });
     }
 
     // static files

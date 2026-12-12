@@ -15,6 +15,13 @@
   --radius: 12px;
   --shadow: 0 1px 2px rgb(16 24 40 / 6%), 0 4px 16px rgb(16 24 40 / 6%);
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  /* status colours (referenced by batch cards, notices and tool pages) */
+  --fg: var(--text);
+  --ok-fg: var(--ok);
+  --err-fg: var(--danger);
+  --warn-fg: var(--warn);
+  --warn-bg: #fef3c7;
+  --muted-bg: var(--panel-2);
 }
 html[data-theme='dark'] {
   --bg: #0e1116;
@@ -27,6 +34,7 @@ html[data-theme='dark'] {
   --accent-2: #5eead4;
   --accent-soft: #2dd4bf1f;
   --shadow: 0 1px 2px rgb(0 0 0 / 40%), 0 8px 24px rgb(0 0 0 / 30%);
+  --warn-bg: #3a2a0c;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; }
@@ -246,7 +254,50 @@ header.site nav a.navlink.active { color: var(--accent); background: var(--accen
 .bstatus { font-size: 11px; font-family: var(--mono); color: var(--muted); }
 .bstatus.done { color: var(--ok); }
 .bstatus.error { color: var(--danger); }
-.bitem .iconbtn { position: absolute; top: 6px; right: 6px; padding: 2px 8px; background: color-mix(in srgb, var(--panel) 85%, transparent); }
+/* shared batch module (public/js/batch.js) — the class names there are batch-item/batch-*
+   while the remove-bg page uses bitem/bmeta/bname/bstatus. Both are styled here, and the
+   old .bitem .iconbtn rule was removed so the per-item download button is no longer
+   absolutely positioned on top of the thumbnail. */
+.batch-item {
+  position: relative; border: 1px solid var(--border); border-radius: 10px; background: var(--panel);
+  overflow: hidden; display: flex; flex-direction: column;
+}
+.batch-item.done { border-color: color-mix(in srgb, var(--ok) 45%, var(--border)); }
+.batch-item.error { border-color: color-mix(in srgb, var(--danger) 45%, var(--border)); }
+.batch-thumb { width: 100%; height: 96px; object-fit: cover; display: block; }
+.batch-meta { padding: 6px 8px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.batch-name { font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.batch-status { font-size: 11px; font-family: var(--mono); color: var(--muted); text-transform: capitalize; }
+
+/* metadata reader */
+.metagrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+.metarow {
+  display: flex; justify-content: space-between; gap: 12px; padding: 7px 10px;
+  border: 1px solid var(--border); border-radius: 8px; background: var(--panel); font-size: 12.5px;
+}
+.metakey { color: var(--muted); }
+.metavalue { font-family: var(--mono); font-size: 12px; text-align: right; word-break: break-word; }
+.metanone { color: var(--muted); font-size: 12.5px; padding: 8px 2px; }
+
+/* side-by-side compare used by the image tools */
+.compare-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+@media (max-width: 720px) { .compare-grid { grid-template-columns: 1fr; } }
+.compare-grid .dim-label { position: absolute; inset: auto auto 8px 8px; font: 600 11px var(--mono); }
+
+/* preview overlays + ID-photo print previews */
+.previewbox .size-badge, .size-badge {
+  position: absolute; right: 8px; bottom: 8px; z-index: 2;
+  font: 600 11.5px var(--mono); color: #fff; background: rgb(8 10 14 / 62%);
+  border-radius: 6px; padding: 2px 7px; backdrop-filter: blur(4px); pointer-events: none;
+}
+.id-preview, .id-sheet { display: block; width: 100%; height: auto; border-radius: 8px; background: #fff; }
+.id-sheet { border: 1px solid var(--border); box-shadow: var(--shadow); }
+/* select styled like the other control inputs when it is not inside .ctl */
+.sel {
+  font: inherit; font-size: 13.5px; color: var(--text); background: var(--panel);
+  border: 1px solid var(--border); border-radius: 8px; padding: 7px 9px; width: 100%;
+}
+
 footer.site { border-top: 1px solid var(--border); padding: 22px 0 34px; color: var(--muted); font-size: 13px; }
 footer.site .wrap { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; }
 .hidden { display: none !important; }
@@ -264,3 +315,8 @@ footer.site .wrap { display: flex; gap: 14px; flex-wrap: wrap; align-items: cent
 .top { display: flex; align-items: center; gap: 8px; }
 .favbtn { font-size: 16px; padding: 4px 8px; line-height: 1; }
 .favbtn.filled { color: var(--danger); filter: drop-shadow(0 0 1px currentColor); }
+
+/* Accessibility: honour the OS "reduce motion" setting. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; }
+}

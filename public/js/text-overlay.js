@@ -6,6 +6,40 @@ import { batch, resetBatch, renderBatchGrid, runBatch, downloadBatchZip, loadBat
 
 const $ = (sel, root = document) => root.querySelector(sel);
 
+/* Translate the static markup and restore the saved theme. Until now every tool page
+   fetched Bengali strings but only the dynamic controls were ever translated. */
+function sweepI18n() {
+  for (const el of document.querySelectorAll('[data-i18n]')) {
+    const key = el.dataset.i18n;
+    const text = t(key);
+    if (text !== key) el.textContent = text;
+  }
+  for (const el of document.querySelectorAll('[data-i18n-aria]')) el.setAttribute('aria-label', t(el.dataset.i18nAria));
+}
+function bootChrome() {
+  store.loadAll();
+  setLang(store.getGlobal('lang') || 'en');
+  document.documentElement.dataset.theme = store.getGlobal('theme') === 'dark' ? 'dark' : 'light';
+  sweepI18n();
+  const langBtn = $('#langBtn');
+  if (langBtn) {
+    langBtn.textContent = getLang() === 'bn' ? 'EN' : 'বাং';
+    langBtn.addEventListener('click', () => {
+      store.setGlobal('lang', getLang() === 'bn' ? 'en' : 'bn');
+      location.reload();
+    });
+  }
+  const themeBtn = $('#themeBtn');
+  if (themeBtn) {
+    themeBtn.addEventListener('click', () => {
+      const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+      store.setGlobal('theme', next);
+      document.documentElement.dataset.theme = next;
+    });
+  }
+  store.registerSW();
+}
+
 const state = {
   registry: null,
   tool: null,
@@ -32,7 +66,14 @@ function toast(msg, kind) {
   setTimeout(() => el.remove(), 3600);
 }
 function setStatus(key, vars) {
-  $('#statusLine').textContent = t(key, vars);
+  const msg = t(key, vars);
+  const el = document.getElementById('statusLine');
+  if (el) el.textContent = msg;
+  return msg;
+}
+/** Status line + a toast, so a change is never silent. */
+function notifyStatus(key, vars) {
+  toast(setStatus(key, vars), 'ok');
 }
 function setProgress(pct) {
   const bar = $('#progress > div');
@@ -58,10 +99,10 @@ async function loadFile(file) {
   document.getElementById('viewOriginal').classList.remove('hidden');
   document.getElementById('workspace').classList.remove('hidden');
   document.getElementById('downloadBtn').classList.add('hidden');
-  setStatus('idle');
+  setStatus('status.idle');
   setProgress(100);
 
-  apply();
+  applyTextRender();
 }
 
 function formatBytes(bytes, decimals = 1) {
@@ -91,11 +132,11 @@ async function loadFiles(fileList) {
   $('#batchPanel').classList.remove('hidden');
   renderBatchGrid($('#batchGrid'), { ext: 'png' });
   setStatus('to.batchLoaded', { n: items.length });
-  toast(t('to.batchLoaded', { n: items.length }), 'ok');
+  notifyStatus('to.batchLoaded', { n: items.length });
 }
 
 /* ---------------------------------------------------------- apply text overlay (canvas) */
-function apply() {
+function applyTextRender() {
   if (!state.bitmap) return;
   state.busy = true;
   $('#runBtn').disabled = true;
@@ -124,7 +165,7 @@ function apply() {
     const color = s.color || '#ffffff';
     const x = (s.x / 100) * w;
     const y = (s.y / 100) * h;
-    const stroke = s.stroke === 'true';
+    const stroke = s.stroke === true || s.stroke === 'true';
     const strokeColor = s.strokeColor || '#000000';
     const strokeWidth = s.strokeWidth || 3;
     const align = s.align || 'center';
@@ -161,18 +202,16 @@ function apply() {
       document.getElementById('downloadBtn').classList.remove('hidden');
 
       const saving = ((state.origFile.size - blob.size) / state.origFile.size * 100);
-      document.getElementById('savingLabel').textContent =
-        t('to.saving', { pct: Math.round(saving) });
+      { const _sl = document.getElementById('savingLabel'); if (_sl) _sl.textContent = t('to.saving', { pct: Math.round(saving) }); }
 
       const ms = Math.round(performance.now() - t0);
       setStatus('to.done', { ms });
       setProgress(100);
-      toast(t('to.done'), 'ok');
     }, mime, quality);
 
   } catch (err) {
     console.error(err);
-    setStatus('error');
+    setStatus('status.error');
     toast(err.message || 'Apply failed', 'err');
   } finally {
     state.busy = false;
@@ -195,38 +234,46 @@ function download() {
 }
 
 /* ---------------------------------------------------------- settings */
-function loadSettings() {
+function hydrateControls() {
   const s = state.settings;
-  document.getElementById('textInput').value = s.text;
-  document.getElementById('fontSizeSlider').value = s.fontSize;
-  document.getElementById('fontSizeVal').textContent = s.fontSize + '%';
-  document.getElementById('fontSelect').value = s.font;
-  document.getElementById('colorInput').value = s.color;
-  document.getElementById('xSlider').value = s.x;
-  document.getElementById('xVal').textContent = s.x + '%';
-  document.getElementById('ySlider').value = s.y;
-  document.getElementById('yVal').textContent = s.y + '%';
-  document.getElementById('strokeToggle').checked = s.stroke === 'true';
-  document.getElementById('strokeColor').value = s.strokeColor;
-  document.getElementById('strokeWidthSlider').value = s.strokeWidth;
-  document.getElementById('strokeWidthVal').textContent = s.strokeWidth + 'px';
-  document.getElementById('alignSelect').value = s.align;
-  document.getElementById('alphaSlider').value = s.alpha * 100;
-  document.getElementById('alphaVal').textContent = Math.round(s.alpha * 100) + '%';
-  document.getElementById('formatSelect').value = s.format;
-  document.getElementById('qualitySlider').value = s.quality;
-  document.getElementById('qualityVal').textContent = s.quality + '%';
+  { const _el = document.getElementById('textInput'); if (_el) _el.value = s.text; }
+  { const _el = document.getElementById('fontSizeSlider'); if (_el) _el.value = s.fontSize; }
+  { const _el = document.getElementById('fontSizeVal'); if (_el) _el.textContent = s.fontSize + '%'; }
+  { const _el = document.getElementById('fontSelect'); if (_el) _el.value = s.font; }
+  { const _el = document.getElementById('colorInput'); if (_el) _el.value = s.color; }
+  { const _el = document.getElementById('xSlider'); if (_el) _el.value = s.x; }
+  { const _el = document.getElementById('xVal'); if (_el) _el.textContent = s.x + '%'; }
+  { const _el = document.getElementById('ySlider'); if (_el) _el.value = s.y; }
+  { const _el = document.getElementById('yVal'); if (_el) _el.textContent = s.y + '%'; }
+  { const _el = document.getElementById('strokeToggle'); if (_el) _el.checked = (s.stroke === true || s.stroke === 'true'); }
+  { const _el = document.getElementById('strokeColor'); if (_el) _el.value = s.strokeColor; }
+  { const _el = document.getElementById('strokeWidthSlider'); if (_el) _el.value = s.strokeWidth; }
+  { const _el = document.getElementById('strokeWidthVal'); if (_el) _el.textContent = s.strokeWidth + 'px'; }
+  { const _el = document.getElementById('alignSelect'); if (_el) _el.value = s.align; }
+  { const _el = document.getElementById('alphaSlider'); if (_el) _el.value = s.alpha * 100; }
+  { const _el = document.getElementById('alphaVal'); if (_el) _el.textContent = Math.round(s.alpha * 100) + '%'; }
+  { const _el = document.getElementById('formatSelect'); if (_el) _el.value = s.format; }
+  { const _el = document.getElementById('qualitySlider'); if (_el) _el.value = s.quality; }
+  { const _el = document.getElementById('qualityVal'); if (_el) _el.textContent = s.quality + '%'; }
 }
 
 /* ---------------------------------------------------------- keyboard shortcuts */
 window.addEventListener('keydown', (e) => {
   if (e.target.tagName === 'INPUT' && e.target.type === 'text') return;
-  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); apply(); }
+  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); applyTextRender(); }
   if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); $('#downloadBtn').click(); }
 });
 
+/* ---------------------------------------------------------- debounced re-render */
+function scheduleRender(fn) {
+  if (!state.bitmap) return;
+  if (state.debounceTimer) clearTimeout(state.debounceTimer);
+  state.debounceTimer = setTimeout(fn, 350);
+}
+
 /* ---------------------------------------------------------- boot */
 async function boot() {
+  bootChrome();
   state.registry = await store.getRegistry();
   const tool = state.registry.tools.find(t => t.id === 'text-overlay');
   state.tool = tool || null;
@@ -250,16 +297,10 @@ async function boot() {
     quality: 92,
   };
 
-  renderControls(state.tool?.settings || [], $('#sideControls'), state.settings, (key, val) => {
-    state.settings[key] = val;
-    if (key === 'fontSize') document.getElementById('fontSizeVal').textContent = val + '%';
-    if (key === 'x') document.getElementById('xVal').textContent = val + '%';
-    if (key === 'y') document.getElementById('yVal').textContent = val + '%';
-    if (key === 'strokeWidth') document.getElementById('strokeWidthVal').textContent = val + 'px';
-    if (key === 'alpha') document.getElementById('alphaVal').textContent = Math.round(val * 100) + '%';
-    if (key === 'quality') document.getElementById('qualityVal').textContent = val + '%';
-    if (state.debounceTimer) clearTimeout(state.debounceTimer);
-    state.debounceTimer = setTimeout(() => { if (state.bitmap) apply(); }, 400);
+  // renderControls(container, schema, values, opts) — the old call passed
+  // (schema, container, values, callback) and threw "schema is not iterable" at boot.
+  renderControls($('#sideControls'), state.tool?.settings || [], state.settings, {
+    onChange: (key, val) => { state.settings[key] = val; scheduleRender(applyTextRender); },
   });
 
   $('#fileInput').addEventListener('change', (e) => {
@@ -277,7 +318,7 @@ async function boot() {
     if (e.dataTransfer.files[0]) loadFiles(e.dataTransfer.files);
   });
 
-  $('#runBtn').addEventListener('click', apply);
+  $('#runBtn').addEventListener('click', applyTextRender);
   $('#downloadBtn').addEventListener('click', download);
   $('#resetBtn').addEventListener('click', () => {
     state.settings = {
@@ -285,75 +326,15 @@ async function boot() {
       x: 50, y: 50, stroke: 'true', strokeColor: '#000000', strokeWidth: 3,
       align: 'center', alpha: 1, format: 'png', quality: 92,
     };
-    loadSettings();
-    if (state.bitmap) apply();
+    hydrateControls();
+    if (state.bitmap) applyTextRender();
   });
 
-  // Wire up controls
-  document.getElementById('textInput').addEventListener('input', (e) => {
-    state.settings.text = e.target.value;
-    if (state.bitmap) apply();
-  });
-  document.getElementById('fontSizeSlider').addEventListener('input', (e) => {
-    state.settings.fontSize = Number(e.target.value);
-    document.getElementById('fontSizeVal').textContent = state.settings.fontSize + '%';
-    if (state.debounceTimer) clearTimeout(state.debounceTimer);
-    state.debounceTimer = setTimeout(() => { if (state.bitmap) apply(); }, 400);
-  });
-  document.getElementById('fontSelect').addEventListener('change', (e) => {
-    state.settings.font = e.target.value;
-    if (state.bitmap) apply();
-  });
-  document.getElementById('colorInput').addEventListener('input', (e) => {
-    state.settings.color = e.target.value;
-    if (state.bitmap) apply();
-  });
-  document.getElementById('xSlider').addEventListener('input', (e) => {
-    state.settings.x = Number(e.target.value);
-    document.getElementById('xVal').textContent = state.settings.x + '%';
-    if (state.debounceTimer) clearTimeout(state.debounceTimer);
-    state.debounceTimer = setTimeout(() => { if (state.bitmap) apply(); }, 400);
-  });
-  document.getElementById('ySlider').addEventListener('input', (e) => {
-    state.settings.y = Number(e.target.value);
-    document.getElementById('yVal').textContent = state.settings.y + '%';
-    if (state.debounceTimer) clearTimeout(state.debounceTimer);
-    state.debounceTimer = setTimeout(() => { if (state.bitmap) apply(); }, 400);
-  });
-  document.getElementById('strokeToggle').addEventListener('change', (e) => {
-    state.settings.stroke = e.target.checked ? 'true' : 'false';
-    if (state.bitmap) apply();
-  });
-  document.getElementById('strokeColor').addEventListener('input', (e) => {
-    state.settings.strokeColor = e.target.value;
-    if (state.bitmap) apply();
-  });
-  document.getElementById('strokeWidthSlider').addEventListener('input', (e) => {
-    state.settings.strokeWidth = Number(e.target.value);
-    document.getElementById('strokeWidthVal').textContent = state.settings.strokeWidth + 'px';
-    if (state.debounceTimer) clearTimeout(state.debounceTimer);
-    state.debounceTimer = setTimeout(() => { if (state.bitmap) apply(); }, 400);
-  });
-  document.getElementById('alignSelect').addEventListener('change', (e) => {
-    state.settings.align = e.target.value;
-    if (state.bitmap) apply();
-  });
-  document.getElementById('alphaSlider').addEventListener('input', (e) => {
-    state.settings.alpha = Number(e.target.value) / 100;
-    document.getElementById('alphaVal').textContent = Math.round(state.settings.alpha * 100) + '%';
-    if (state.debounceTimer) clearTimeout(state.debounceTimer);
-    state.debounceTimer = setTimeout(() => { if (state.bitmap) apply(); }, 400);
-  });
-  document.getElementById('formatSelect').addEventListener('change', (e) => {
-    state.settings.format = e.target.value;
-    if (state.bitmap) apply();
-  });
-  document.getElementById('qualitySlider').addEventListener('input', (e) => {
-    state.settings.quality = Number(e.target.value);
-    document.getElementById('qualityVal').textContent = state.settings.quality + '%';
-    if (state.debounceTimer) clearTimeout(state.debounceTimer);
-    state.debounceTimer = setTimeout(() => { if (state.bitmap) apply(); }, 400);
-  });
+  // The rest of the sidebar is schema-driven, so only these two static selects
+  // need explicit wiring. Every lookup is optional — a missing element cannot break boot.
+  const on = (id, ev, fn) => document.getElementById(id)?.addEventListener(ev, fn);
+  on('formatSelect', 'change', (e) => { state.settings.format = e.target.value; scheduleRender(applyTextRender); });
+    hydrateControls();
 
   // Batch controls
   $('#batchRunBtn').addEventListener('click', async () => {
@@ -395,7 +376,7 @@ async function processBatchItem(item, onProgress) {
   const color = s.color || '#ffffff';
   const x = (s.x / 100) * w;
   const y = (s.y / 100) * h;
-  const stroke = s.stroke === 'true';
+  const stroke = s.stroke === true || s.stroke === 'true';
   const strokeColor = s.strokeColor || '#000000';
   const strokeWidth = s.strokeWidth || 3;
   const align = s.align || 'center';

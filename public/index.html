@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tools AI</title>
 <meta name="description" content="Private AI tools — background removal and more, running in your browser or on the server.">
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%230f766e'/><text x='50' y='68' font-size='52' text-anchor='middle'>✂️</text></svg>">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/css/app.css">
 </head>
 <body>
@@ -28,7 +28,7 @@
     <h1 data-i18n="hero.title">AI tools that run where you want them to</h1>
     <p id="svcTagline">Private AI tools.</p>
     <div class="pillrow">
-      <span class="pill ok">v<span id="svcVersion">0.2.0</span></span>
+      <span class="pill ok">v<span id="svcVersion">0.3.0</span></span>
       <span class="pill">ISNet-small · 42 MB · sha256-verified</span>
       <span class="pill">onnxruntime-web 1.31.1 WASM</span>
       <span class="pill">zero-dependency Node server</span>
@@ -56,7 +56,7 @@
   </div>
 </footer>
 
-<div id="toasts"></div>
+<div id="toasts" role="region" aria-label="Notifications" aria-live="polite"></div>
 <script type="module" src="/js/dashboard.js"></script>
 </body>
 </html>

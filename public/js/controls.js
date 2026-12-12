@@ -5,6 +5,17 @@ const GROUP_LABELS = {
   execution: { en: 'Execution', bn: 'চালান' },
   mask: { en: 'Mask shaping', bn: 'মাস্ক শেপিং' },
   output: { en: 'Output', bn: 'আউটপুট' },
+  layout: { en: 'Layout', bn: 'লেআউট' },
+  detection: { en: 'Detection', bn: 'শনাক্তকরণ' },
+  blur: { en: 'Blur', bn: 'ব্লার' },
+  compression: { en: 'Compression', bn: 'কম্প্রেশন' },
+  adjust: { en: 'Adjustments', bn: 'সমন্বয়' },
+  transform: { en: 'Transform', bn: 'রূপান্তর' },
+  crop: { en: 'Crop', bn: 'ক্রপ' },
+  filter: { en: 'Filter', bn: 'ফিল্টার' },
+  text: { en: 'Text', bn: 'টেক্সট' },
+  position: { en: 'Position', bn: 'অবস্থান' },
+  border: { en: 'Border', bn: 'বর্ডার' },
 };
 
 /**
@@ -44,6 +55,7 @@ export function renderControls(container, schema, values, opts = {}) {
 }
 
 function buildControl(s, value, onChange, refs) {
+  const key = s.key;
   const wrap = document.createElement('div');
   wrap.className = 'ctl';
   const lbl = document.createElement('div');
@@ -105,7 +117,9 @@ function buildControl(s, value, onChange, refs) {
     row.appendChild(sw);
     row.appendChild(txt);
     wrap.appendChild(row);
-    refs[s.key] = { sync(v) { input.checked = !!v; } };
+    // NOTE: `s` is the loop variable of renderControls, not visible here — the old
+    // code referenced it and threw a ReferenceError for every toggle control.
+    refs[key] = { sync(v) { input.checked = !!v; } };
     return wrap;
   } else {
     input = document.createElement('input');

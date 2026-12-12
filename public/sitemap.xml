@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Replace the host below with the deployed origin (or run the server behind a proxy and
+     rewrite it). Keep this list in sync with config/tools.json — CI checks the page files. -->
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>https://tools-ai.example.com/</loc><changefreq>monthly</changefreq><priority>1.0</priority></url>
+  <url><loc>https://tools-ai.example.com/roadmap.html</loc><changefreq>monthly</changefreq><priority>0.8</priority></url>
+  <url><loc>https://tools-ai.example.com/tools/remove-bg.html</loc><changefreq>monthly</changefreq><priority>0.8</priority></url>
+  <url><loc>https://tools-ai.example.com/tools/id-photo.html</loc><changefreq>monthly</changefreq><priority>0.8</priority></url>
+  <url><loc>https://tools-ai.example.com/tools/upscale.html</loc><changefreq>monthly</changefreq><priority>0.8</priority></url>
+  <url><loc>https://tools-ai.example.com/tools/face-blur.html</loc><changefreq>monthly</changefreq><priority>0.8</priority></url>
+  <url><loc>https://tools-ai.example.com/tools/compress.html</loc><changefreq>monthly</changefreq><priority>0.8</priority></url>
+  <url><loc>https://tools-ai.example.com/tools/grayscale.html</loc><changefreq>monthly</changefreq><priority>0.8</priority></url>
+  <url><loc>https://tools-ai.example.com/tools/rotate.html</loc><changefreq>monthly</changefreq><priority>0.8</priority></url>
+  <url><loc>https://tools-ai.example.com/tools/resize.html</loc><changefreq>monthly</changefreq><priority>0.8</priority></url>
+  <url><loc>https://tools-ai.example.com/tools/crop.html</loc><changefreq>monthly</changefreq><priority>0.8</priority></url>
+  <url><loc>https://tools-ai.example.com/tools/adjust.html</loc><changefreq>monthly</changefreq><priority>0.8</priority></url>
+  <url><loc>https://tools-ai.example.com/tools/filter.html</loc><changefreq>monthly</changefreq><priority>0.8</priority></url>
+  <url><loc>https://tools-ai.example.com/tools/text-overlay.html</loc><changefreq>monthly</changefreq><priority>0.8</priority></url>
+  <url><loc>https://tools-ai.example.com/tools/border.html</loc><changefreq>monthly</changefreq><priority>0.8</priority></url>
+  <url><loc>https://tools-ai.example.com/tools/metadata.html</loc><changefreq>monthly</changefreq><priority>0.8</priority></url>
+</urlset>

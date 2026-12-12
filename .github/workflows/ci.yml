@@ -1,21 +1,45 @@
-name: smoke
+name: ci
 
 on:
   push:
   pull_request:
 
 jobs:
-  smoke:
+  check:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Syntax check all JS
+
+      - name: Syntax check all JavaScript
         run: |
           node --check server.js
-          node --check scripts/smoke.mjs
-          for f in public/js/*.js public/sw.js; do node --check "$f"; done
+          node --check scripts/*.mjs
+          for f in public/js/*.js public/sw.js scripts/*.mjs; do node --check "$f"; done
+
+      - name: Registry + module invariants
+        run: node scripts/check-registry.mjs
+
       - name: Model + inference smoke test
         run: node scripts/smoke.mjs
+
+  boot:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install the page-boot harness (test-only, not a runtime dependency)
+        run: npm install --no-save --no-audit --no-fund jsdom@24
+
+      - name: Start the server
+        run: |
+          PORT=3111 node server.js &
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:3111/api/health && break; sleep 1; done
+
+      - name: Boot every page and fail on any console error
+        run: node scripts/check-pages.mjs

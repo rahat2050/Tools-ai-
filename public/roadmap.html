@@ -5,25 +5,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Roadmap — Tools AI</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%230f766e'/><text x='50' y='68' font-size='52' text-anchor='middle'>✂️</text></svg>">
+<meta name="description" content="What shipped, what is next and what is planned for the Tools AI image toolkit.">
+<meta property="og:title" content="Roadmap — Tools AI">
+<meta property="og:description" content="What shipped, what is next and what is planned for the Tools AI image toolkit.">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#0f766e">
 <link rel="stylesheet" href="/css/app.css">
-<style>
-  .rm-section { margin: 26px 0 8px; }
-  .rm-section h2 { font-size: 19px; margin: 0 0 4px; display: flex; align-items: center; gap: 10px; }
-  .rm-section p.sub { color: var(--muted); margin: 0 0 14px; font-size: 13.5px; }
-  .rm-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
-  .rm-item {
-    background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius);
-    padding: 12px 14px; display: flex; gap: 12px; align-items: flex-start; box-shadow: var(--shadow);
-  }
-  .rm-item .dot { width: 9px; height: 9px; border-radius: 50%; margin-top: 6px; flex: none; }
-  .rm-item.done .dot { background: var(--ok); }
-  .rm-item.now .dot { background: var(--accent-2); }
-  .rm-item.later .dot { background: var(--muted); }
-  .rm-item .cat { font-size: 11px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; color: var(--muted); }
-  .rm-item .what { font-size: 14px; }
-  .rm-item .why { font-size: 12.5px; color: var(--muted); }
-  .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 22px; }
-</style>
+<link rel="stylesheet" href="/css/roadmap.css">
 </head>
 <body>
 <header class="site">
@@ -45,7 +35,7 @@
   </section>
 
   <div class="rm-section">
-    <h2><span class="badge live" data-i18n="roadmap.done">Shipped</span> v0.3.0 — this release</h2>
+    <h2><span class="badge live" data-i18n="roadmap.done">Shipped</span> v0.3.0</h2>
     <p class="sub">Features · quality · reach</p>
     <ul class="rm-list">
       <li class="rm-item done"><span class="dot"></span><div><div class="cat">features</div><div class="what">Batch mode: queue up to 12 images, sequential inference with per-item status, one-click ZIP export</div><div class="why">Product-photo workflows no longer need one upload per image.</div></div></li>
@@ -75,20 +65,19 @@
 
   <div class="cols">
     <div class="rm-section">
-      <h2><span class="badge" data-i18n="roadmap.now">In progress / next</span> v0.4</h2>
-      <p class="sub">Next release</p>
+      <h2><span class="badge live" data-i18n="roadmap.done">Shipped</span> v0.4</h2>
+      <p class="sub">Quality · API · reach</p>
       <ul class="rm-list">
         <li class="rm-item done"><span class="dot"></span><div><div class="cat">features</div><div class="what">Second model: 2×/4× ESPCN upscaler on the same runtime → "Image Upscaler" tool goes live</div><div class="why">Reuses the ORT plumbing; first planned tool from the registry.</div></div></li>
         <li class="rm-item done"><span class="dot"></span><div><div class="cat">quality</div><div class="what">Alpha matting for fine hair strands (guided filter refinement)</div><div class="why">Decontamination shipped in v0.3; matting refines hair/fur edges via guided filter.</div></div></li>
         <li class="rm-item done"><span class="dot"></span><div><div class="cat">api</div><div class="what">Fetch-by-URL input for the inference API (with SSRF guards)</div><div class="why">PNG decode shipped in v0.3; URL input is the last API ergonomics step.</div></div></li>
-        <li class="rm-item later"><span class="dot"></span><div><div class="cat">performance</div><div class="what">WebGPU execution provider when available (jsep WASM build)</div><div class="why">10× faster masks on modern GPUs; falls back to WASM automatically. Requires client-side GPU hardware.</div></div></li>
         <li class="rm-item done"><span class="dot"></span><div><div class="cat">features</div><div class="what">Batch on the server: multi-image ZIP endpoint for headless pipelines</div><div class="why">Mirrors the browser batch mode for API users.</div></div></li>
       </ul>
     </div>
 
     <div class="rm-section">
-      <h2><span class="badge soon" data-i18n="roadmap.later">Later</span> v0.4+</h2>
-      <p class="sub">Bigger bets</p>
+      <h2><span class="badge live" data-i18n="roadmap.done">Shipped</span> v0.3</h2>
+      <p class="sub">Tools · platform · polish</p>
       <ul class="rm-list">
         <li class="rm-item done"><span class="dot"></span><div><div class="cat">features</div><div class="what">ID Photo Maker — passport/ID ratios on plain background, print-sheet layout. Uses Background Remover cutout.</div><div class="why">Composites built on segmentation.</div></div></li>
         <li class="rm-item done"><span class="dot"></span><div><div class="cat">features</div><div class="what">Image Compressor — client-side JPEG/WebP compression with quality + resize</div><div class="why">100% browser-side, no model needed. Quality slider, max-dimension resize, before/after size comparison.</div></div></li>
@@ -110,6 +99,20 @@
         <li class="rm-item done"><span class="dot"></span><div><div class="cat">quality</div><div class="what">Opt-in performance telemetry</div><div class="why">LocalStorage metrics (infer/upscale/matting/decontaminate counts + timing), toggle in global settings, export via settings JSON. Never leaves your browser.</div></div></li>
       </ul>
     </div>
+  </div>
+
+  <div class="rm-section">
+    <h2><span class="badge soon" data-i18n="roadmap.later">Later</span> v0.5+</h2>
+    <p class="sub">Audit findings and bigger bets</p>
+    <ul class="rm-list">
+      <li class="rm-item soon"><span class="dot"></span><div><div class="cat">features</div><div class="what">Ship the face/plate detection model (yunet.onnx) so the Face / Plate Blur tool works end to end</div><div class="why">The page and the server endpoint exist; only the detector file is missing.</div></div></li>
+      <li class="rm-item soon"><span class="dot"></span><div><div class="cat">features</div><div class="what">Convert tool (PNG / JPEG / WebP / AVIF) and PDF ↔ image</div><div class="why">Most-requested capability gaps in an image toolkit; both are pure canvas work.</div></div></li>
+      <li class="rm-item soon"><span class="dot"></span><div><div class="cat">quality</div><div class="what">Rounded corners + inner border in Border / Frame (the settings exist but draw nothing today)</div><div class="why">A control that silently does nothing is worse than no control.</div></div></li>
+      <li class="rm-item later"><span class="dot"></span><div><div class="cat">performance</div><div class="what">WebGPU execution provider when available (jsep WASM build)</div><div class="why">10× faster masks on modern GPUs; falls back to WASM automatically.</div></div></li>
+      <li class="rm-item later"><span class="dot"></span><div><div class="cat">architecture</div><div class="what">One shared tool shell + <code>ui.js</code> helpers instead of 12 copy-pasted pages</div><div class="why">The audit found 13 KB of duplicated helpers and 12 drifting page shells.</div></div></li>
+      <li class="rm-item later"><span class="dot"></span><div><div class="cat">platform</div><div class="what">Authenticated plugin registration and a plugin run sandbox</div><div class="why">Anyone can register a plugin against the inference runtime today.</div></div></li>
+      <li class="rm-item later"><span class="dot"></span><div><div class="cat">reach</div><div class="what">Offline-first install prompt, per-locale string files, OpenAPI docs at <code>/api/docs</code></div><div class="why">Makes the PWA installable in practice and the API self-documenting.</div></div></li>
+    </ul>
   </div>
 </main>
 
