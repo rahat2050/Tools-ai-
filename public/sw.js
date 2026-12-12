@@ -1,7 +1,7 @@
 /* Tools AI service worker — offline app shell + runtime caching of heavy assets.
    The model itself lives in the Cache API bucket 'toolsai-model-v1' managed by the app;
    here we cache-first the raw runtime binaries so repeat visits are instant even offline. */
-const SHELL_VERSION = 'v2'; // bump on every shell change so old caches are dropped
+const SHELL_VERSION = 'v3'; // bump on every shell change so old caches are dropped
 const SHELL_CACHE = 'toolsai-shell-' + SHELL_VERSION;
 const RUNTIME_CACHE = 'toolsai-runtime-v1';
 const SHELL = [
@@ -11,11 +11,11 @@ const SHELL = [
   '/js/dashboard.js', '/js/roadmap.js', '/js/remove-bg.js',
   '/js/compress.js', '/js/grayscale.js', '/js/rotate.js', '/js/resize.js', '/js/crop.js',
   '/js/adjust.js', '/js/filter.js', '/js/text-overlay.js', '/js/border.js', '/js/metadata.js',
-  '/js/face-blur.js',
+  '/js/face-blur.js', '/js/id-photo.js', '/js/upscale.js',
   '/tools/remove-bg.html', '/tools/id-photo.html', '/tools/upscale.html', '/tools/face-blur.html',
   '/tools/compress.html', '/tools/grayscale.html', '/tools/rotate.html', '/tools/resize.html',
   '/tools/crop.html', '/tools/adjust.html', '/tools/filter.html', '/tools/text-overlay.html',
-  '/tools/border.html', '/tools/metadata.html',
+  '/tools/border.html', '/tools/metadata.html', '/tools/metadata.html',
   '/vendor/ort.wasm.bundle.min.mjs',
 ];
 

@@ -60,6 +60,22 @@ const MIME = {
   '.webmanifest': 'application/manifest+json; charset=utf-8',
 };
 
+/* Plugin registration mutates what the server is willing to execute, so it is gated:
+   when TOOLS_AI_ADMIN_KEY / ADMIN_KEY is set, callers must send it as `x-admin-key`
+   (or `Authorization: Bearer …`). Unset = open registration, but only from this host
+   (see isLocalRequest), which keeps local development unchanged. */
+const ADMIN_KEY = process.env.TOOLS_AI_ADMIN_KEY || process.env.ADMIN_KEY || '';
+function isLocalRequest(req) {
+  const ip = String(req.socket.remoteAddress || '');
+  return ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1';
+}
+function pluginWriteAllowed(req) {
+  if (!ADMIN_KEY) return isLocalRequest(req);
+  const header = String(req.headers['x-admin-key'] || '');
+  const bearer = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+  return header === ADMIN_KEY || bearer === ADMIN_KEY;
+}
+
 const stats = { startedAt: Date.now(), requests: 0, inferRequests: 0, inferMsTotal: 0, modelServed: 0, errors: 0, rateLimited: 0 };
 
 /* ---- tiny in-memory rate limiter for mutating endpoints (no deps) ---- */
@@ -2219,6 +2235,14 @@ const server = http.createServer(async (req, res) => {
       return sendJSON(res, 200, { plugins: list, count: list.length });
     }
     if (req.method === 'POST' && pathname === '/api/plugins/register') {
+      if (!pluginWriteAllowed(req)) {
+        return sendJSON(res, 403, {
+          error: 'plugin registration is restricted',
+          hint: ADMIN_KEY
+            ? 'send the operator key in x-admin-key'
+            : 'set TOOLS_AI_ADMIN_KEY to enable remote registration',
+        });
+      }
       const body = await readBody(req, 64 * 1024);
       let def;
       try { def = JSON.parse(body.toString('utf8')); } catch { return sendJSON(res, 400, { error: 'invalid JSON body' }); }
@@ -2233,6 +2257,7 @@ const server = http.createServer(async (req, res) => {
     const pluginDel = pathname.match(/^\/api\/plugins\/([a-z0-9-]+)$/);
     if (req.method === 'DELETE' && pluginDel) {
       const id = pluginDel[1];
+      if (!pluginWriteAllowed(req)) return sendJSON(res, 403, { error: 'plugin registration is restricted' });
       if (!plugins.has(id)) return sendJSON(res, 404, { error: `unknown plugin: ${id}` });
       plugins.delete(id);
       savePlugins();
