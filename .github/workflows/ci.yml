@@ -7,15 +7,20 @@ on:
 jobs:
   check:
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node: [18, 22]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: ${{ matrix.node }}
 
       - name: Syntax check all JavaScript
         run: |
           node --check server.js
+          node --check inference-admission.js
+          node --check tile-utils.js
           node --check scripts/*.mjs
           for f in public/js/*.js public/sw.js scripts/*.mjs; do node --check "$f"; done
 
@@ -27,11 +32,14 @@ jobs:
 
   boot:
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node: [18, 22]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: ${{ matrix.node }}
 
       - name: Install the page-boot harness (test-only, not a runtime dependency)
         run: npm install --no-save --no-audit --no-fund jsdom@24
@@ -43,3 +51,22 @@ jobs:
 
       - name: Boot every page and fail on any console error
         run: node scripts/check-pages.mjs
+
+      - name: Priority regression tests
+        run: npm test
+
+  browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install real-browser test dependencies only
+        run: npm install --no-save --no-audit --no-fund playwright-core@1.49.1 @sparticuz/chromium@131.0.1 @axe-core/playwright@4.10.2
+      - name: Start the server
+        run: |
+          PORT=3111 node server.js &
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:3111/api/health && break; sleep 1; done
+      - name: Chromium pixel, accessibility, offline and model inference tests
+        run: npm run test:browser

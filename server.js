@@ -8,7 +8,7 @@
  *   GET  /api/health              service + engine status
  *   GET  /api/tools               tool registry (server-side config)
  *   GET  /v1/isnet-small.onnx     3-part model assembled + sha256-verified
- *   POST /api/infer/remove-bg     raw RGBA bytes -> uint16 saliency mask (1024x1024)
+ *   POST /api/infer/remove-bg     raw RGBA bytes -> uint16 saliency mask (see X-Mask-* headers)
  *                                 also: image/png body, or JSON {"url": "https://…"}
  *   POST /api/infer/remove-bg/batch  JSON {"items":[{"url"|"png"}]} -> ZIP of cutouts
  *   POST /api/fetch-image         JSON {"url": "https://…"} -> image bytes (SSRF-guarded)
@@ -16,6 +16,7 @@
  * Run: node server.js   (PORT / THREADS env optional)
  */
 import http from 'node:http';
+import https from 'node:https';
 import { gzipSync } from 'node:zlib';
 import { createReadStream, existsSync, readFileSync, statSync, writeFileSync, mkdirSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
@@ -27,6 +28,8 @@ import dns from 'node:dns/promises';
 import net from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { makeZip, crc32 } from './public/js/zip.js';
+import { tileStarts, tileWeight } from './tile-utils.js';
+import { createInferenceAdmission } from './inference-admission.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(ROOT, 'public');
@@ -36,7 +39,8 @@ const pkg = JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
 const VERSION = pkg.version;
 const PORT = Number(process.env.PORT || 3000);
 const HOST = '0.0.0.0';
-const INFER_TIMEOUT_MS = 180_000;
+const configuredInferTimeout = Number(process.env.TOOLS_AI_INFER_TIMEOUT_MS);
+const INFER_TIMEOUT_MS = Number.isSafeInteger(configuredInferTimeout) && configuredInferTimeout >= 100 && configuredInferTimeout <= 1_800_000 ? configuredInferTimeout : 180_000;
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -60,17 +64,11 @@ const MIME = {
   '.webmanifest': 'application/manifest+json; charset=utf-8',
 };
 
-/* Plugin registration mutates what the server is willing to execute, so it is gated:
-   when TOOLS_AI_ADMIN_KEY / ADMIN_KEY is set, callers must send it as `x-admin-key`
-   (or `Authorization: Bearer …`). Unset = open registration, but only from this host
-   (see isLocalRequest), which keeps local development unchanged. */
+/* Plugin writes are disabled unless an operator key is configured, even on
+   loopback: a reverse proxy may forward untrusted requests from that address. */
 const ADMIN_KEY = process.env.TOOLS_AI_ADMIN_KEY || process.env.ADMIN_KEY || '';
-function isLocalRequest(req) {
-  const ip = String(req.socket.remoteAddress || '');
-  return ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1';
-}
 function pluginWriteAllowed(req) {
-  if (!ADMIN_KEY) return isLocalRequest(req);
+  if (!ADMIN_KEY) return false;
   const header = String(req.headers['x-admin-key'] || '');
   const bearer = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
   return header === ADMIN_KEY || bearer === ADMIN_KEY;
@@ -91,7 +89,8 @@ const rateBuckets = new Map(); // key -> { count, resetAt }
 function rateLimitHit(req, pathname) {
   const rule = RATE_LIMITS[pathname];
   if (!rule) return false;
-  const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
+  // Do not trust a client-supplied forwarding header without a trusted proxy policy.
+  const ip = String(req.socket.remoteAddress || '');
   const key = ip + ' ' + pathname;
   const now = Date.now();
   const b = rateBuckets.get(key);
@@ -108,18 +107,6 @@ setInterval(() => {
   for (const [k, v] of rateBuckets) if (v.resetAt < now) rateBuckets.delete(k);
 }, 120_000).unref();
 
-/** Reject if `promise` takes longer than `ms` (the work itself cannot be cancelled, but the
- *  request stops waiting and the client gets a real answer instead of a hung socket). */
-function withTimeout(promise, ms, message) {
-  let timer;
-  return Promise.race([
-    promise.finally(() => clearTimeout(timer)),
-    new Promise((_, reject) => {
-      timer = setTimeout(() => reject(new Error(message)), ms);
-      timer.unref?.();
-    }),
-  ]);
-}
 
 const manifest = JSON.parse(readFileSync(path.join(V1_DIR, 'manifest.json'), 'utf8'));
 
@@ -133,7 +120,7 @@ function securityHeaders(res) {
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
   res.setHeader(
     'Content-Security-Policy',
-    "default-src 'self'; script-src 'self'; worker-src 'self' blob:; connect-src 'self'; " +
+    "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self' blob:; " +
       "img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'"
   );
 }
@@ -346,10 +333,10 @@ function registerPlugin(def) {
 /** Run inference for a plugin tool. Uses the same ISNet pipeline as
  * remove-bg, with the plugin's own settings for compositing.
  */
-async function runPluginInfer(pluginId, rgba, w, h, settings) {
+async function runPluginInfer(pluginId, rgba, w, h, signal) {
   const plugin = plugins.get(pluginId);
   if (!plugin) throw pluginError(`unknown plugin: ${pluginId}`, 404);
-  const f32 = w * h > DIRECT_LIMIT ? await tileInfer(rgba, w, h) : await runMask(rgba, w, h);
+  const f32 = w * h > DIRECT_LIMIT ? await tileInfer(rgba, w, h, { signal }) : await runMask(rgba, w, h, signal);
   return { f32, w, h, plugin };
 }
 
@@ -387,37 +374,47 @@ function rgbaToInput(rgba, w, h) {
 /** Decode 8/16-bit, non-interlaced PNG (color types 0/2/3/6) to RGBA8. */
 function decodePNG(buf) {
   const bad = (m) => Object.assign(new Error(m), { code: 400 });
-  if (buf.length < 8 || buf.readUInt32BE(0) !== 0x89504e47) throw bad('not a PNG');
+  if (buf.length < 8 || !buf.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) throw bad('not a PNG');
   let off = 8;
   let ihdr = null;
   let plte = null;
   let trns = null;
   const idat = [];
-  while (off + 8 <= buf.length) {
+  let ended = false;
+  while (off + 12 <= buf.length) {
     const len = buf.readUInt32BE(off);
+    if (len > buf.length - off - 12) throw bad('PNG chunk truncated');
     const type = buf.toString('ascii', off + 4, off + 8);
     const data = buf.subarray(off + 8, off + 8 + len);
     if (type === 'IHDR') {
+      if (ihdr || off !== 8 || len !== 13 || data[10] !== 0 || data[11] !== 0) throw bad('invalid PNG IHDR');
       ihdr = { w: data.readUInt32BE(0), h: data.readUInt32BE(4), depth: data[8], ct: data[9], interlace: data[12] };
     } else if (type === 'PLTE') plte = Buffer.from(data);
     else if (type === 'tRNS') trns = Buffer.from(data);
     else if (type === 'IDAT') idat.push(Buffer.from(data));
-    else if (type === 'IEND') break;
+    else if (type === 'IEND') { if (len !== 0) throw bad('invalid PNG IEND'); ended = true; break; }
     off += 12 + len;
   }
   if (!ihdr) throw bad('PNG missing IHDR');
+  if (!idat.length || !ended) throw bad('PNG missing image data or IEND');
   const { w, h, depth, ct, interlace } = ihdr;
   if (interlace) throw bad('interlaced PNG not supported');
-  if (![1, 2, 4, 8, 16].includes(depth)) throw bad('PNG bit depth ' + depth + ' not supported');
   const channels = { 0: 1, 2: 3, 3: 1, 6: 4 }[ct];
   if (!channels) throw bad('PNG color type ' + ct + ' not supported');
+  const validDepths = { 0: [1, 2, 4, 8, 16], 2: [8, 16], 3: [1, 2, 4, 8], 6: [8, 16] };
+  if (!validDepths[ct].includes(depth)) throw bad('PNG bit depth ' + depth + ' not supported for color type ' + ct);
+  if (trns && ((ct === 0 && trns.length !== 2) || (ct === 2 && trns.length !== 6) || ct === 6)) throw bad('invalid PNG transparency');
   if (!w || !h || w * h > ABSOLUTE_LIMIT) throw bad('PNG dimensions too large');
 
-  const raw = zlib.inflateSync(Buffer.concat(idat));
-  const bytesPerSample = Math.max(1, depth / 8); // 1 for depth<8 (packed), 1 or 2
   const rowBytes = Math.ceil((w * channels * depth) / 8); // packed scanline bytes
   const bpp = Math.max(1, Math.floor((channels * depth) / 8)); // filter unit in bytes
-  if (raw.length < h * (rowBytes + 1)) throw bad('PNG data truncated');
+  const expectedBytes = h * (rowBytes + 1);
+  let raw;
+  try {
+    // Dimensions bound the inflated data; a malicious tiny PNG must not inflate without limit.
+    raw = zlib.inflateSync(Buffer.concat(idat), { maxOutputLength: expectedBytes });
+  } catch { throw bad('invalid or oversized PNG image data'); }
+  if (raw.length !== expectedBytes) throw bad('PNG data truncated');
 
   // unfilter scanlines (operates on the packed byte stream, per PNG spec)
   const unf = Buffer.alloc(h * rowBytes);
@@ -447,43 +444,32 @@ function decodePNG(buf) {
     prev = Buffer.from(cur);
   }
 
-  // normalize to one 8-bit sample per channel
-  const smp = Buffer.alloc(w * h * channels);
-  for (let i = 0; i < w * h * channels; i++) {
-    if (depth === 16) smp[i] = unf[i * 2 + 1]; // high byte
-    else if (depth === 8) smp[i] = unf[i];
-    else {
-      // sub-byte: pack bits MSB-first across the scanline
-      const px = Math.floor(i / channels);
-      const ch = i % channels;
-      const bitPos = (px * channels + ch) * depth;
-      const byteIdx = bitPos >> 3;
-      const shift = 8 - depth - (bitPos & 7);
-      smp[i] = (unf[byteIdx] >> shift) & ((1 << depth) - 1);
-    }
-  }
+  // Read samples with per-row packing; 16-bit values are reduced using the high byte.
+  const sample = (x, y, ch) => {
+    const row = y * rowBytes;
+    const index = x * channels + ch;
+    if (depth === 16) return unf.readUInt16BE(row + index * 2);
+    if (depth === 8) return unf[row + index];
+    const bit = index * depth;
+    return (unf[row + (bit >> 3)] >> (8 - depth - (bit & 7))) & ((1 << depth) - 1);
+  };
+  const toByte = value => depth === 16 ? value >>> 8 : depth === 8 ? value : Math.round(value * 255 / ((1 << depth) - 1));
 
-  // expand to RGBA8
+  // expand to RGBA8, respecting grayscale/RGB/palette transparency
   const rgba = Buffer.alloc(w * h * 4);
-  for (let i = 0; i < w * h; i++) {
-    const di = i * 4;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const di = (y * w + x) * 4;
     if (ct === 0) {
-      const g = smp[i];
-      rgba[di] = rgba[di + 1] = rgba[di + 2] = g;
-      rgba[di + 3] = 255;
-    } else if (ct === 2) {
-      rgba[di] = smp[i * 3];
-      rgba[di + 1] = smp[i * 3 + 1];
-      rgba[di + 2] = smp[i * 3 + 2];
-      rgba[di + 3] = 255;
-    } else if (ct === 6) {
-      rgba[di] = smp[i * 4];
-      rgba[di + 1] = smp[i * 4 + 1];
-      rgba[di + 2] = smp[i * 4 + 2];
-      rgba[di + 3] = smp[i * 4 + 3];
+      const value = sample(x, y, 0);
+      rgba[di] = rgba[di + 1] = rgba[di + 2] = toByte(value);
+      rgba[di + 3] = trns && value === trns.readUInt16BE(0) ? 0 : 255;
+    } else if (ct === 2 || ct === 6) {
+      const r = sample(x, y, 0), g = sample(x, y, 1), b = sample(x, y, 2);
+      rgba[di] = toByte(r); rgba[di + 1] = toByte(g); rgba[di + 2] = toByte(b);
+      rgba[di + 3] = ct === 6 ? toByte(sample(x, y, 3))
+        : trns && r === trns.readUInt16BE(0) && g === trns.readUInt16BE(2) && b === trns.readUInt16BE(4) ? 0 : 255;
     } else {
-      // palette
-      const idx = smp[i];
+      const idx = sample(x, y, 0);
       if (!plte || idx * 3 + 2 >= plte.length) throw bad('PNG palette mismatch');
       rgba[di] = plte[idx * 3];
       rgba[di + 1] = plte[idx * 3 + 1];
@@ -815,6 +801,8 @@ function decodeJPEG(buf) {
     if ((m >= 0xd0 && m <= 0xd7) || m === 0x01) continue; // RST / TEM
     if (mp + 2 > buf.length) break;
     const segLen = buf.readUInt16BE(mp);
+    if (segLen < 2 || mp + segLen > buf.length) throw bad('invalid JPEG segment length');
+    if (markers.length >= 16384) throw bad('too many JPEG segments');
     markers.push({ pos: mpos, marker: m, segLen, data: mp });
     mp += segLen;
   }
@@ -863,14 +851,21 @@ function decodeJPEG(buf) {
     } else if (marker === 0xdd) { // DRI
       restartInterval = seg.readUInt16BE(0);
     } else if (marker === 0xc0 || marker === 0xc2) { // SOF0 / SOF2
+      if (sof || seg.length < 6) throw bad('invalid JPEG frame');
       const precision = seg[0];
       const h = seg.readUInt16BE(1);
       const w = seg.readUInt16BE(3);
       const ncomp = seg[5];
+      // Validate before allocating coefficient arrays or decoding any scans.
+      if (precision !== 8) throw bad('only 8-bit JPEG supported');
+      if (!w || !h || w * h > ABSOLUTE_LIMIT) throw bad('JPEG dimensions too large');
+      if (ncomp !== 1 && ncomp !== 3) throw bad('unsupported JPEG component count');
+      if (seg.length !== 6 + 3 * ncomp) throw bad('invalid JPEG frame components');
       const comps = [];
       for (let i = 0; i < ncomp; i++) {
         comps.push({ id: seg[6 + i * 3], h: seg[7 + i * 3] >> 4, v: seg[7 + i * 3] & 15, tq: seg[8 + i * 3] });
       }
+      if (new Set(comps.map(c => c.id)).size !== ncomp || comps.some(c => c.h < 1 || c.h > 4 || c.v < 1 || c.v > 4) || comps.reduce((sum, c) => sum + c.h * c.v, 0) > 10) throw bad('invalid JPEG sampling factors');
       sof = { w, h, comps, progressive: marker === 0xc2, precision };
       maxH = Math.max(...comps.map((c) => c.h));
       maxV = Math.max(...comps.map((c) => c.v));
@@ -886,13 +881,14 @@ function decodeJPEG(buf) {
     } else if (marker === 0xee && seg.length >= 12 && seg.toString('ascii', 0, 5) === 'Adobe') {
       adobe = seg[11];
     } else if (marker === 0xda) { // SOS: decode the scan
+      if (!sof || ++scansDone > 256 || !seg.length) throw bad('invalid or excessive JPEG scans');
       const ns = seg[0];
+      if (!ns || ns > sof.comps.length || seg.length !== 4 + 2 * ns) throw bad('invalid JPEG scan header');
       const scanComps = [];
       for (let i = 0; i < ns; i++) scanComps.push({ cs: seg[1 + i * 2], td: seg[2 + i * 2] >> 4, ta: seg[2 + i * 2] & 15 });
       const header = { comps: scanComps, ss: seg[1 + ns * 2], se: seg[2 + ns * 2], ah: seg[3 + ns * 2] >> 4, al: seg[3 + ns * 2] & 15 };
       const reader = makeReader(mrk.data + mrk.segLen);
       decodeScan(reader, header);
-      scansDone++;
     } else if (marker >= 0xc1 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc && marker !== 0xc9) {
       throw bad('unsupported JPEG SOF marker 0x' + marker.toString(16));
     }
@@ -1210,9 +1206,11 @@ function decodeImageByMagic(buf) {
 
 /* ------------------------------------------------------- inference helpers */
 /** Run ISNet on RGBA pixels; resolves to the raw float32 mask (1024x1024, [0,1]). */
-async function runMask(rgba, w, h) {
+async function runMask(rgba, w, h, signal) {
   return queueInfer(async () => {
+    signal?.throwIfAborted();
     const { ort, session } = await getEngine();
+    signal?.throwIfAborted();
     const input = new ort.Tensor('float32', rgbaToInput(rgba, w, h), [1, 3, 1024, 1024]);
     const out = await session.run({ input }, ['output']);
     return out.output.data;
@@ -1223,8 +1221,13 @@ async function runMask(rgba, w, h) {
 /** Hard caps. Images up to DIRECT_LIMIT run in one pass; larger images
  * (up to ABSOLUTE_LIMIT) are processed in overlapping tiles and stitched. */
 const DIRECT_LIMIT = 40_000_000;      // 40 MP — single-pass inference
-const ABSOLUTE_LIMIT = 160_000_000;   // 160 MP — tiled inference cap
+const configuredPixelLimit = Number(process.env.TOOLS_AI_MAX_IMAGE_PIXELS);
+const ABSOLUTE_LIMIT = Number.isSafeInteger(configuredPixelLimit) && configuredPixelLimit > 0
+  ? Math.min(configuredPixelLimit, 160_000_000) : 16_000_000; // safer default; raising it needs substantial RAM
+const configuredBatchPixels = Number(process.env.TOOLS_AI_MAX_BATCH_PIXELS);
+const BATCH_PIXEL_LIMIT = Number.isSafeInteger(configuredBatchPixels) && configuredBatchPixels > 0 ? Math.min(configuredBatchPixels, 160_000_000) : 16_000_000;
 const TILE_SIZE = 2048;               // per-tile pixel dimension
+function maskDimensions(w, h) { return w * h > DIRECT_LIMIT ? { width: w, height: h } : { width: 1024, height: 1024 }; }
 const TILE_OVERLAP = 64;              // overlap pixels between tiles for blending
 
 /** Bilinear upscale a 1024×1024 float32 mask to W×H. */
@@ -1256,22 +1259,21 @@ function upscaleMask1024(mask1024, W, H) {
 /** Tiled inference for images larger than DIRECT_LIMIT.
  * Splits into overlapping TILE_SIZE×TILE_SIZE tiles, runs runMask on each,
  * upscales each 1024×1024 mask back to tile size, and stitches with
- * linear blending at overlaps so seams are invisible.
+ * linear blending at overlaps; visible seams may still occur.
  */
-async function tileInfer(rgba, w, h) {
-  const ts = TILE_SIZE;
-  const ov = TILE_OVERLAP;
-  const step = ts - ov;
-  const cols = Math.max(1, Math.ceil((w - ov) / step));
-  const rows = Math.max(1, Math.ceil((h - ov) / step));
+async function tileInfer(rgba, w, h, options = {}) {
+  const ts = options.tileSize ?? TILE_SIZE;
+  const ov = options.overlap ?? TILE_OVERLAP;
+  const infer = options.infer ?? runMask;
+  const xs = tileStarts(w, ts, ov);
+  const ys = tileStarts(h, ts, ov);
 
   const acc = new Float32Array(w * h).fill(0);
   const wsum = new Float32Array(w * h).fill(0);
 
-  for (let r = 0; r < rows; r++) {
-    const ty = Math.min(r * step, h - ts);
-    for (let c = 0; c < cols; c++) {
-      const tx = Math.min(c * step, w - ts);
+  for (const ty of ys) {
+    for (const tx of xs) {
+      options.signal?.throwIfAborted();
       const tw = Math.min(ts, w - tx);
       const th = Math.min(ts, h - ty);
 
@@ -1283,18 +1285,17 @@ async function tileInfer(rgba, w, h) {
       }
 
       // Inference on tile -> 1024×1024 mask, then upscale to tile size
-      const mask1024 = await runMask(tileRgba, tw, th);
+      const mask1024 = await infer(tileRgba, tw, th, options.signal);
+      options.signal?.throwIfAborted();
       const maskTile = upscaleMask1024(mask1024, tw, th);
 
       // Weight mask: full weight in center, tapering to 0 at overlap edges
       const weight = new Float32Array(tw * th);
       for (let y = 0; y < th; y++) {
-        const dy = Math.min(y, th - 1 - y, ov);
-        const wy = dy < ov ? dy / ov : 1;
+        const wy = tileWeight(y, th, ty, h, ov);
         const baseT = y * tw;
         for (let x = 0; x < tw; x++) {
-          const dx = Math.min(x, tw - 1 - x, ov);
-          const wx = dx < ov ? dx / ov : 1;
+          const wx = tileWeight(x, tw, tx, w, ov);
           weight[baseT + x] = wx * wy;
         }
       }
@@ -1435,8 +1436,11 @@ function rgbaToLuminance(rgba, w, h, S) {
  * When settings.matting is true, the soft mask is refined with a guided filter
  * using the original image as guidance (preserves hair/fine edges).
  */
-function compositeRGBA(decoded, mask, settings) {
+function compositeRGBA(decoded, mask, settings, maskSize = maskDimensions(decoded.w, decoded.h)) {
   const { w, h, rgba } = decoded;
+  const { width: mw, height: mh } = maskSize;
+  if (mask.length !== mw * mh) throw Object.assign(new Error('invalid mask dimensions'), { code: 500 });
+  if (settings.matting && (mw !== 1024 || mh !== 1024)) throw Object.assign(new Error('Matting is not supported for tiled images'), { code: 422 });
   const S = 1024;
   const th = settings.threshold;
   const f = Math.max(0.004, settings.feather);
@@ -1452,20 +1456,20 @@ function compositeRGBA(decoded, mask, settings) {
 
   const out = Buffer.alloc(w * h * 4);
   for (let y = 0; y < h; y++) {
-    const sy = Math.min(S - 1, Math.max(0, ((y + 0.5) * S) / h - 0.5));
+    const sy = Math.min(mh - 1, Math.max(0, ((y + 0.5) * mh) / h - 0.5));
     const y0 = Math.floor(sy);
-    const y1 = Math.min(S - 1, y0 + 1);
+    const y1 = Math.min(mh - 1, y0 + 1);
     const fy = sy - y0;
     for (let x = 0; x < w; x++) {
-      const sx = Math.min(S - 1, Math.max(0, ((x + 0.5) * S) / w - 0.5));
+      const sx = Math.min(mw - 1, Math.max(0, ((x + 0.5) * mw) / w - 0.5));
       const x0 = Math.floor(sx);
-      const x1 = Math.min(S - 1, x0 + 1);
+      const x1 = Math.min(mw - 1, x0 + 1);
       const fx = sx - x0;
       const m =
-        refined[y0 * S + x0] * (1 - fx) * (1 - fy) +
-        refined[y0 * S + x1] * fx * (1 - fy) +
-        refined[y1 * S + x0] * (1 - fx) * fy +
-        refined[y1 * S + x1] * fx * fy;
+        refined[y0 * mw + x0] * (1 - fx) * (1 - fy) +
+        refined[y0 * mw + x1] * fx * (1 - fy) +
+        refined[y1 * mw + x0] * (1 - fx) * fy +
+        refined[y1 * mw + x1] * fx * fy;
       let a = (m - lo) / (hi - lo);
       a = a < 0 ? 0 : a > 1 ? 1 : a;
       a = a * a * (3 - 2 * a); // smoothstep
@@ -1474,7 +1478,7 @@ function compositeRGBA(decoded, mask, settings) {
       out[si] = rgba[si];
       out[si + 1] = rgba[si + 1];
       out[si + 2] = rgba[si + 2];
-      out[si + 3] = Math.round(a * 255);
+      out[si + 3] = Math.round(a * rgba[si + 3]);
     }
   }
 
@@ -1489,7 +1493,8 @@ function compositeRGBA(decoded, mask, settings) {
 
 /** Estimate background RGBA from border strips of the image. */
 function estimateBackgroundRGBA(rgba, w, h) {
-  const band = Math.max(4, Math.round(Math.min(w, h) * 0.03));
+  const bandX = Math.min(w, Math.max(4, Math.round(Math.min(w, h) * 0.03)));
+  const bandY = Math.min(h, Math.max(4, Math.round(Math.min(w, h) * 0.03)));
   let r = 0, g = 0, b = 0, a = 0, n = 0;
   const add = (x, y) => {
     const i = (y * w + x) * 4;
@@ -1497,11 +1502,11 @@ function estimateBackgroundRGBA(rgba, w, h) {
   };
   // Top and bottom strips
   for (let x = 0; x < w; x++) {
-    for (let y = 0; y < band; y++) { add(x, y); add(x, h - 1 - y); }
+    for (let y = 0; y < bandY; y++) { add(x, y); add(x, h - 1 - y); }
   }
   // Left and right strips (avoid double-counting corners)
-  for (let y = band; y < h - band; y++) {
-    for (let x = 0; x < band; x++) { add(x, y); add(w - 1 - x, y); }
+  for (let y = bandY; y < h - bandY; y++) {
+    for (let x = 0; x < bandX; x++) { add(x, y); add(w - 1 - x, y); }
   }
   return { r: r / n, g: g / n, b: b / n, a: a / n };
 }
@@ -1527,69 +1532,64 @@ function decontaminateRGBA(out, rgba, w, h, bg) {
   }
 }
 
-/* ------------------------------------------------------- upscale preprocessing/inference */
-/** RGBA (w*h*4) -> NCHW float32, bilinear to model input size, [0,1].
- * This ESPCN model expects [1,1,200,200] NCHW (grayscale, fixed 200x200).
- * Output is [1,1,800,800] (4x). We replicate the single channel across RGB.
- */
+/* ESPCN has a fixed 200x200 luminance input. Process overlapping tiles instead
+   of stretching every image to a square; preserve the original chroma and alpha. */
 const UPSCALE_IN = 200;
 const UPSCALE_SCALE = 4;
+const UPSCALE_MARGIN = 8;
+const UPSCALE_CORE = UPSCALE_IN - 2 * UPSCALE_MARGIN;
+const UPSCALE_MAX = 512;
 
-function rgbaToUpscaleInput(rgba, w, h) {
-  const iw = UPSCALE_IN;
-  const ih = UPSCALE_IN;
-  const data = new Float32Array(iw * ih);
-  for (let y = 0; y < ih; y++) {
-    const sy = Math.min(h - 1, Math.max(0, ((y + 0.5) * h) / ih - 0.5));
-    const y0 = Math.floor(sy);
-    const y1 = Math.min(h - 1, y0 + 1);
-    const fy = sy - y0;
-    for (let x = 0; x < iw; x++) {
-      const sx = Math.min(w - 1, Math.max(0, ((x + 0.5) * w) / iw - 0.5));
-      const x0 = Math.floor(sx);
-      const x1 = Math.min(w - 1, x0 + 1);
-      const fx = sx - x0;
-      const i00 = (y0 * w + x0) * 4;
-      const i10 = (y0 * w + x1) * 4;
-      const i01 = (y1 * w + x0) * 4;
-      const i11 = (y1 * w + x1) * 4;
-      const di = y * iw + x;
-      // luminance -> single channel
-      const a = 0.299 * rgba[i00] + 0.587 * rgba[i00 + 1] + 0.114 * rgba[i00 + 2];
-      const b = 0.299 * rgba[i10] + 0.587 * rgba[i10 + 1] + 0.114 * rgba[i10 + 2];
-      const c = 0.299 * rgba[i01] + 0.587 * rgba[i01 + 1] + 0.114 * rgba[i01 + 2];
-      const d = 0.299 * rgba[i11] + 0.587 * rgba[i11 + 1] + 0.114 * rgba[i11 + 2];
-      const v = (a * (1 - fx) + b * fx) * (1 - fy) + (c * (1 - fx) + d * fx) * fy;
-      data[di] = v / 255;
-    }
+function capUpscaleInput(rgba, w, h) {
+  const scale = Math.min(1, UPSCALE_MAX / Math.max(w, h));
+  if (scale === 1) return { rgba, w, h };
+  const nw = Math.max(1, Math.round(w * scale));
+  const nh = Math.max(1, Math.round(h * scale));
+  const out = Buffer.alloc(nw * nh * 4);
+  for (let y = 0; y < nh; y++) for (let x = 0; x < nw; x++) {
+    const src = (Math.min(h - 1, Math.floor(y / scale)) * w + Math.min(w - 1, Math.floor(x / scale))) * 4;
+    const dst = (y * nw + x) * 4;
+    for (let c = 0; c < 4; c++) out[dst + c] = rgba[src + c];
   }
-  return { data, w: iw, h: ih };
+  return { rgba: out, w: nw, h: nh };
 }
 
-/** Run ESPCN x4 upscale on RGBA pixels; resolves to upscaled RGBA8 (w*4, h*4). */
-async function runUpscale(rgba, w, h) {
+async function runUpscale(input, width, height, signal) {
   return queueInfer(async () => {
+    signal?.throwIfAborted();
     const { ort, session } = await getUpscaleEngine();
-    const { data, w: iw, h: ih } = rgbaToUpscaleInput(rgba, w, h);
-    const input = new ort.Tensor('float32', data, [1, 1, ih, iw]);
-    const out = await session.run({ 'input.1': input }, session.outputNames);
-    const f32 = out[session.outputNames[0]].data;
-    // f32 is [1, 1, ih*4, iw*4] in [0,1]; replicate across RGB
-    const ow = iw * UPSCALE_SCALE;
-    const oh = ih * UPSCALE_SCALE;
-    const outBuf = Buffer.alloc(ow * oh * 4);
-    let oi = 0;
-    for (let y = 0; y < oh; y++) {
-      for (let x = 0; x < ow; x++) {
-        const v = Math.round(f32[y * ow + x] * 255);
-        const c = v < 0 ? 0 : v > 255 ? 255 : v;
-        outBuf[oi++] = c; // R
-        outBuf[oi++] = c; // G
-        outBuf[oi++] = c; // B
-        outBuf[oi++] = 255; // A
+    signal?.throwIfAborted();
+    const { rgba, w, h } = capUpscaleInput(input, width, height);
+    const ow = w * UPSCALE_SCALE, oh = h * UPSCALE_SCALE;
+    const output = Buffer.alloc(ow * oh * 4);
+    for (let ty = 0; ty < h; ty += UPSCALE_CORE) {
+      for (let tx = 0; tx < w; tx += UPSCALE_CORE) {
+        signal?.throwIfAborted();
+        const tile = new Float32Array(UPSCALE_IN * UPSCALE_IN);
+        for (let y = 0; y < UPSCALE_IN; y++) for (let x = 0; x < UPSCALE_IN; x++) {
+          const px = Math.max(0, Math.min(w - 1, tx + x - UPSCALE_MARGIN));
+          const py = Math.max(0, Math.min(h - 1, ty + y - UPSCALE_MARGIN));
+          const i = (py * w + px) * 4;
+          tile[y * UPSCALE_IN + x] = (0.299 * rgba[i] + 0.587 * rgba[i + 1] + 0.114 * rgba[i + 2]) / 255;
+        }
+        const tensor = new ort.Tensor('float32', tile, [1, 1, UPSCALE_IN, UPSCALE_IN]);
+        const result = await session.run({ 'input.1': tensor }, session.outputNames);
+        signal?.throwIfAborted();
+        const f32 = result[session.outputNames[0]].data;
+        const tw = Math.min(UPSCALE_CORE, w - tx) * UPSCALE_SCALE;
+        const th = Math.min(UPSCALE_CORE, h - ty) * UPSCALE_SCALE;
+        for (let y = 0; y < th; y++) for (let x = 0; x < tw; x++) {
+          const ox = tx * UPSCALE_SCALE + x, oy = ty * UPSCALE_SCALE + y;
+          const src = (Math.floor(oy / UPSCALE_SCALE) * w + Math.floor(ox / UPSCALE_SCALE)) * 4;
+          const dst = (oy * ow + ox) * 4;
+          const oldY = 0.299 * rgba[src] + 0.587 * rgba[src + 1] + 0.114 * rgba[src + 2];
+          const newY = f32[(y + UPSCALE_MARGIN * UPSCALE_SCALE) * (UPSCALE_IN * UPSCALE_SCALE) + x + UPSCALE_MARGIN * UPSCALE_SCALE] * 255;
+          for (let c = 0; c < 3; c++) output[dst + c] = Math.max(0, Math.min(255, Math.round(rgba[src + c] + newY - oldY)));
+          output[dst + 3] = rgba[src + 3];
+        }
       }
     }
-    return { w: ow, h: oh, rgba: outBuf };
+    return { w: ow, h: oh, rgba: output };
   });
 }
 
@@ -1604,7 +1604,7 @@ function isPrivateIP(ip) {
     if (a === 172 && b >= 16 && b <= 31) return true;
     if (a === 192 && (b === 168 || b === 0 || b === 88)) return true; // LAN, IETF special, 6to4 relay
     if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT shared space
-    if (a === 198 && b === 51) return true; // TEST-NET-2
+    if (a === 198 && (b === 18 || b === 19 || b === 51)) return true; // TEST-NET-2
     if (a === 203 && b === 0) return true; // TEST-NET-3
     if (a >= 224) return true; // multicast + reserved
     return false;
@@ -1623,10 +1623,11 @@ function isPrivateIP(ip) {
     }
     const hx = s.split(':');
     const first = parseInt(hx[0] || '0', 16);
+    if (first < 0x2000 || first > 0x3fff) return true;
     if ((first & 0xfe00) === 0xfc00) return true; // unique-local fc00::/7
     if ((first & 0xffc0) === 0xfe80) return true; // link-local fe80::/10
     if ((first & 0xff00) === 0xff00) return true; // multicast
-    if (first === 0x2001 && (hx[1] === 'db8' || hx[1] === '0' || hx[1] === '')) return true; // docs / Teredo
+    if (first === 0x2001 && ([0, 0xdb8].includes(parseInt(hx[1] || '0', 16)))) return true; // docs / Teredo
     if (first === 0x2002) return true; // 6to4
     if (s.startsWith('64:ff9b:')) return true; // NAT64 well-known prefix
     if (s.startsWith('100::')) return true; // discard-only
@@ -1638,74 +1639,97 @@ function isPrivateIP(ip) {
 const MAX_FETCH_BYTES = 20 * 1024 * 1024;
 const ALLOWED_IMAGE_CT = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/bmp', 'image/avif']);
 
-/**
- * Fetch an image from a user-supplied URL with SSRF guards:
- * http(s) only, no credentials, every resolved address must be public,
- * <=3 redirects (each re-validated), 15s timeout, 20MB cap, image content-type only.
- * NOTE: DNS is checked then the hostname is fetched (a TOCTOU window remains for
- * actively-rebinding DNS; acceptable for a self-hosted tool, documented in README).
- * Set TOOLS_AI_ALLOW_PRIVATE_FETCH=1 to skip the address check (local testing only).
- */
-async function fetchImageBytes(urlStr, depth = 0) {
+// DNS lookups cannot necessarily be cancelled by the OS, but do not let one
+// keep the HTTP handler and inference admission slot alive indefinitely.
+function awaitWithSignal(promise, signal) {
+  signal.throwIfAborted();
+  return new Promise((resolve, reject) => {
+    const aborted = () => reject(signal.reason);
+    signal.addEventListener('abort', aborted, { once: true });
+    promise.then(value => { signal.removeEventListener('abort', aborted); resolve(value); },
+      error => { signal.removeEventListener('abort', aborted); reject(error); });
+  });
+}
+
+/** Fetch with pinned DNS and one end-to-end deadline across lookup and redirects. */
+async function fetchImageBytes(urlStr, depth = 0, options = {}) {
   const bad = (m, code = 400) => Object.assign(new Error(m), { code });
-  if (depth > 3) throw bad('too many redirects', 502);
-  let u;
+  const timeoutValue = Number(process.env.TOOLS_AI_FETCH_TIMEOUT_MS);
+  const timeout = Number.isSafeInteger(timeoutValue) && timeoutValue >= 100 && timeoutValue <= 300_000 ? timeoutValue : 15_000;
+  const controller = new AbortController();
+  const external = options.signal;
+  const abort = () => controller.abort(external.reason);
+  if (external?.aborted) abort();
+  else external?.addEventListener('abort', abort, { once: true });
+  const timer = setTimeout(() => controller.abort(bad('fetch timed out', 504)), timeout);
+  timer.unref?.();
+  const signal = controller.signal;
   try {
-    u = new URL(urlStr);
-  } catch {
-    throw bad('invalid URL');
+    return await fetchHop(urlStr, depth);
+  } finally {
+    clearTimeout(timer);
+    external?.removeEventListener('abort', abort);
   }
-  if (u.protocol !== 'http:' && u.protocol !== 'https:') throw bad('only http(s) URLs allowed');
-  if (u.username || u.password) throw bad('URLs with credentials not allowed');
-  const host = u.hostname.replace(/^\[|\]$/g, '').toLowerCase();
-  if (!process.env.TOOLS_AI_ALLOW_PRIVATE_FETCH) {
-    if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal')) {
-      throw bad('blocked host: ' + host);
-    }
+
+  async function fetchHop(current, hop) {
+    signal.throwIfAborted();
+    if (hop > 3) throw bad('too many redirects', 502);
+    let u;
+    try { u = new URL(current); } catch { throw bad('invalid URL'); }
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') throw bad('only http(s) URLs allowed');
+    if (u.username || u.password) throw bad('URLs with credentials not allowed');
+    const host = u.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+    const allowPrivate = process.env.TOOLS_AI_ALLOW_PRIVATE_FETCH === '1';
+    if (!allowPrivate && (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal'))) throw bad('blocked host: ' + host);
     let addrs;
-    try {
-      addrs = await dns.lookup(host, { all: true, verbatim: true });
-    } catch {
-      throw bad('DNS lookup failed for ' + host, 502);
-    }
+    try { addrs = await awaitWithSignal(dns.lookup(host, { all: true, verbatim: true }), signal); }
+    catch (err) { if (signal.aborted) throw signal.reason; throw bad('DNS lookup failed for ' + host, 502); }
     if (!addrs.length) throw bad('DNS lookup failed for ' + host, 502);
-    for (const a of addrs) {
-      if (isPrivateIP(a.address)) throw bad('blocked: URL resolves to a private/reserved address');
-    }
-  }
-  let res;
-  try {
-    res = await fetch(u.href, {
-      redirect: 'manual',
-      signal: AbortSignal.timeout(15_000),
-      headers: { 'User-Agent': 'ToolsAI/0.4 (+fetch-by-url)', Accept: 'image/*' },
+    if (!allowPrivate && addrs.some(a => isPrivateIP(a.address))) throw bad('blocked: URL resolves to a private/reserved address');
+    const selected = addrs[0];
+    signal.throwIfAborted();
+    const response = await new Promise((resolve, reject) => {
+      const transport = u.protocol === 'https:' ? https : http;
+      const request = transport.request(u, {
+        headers: { 'User-Agent': 'ToolsAI/0.4 (+fetch-by-url)', Accept: 'image/*' },
+        // Preserve URL Host/SNI while connecting only to a validated address.
+        lookup: (_host, opts, callback) => opts.all
+          ? callback(null, [selected]) : callback(null, selected.address, selected.family),
+      }, res => {
+        const status = res.statusCode || 0;
+        if (status >= 300 && status < 400) {
+          const location = res.headers.location;
+          res.destroy();
+          if (!location) return reject(bad('redirect without location', 502));
+          return resolve({ redirect: location });
+        }
+        if (status < 200 || status >= 300) { res.destroy(); return reject(bad('upstream HTTP ' + status, 502)); }
+        const ct = String(res.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+        if (!ALLOWED_IMAGE_CT.has(ct)) { res.destroy(); return reject(bad('unsupported content-type: ' + (ct || '(none)'))); }
+        const length = Number(res.headers['content-length']);
+        if (Number.isFinite(length) && length > MAX_FETCH_BYTES) { res.destroy(); return reject(bad('image too large (max 20 MB)', 413)); }
+        const chunks = [];
+        let total = 0;
+        res.on('data', chunk => {
+          total += chunk.length;
+          if (total > MAX_FETCH_BYTES) { const err = bad('image too large (max 20 MB)', 413); reject(err); request.destroy(err); return; }
+          chunks.push(chunk);
+        });
+        res.on('end', () => resolve({ buf: Buffer.concat(chunks), ct }));
+        res.on('error', err => reject(signal.aborted ? signal.reason : bad('fetch failed: ' + err.message, 502)));
+        res.on('aborted', () => reject(signal.aborted ? signal.reason : bad('upstream response aborted', 502)));
+      });
+      const onAbort = () => request.destroy(signal.reason);
+      signal.addEventListener('abort', onAbort, { once: true });
+      request.on('close', () => signal.removeEventListener('abort', onAbort));
+      request.on('error', err => reject(signal.aborted ? signal.reason : Number.isInteger(err.code) ? err : bad('fetch failed: ' + err.message, 502)));
+      request.end();
     });
-  } catch (e) {
-    if (e.name === 'TimeoutError' || e.name === 'AbortError') throw bad('fetch timed out', 504);
-    throw bad('fetch failed: ' + e.message, 502);
+    if (!response.redirect) return response;
+    let next;
+    try { next = new URL(response.redirect, u).href; } catch { throw bad('invalid redirect URL', 502); }
+    return fetchHop(next, hop + 1);
   }
-  if (res.status >= 300 && res.status < 400) {
-    const loc = res.headers.get('location');
-    if (!loc) throw bad('redirect without location', 502);
-    return fetchImageBytes(new URL(loc, u.href).href, depth + 1);
-  }
-  if (!res.ok) throw bad('upstream HTTP ' + res.status, 502);
-  const ct = (res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
-  if (!ALLOWED_IMAGE_CT.has(ct)) throw bad('unsupported content-type: ' + (ct || '(none)'));
-  const reader = res.body.getReader();
-  const chunks = [];
-  let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.length;
-    if (total > MAX_FETCH_BYTES) {
-      try { await reader.cancel(); } catch {}
-      throw bad('image too large (max 20 MB)', 413);
-    }
-    chunks.push(Buffer.from(value));
-  }
-  return { buf: Buffer.concat(chunks), ct };
 }
 
 function sanitizeName(name) {
@@ -1716,23 +1740,32 @@ function sanitizeName(name) {
 /* ------------------------------------------------------- request handlers */
 function readBody(req, limit) {
   return new Promise((resolve, reject) => {
+    const tooLarge = () => Object.assign(new Error('payload too large'), { code: 413 });
+    const declared = Number(req.headers['content-length']);
+    if (Number.isFinite(declared) && declared > limit) { req.resume(); reject(tooLarge()); return; }
+    const configuredTimeout = Number(process.env.TOOLS_AI_UPLOAD_TIMEOUT_MS);
+    const timeout = Number.isSafeInteger(configuredTimeout) && configuredTimeout >= 100 && configuredTimeout <= 300000 ? configuredTimeout : 60000;
     const chunks = [];
-    let size = 0;
+    let size = 0, failed = false;
+    const fail = (error) => {
+      if (failed) return;
+      failed = true; clearTimeout(timer); chunks.length = 0; reject(error); req.resume();
+    };
+    const timer = setTimeout(() => fail(Object.assign(new Error('upload timed out'), { code: 408 })), timeout);
+    timer.unref?.();
     req.on('data', (c) => {
+      if (failed) return;
       size += c.length;
-      if (size > limit) {
-        reject(Object.assign(new Error('payload too large'), { code: 413 }));
-        req.destroy();
-        return;
-      }
+      if (size > limit) { fail(tooLarge()); return; }
       chunks.push(c);
     });
-    req.on('end', () => resolve(Buffer.concat(chunks)));
-    req.on('error', reject);
+    req.on('end', () => { if (!failed) { clearTimeout(timer); resolve(Buffer.concat(chunks)); } });
+    req.on('aborted', () => fail(Object.assign(new Error('request aborted'), { code: 400 })));
+    req.on('error', fail);
   });
 }
 
-async function handleInfer(req, res, url) {
+async function handleInfer(req, res, url, work) {
   const ctype = String(req.headers['content-type'] || '').split(';')[0].trim();
   let w;
   let h;
@@ -1749,7 +1782,7 @@ async function handleInfer(req, res, url) {
     if (!payload || typeof payload.url !== 'string' || !payload.url) {
       return sendJSON(res, 400, { error: 'expected {"url": "https://…"} (server fetches + decodes PNG/JPEG)' });
     }
-    const { buf } = await fetchImageBytes(payload.url);
+    const { buf } = await fetchImageBytes(payload.url, 0, { signal: work.signal });
     const decoded = decodeImageByMagic(buf);
     w = decoded.w;
     h = decoded.h;
@@ -1771,22 +1804,24 @@ async function handleInfer(req, res, url) {
       return sendJSON(res, 400, { error: `expected ${w * h * 4} bytes of RGBA, got ${rgba.length}` });
     }
   }
+  if (w * h > DIRECT_LIMIT && url.searchParams.get('matting') === '1') return sendJSON(res, 422, { error: 'Matting is not supported for tiled images' });
   const t0 = Date.now();
   let f32;
   try {
-    // INFER_TIMEOUT_MS used to be declared and never used: a stalled tile loop could hold
-    // the queue (and the request) forever. Bound it and answer 504 instead.
-    f32 = await withTimeout(
-      w * h > DIRECT_LIMIT ? tileInfer(rgba, w, h) : runMask(rgba, w, h),
-      INFER_TIMEOUT_MS,
-      'inference timed out',
-    );
+    work.signal.throwIfAborted();
+    f32 = await work.run(w * h > DIRECT_LIMIT
+      ? tileInfer(rgba, w, h, { signal: work.signal }) : runMask(rgba, w, h, work.signal));
+    work.signal.throwIfAborted();
   } catch (err) {
     stats.errors += 1;
     console.warn('[tools-ai] infer failed:', err.message);
-    return sendJSON(res, 504, { error: err.message || 'inference failed', timeoutMs: INFER_TIMEOUT_MS });
+    if (res.destroyed) return;
+    const status = Number(err.code) >= 400 ? Number(err.code) : 500;
+    return sendJSON(res, status, { error: err.message || 'inference failed', ...(status === 504 ? { timeoutMs: INFER_TIMEOUT_MS } : {}) });
   }
+
   const num = (v, dflt, lo2, hi2) => {
+    if (v === null || v === undefined || v === '') return dflt;
     const n = Number(v);
     return Number.isFinite(n) ? Math.min(hi2, Math.max(lo2, n)) : dflt;
   };
@@ -1819,13 +1854,14 @@ async function handleInfer(req, res, url) {
   }
   const maskU16 = new Uint16Array(f32.length);
   for (let i = 0; i < f32.length; i++) maskU16[i] = Math.round(Math.min(1, Math.max(0, f32[i])) * 65535);
-  console.log(`[tools-ai] infer ${w}x${h} -> mask 1024x1024 in ${ms}ms`);
+  const dimensions = maskDimensions(w, h);
+  console.log(`[tools-ai] infer ${w}x${h} -> mask ${dimensions.width}x${dimensions.height} in ${ms}ms`);
   securityHeaders(res);
   res.writeHead(200, {
     'Content-Type': 'application/octet-stream',
     'Content-Length': maskU16.length * 2,
-    'X-Mask-Width': '1024',
-    'X-Mask-Height': '1024',
+    'X-Mask-Width': String(dimensions.width),
+    'X-Mask-Height': String(dimensions.height),
     'X-Infer-Ms': String(ms),
     'Cache-Control': 'no-store',
   });
@@ -1836,7 +1872,7 @@ async function handleInfer(req, res, url) {
  * Accepts image/png body or JSON {"url": "https://…"} (SSRF-guarded).
  * Returns composited RGBA8 PNG (image/png) using the plugin's own settings.
  */
-async function handlePluginInfer(req, res, url, pluginId) {
+async function handlePluginInfer(req, res, url, pluginId, work) {
   const plugin = plugins.get(pluginId);
   if (!plugin) return sendJSON(res, 404, { error: `unknown plugin: ${pluginId}` });
 
@@ -1850,7 +1886,7 @@ async function handlePluginInfer(req, res, url, pluginId) {
     if (!payload || typeof payload.url !== 'string' || !payload.url) {
       return sendJSON(res, 400, { error: 'expected {"url": "https://…"}' });
     }
-    const { buf } = await fetchImageBytes(payload.url);
+    const { buf } = await fetchImageBytes(payload.url, 0, { signal: work.signal });
     const decoded = decodeImageByMagic(buf);
     w = decoded.w; h = decoded.h; rgba = decoded.rgba;
   } else if (ctype === 'image/png') {
@@ -1861,14 +1897,18 @@ async function handlePluginInfer(req, res, url, pluginId) {
     return sendJSON(res, 400, { error: 'POST image/png or JSON {"url": "https://…"}' });
   }
 
+  if (w * h > DIRECT_LIMIT && url.searchParams.get('matting') === '1') return sendJSON(res, 422, { error: 'Matting is not supported for tiled images' });
   const t0 = Date.now();
-  const { f32, w: fw, h: fh } = await runPluginInfer(pluginId, rgba, w, h, {});
+  work.signal.throwIfAborted();
+  const { f32, w: fw, h: fh } = await work.run(runPluginInfer(pluginId, rgba, w, h, work.signal));
+  work.signal.throwIfAborted();
   const ms = Date.now() - t0;
   stats.inferRequests += 1;
   stats.inferMsTotal += ms;
 
   // Composite using settings from URL query params (or defaults)
   const num = (v, dflt, lo2, hi2) => {
+    if (v === null || v === undefined || v === '') return dflt;
     const n = Number(v);
     return Number.isFinite(n) ? Math.min(hi2, Math.max(lo2, n)) : dflt;
   };
@@ -1907,7 +1947,13 @@ async function handleFetchImage(req, res) {
   if (!payload || typeof payload.url !== 'string' || !payload.url) {
     return sendJSON(res, 400, { error: 'expected {"url": "https://…"}' });
   }
-  const { buf, ct } = await fetchImageBytes(payload.url);
+  const controller = new AbortController();
+  const onClose = () => { if (!res.writableEnded) controller.abort(); };
+  res.once('close', onClose);
+  let buf, ct;
+  try { ({ buf, ct } = await fetchImageBytes(payload.url, 0, { signal: controller.signal })); }
+  finally { res.removeListener('close', onClose); }
+  if (res.destroyed) return;
   securityHeaders(res);
   res.writeHead(200, {
     'Content-Type': ct,
@@ -1921,7 +1967,7 @@ async function handleFetchImage(req, res) {
  * Accepts image/png or JSON {"url": "https://…"} (SSRF-guarded fetch + decode).
  * Returns upscaled image/png (input capped at 512px max dim -> 2048px output max).
  */
-async function handleUpscale(req, res, url) {
+async function handleUpscale(req, res, url, work) {
   const ctype = String(req.headers['content-type'] || '').split(';')[0].trim();
   let w;
   let h;
@@ -1937,7 +1983,7 @@ async function handleUpscale(req, res, url) {
     if (!payload || typeof payload.url !== 'string' || !payload.url) {
       return sendJSON(res, 400, { error: 'expected {"url": "https://…"}' });
     }
-    const { buf } = await fetchImageBytes(payload.url);
+    const { buf } = await fetchImageBytes(payload.url, 0, { signal: work.signal });
     const decoded = decodeImageByMagic(buf);
     w = decoded.w;
     h = decoded.h;
@@ -1952,7 +1998,9 @@ async function handleUpscale(req, res, url) {
     return sendJSON(res, 400, { error: 'POST image/png or JSON {"url": "https://…"}' });
   }
   const t0 = Date.now();
-  const { w: ow, h: oh, rgba: outRgba } = await runUpscale(rgba, w, h);
+  work.signal.throwIfAborted();
+  const { w: ow, h: oh, rgba: outRgba } = await work.run(runUpscale(rgba, w, h, work.signal));
+  work.signal.throwIfAborted();
   const png = encodePNG(ow, oh, outRgba);
   const ms = Date.now() - t0;
   stats.inferRequests += 1;
@@ -1971,48 +2019,11 @@ async function handleUpscale(req, res, url) {
 }
 
 /**
- * POST /api/infer/face-blur — server-side face/plate blur via YuNet.
- * Accepts image/png body. Returns blurred image/png.
- * Requires /v1/yunet.onnx (YuNet face detection model).
+ * POST /api/infer/face-blur — planned, not yet implemented.
  */
-async function handleFaceBlur(req, res, url) {
-  const yunetPath = path.join(V1_DIR, 'yunet.onnx');
-  if (!existsSync(yunetPath)) {
-    return sendJSON(res, 400, {
-      error: 'Face detection model not found. Place yunet.onnx in /v1/ and restart the server.',
-    });
-  }
-
-  const ctype = String(req.headers['content-type'] || '').split(';')[0].trim();
-  let w, h, rgba;
-  if (ctype === 'image/png') {
-    const body = await readBody(req, ABSOLUTE_LIMIT * 4 + 1024 * 1024);
-    const decoded = decodePNG(body);
-    w = decoded.w;
-    h = decoded.h;
-    rgba = decoded.rgba;
-  } else {
-    return sendJSON(res, 400, { error: 'POST image/png body required' });
-  }
-
-  const t0 = Date.now();
-  const qs = url.searchParams;
-  const blurStrength = Number(qs.get('blur')) || 25;
-  const detectFaces = qs.get('faces') !== '0';
-  const detectPlates = qs.get('plates') === '1';
-
-  // TODO: Load yunet.onnx model and run face/plate detection.
-  // When the model is available, detect bounding boxes and apply Gaussian blur
-  // to each detected region before encoding the output PNG.
-  // For now, return a clear error indicating the model is needed.
-
-  const ms = Date.now() - t0;
-  stats.inferRequests += 1;
-  stats.inferMsTotal += ms;
-
-  return sendJSON(res, 400, {
-    error: 'YuNet face detection model not yet implemented. Place yunet.onnx in /v1/ to enable.',
-    w, h, blurStrength, detectFaces, detectPlates, ms,
+async function handleFaceBlur(req, res) {
+  return sendJSON(res, 501, {
+    error: 'Face and plate detection is not implemented yet. Adding a model file alone will not enable this tool.',
   });
 }
 
@@ -2021,7 +2032,7 @@ async function handleFaceBlur(req, res, url) {
  * {"items":[{"url":"https://…"} | {"name":"x","png":"<base64>"}], "settings":{...}}
  * Returns a ZIP of RGBA PNG cutouts; per-item failures land in errors.json.
  */
-async function handleBatch(req, res) {
+async function handleBatch(req, res, work) {
   const body = await readBody(req, 32 * 1024 * 1024);
   let payload;
   try {
@@ -2035,6 +2046,7 @@ async function handleBatch(req, res) {
   }
   const s = payload.settings || {};
   const num = (v, dflt, lo, hi) => {
+    if (v === null || v === undefined || v === '') return dflt;
     const n = Number(v);
     return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : dflt;
   };
@@ -2047,24 +2059,33 @@ async function handleBatch(req, res) {
   };
   const entries = [];
   const errors = [];
+  let completedPixels = 0;
   for (let i = 0; i < items.length; i++) {
+    work.signal.throwIfAborted();
     const item = items[i] || {};
     const name = sanitizeName(item.name || `image-${i + 1}`);
     try {
       let imgBuf;
       if (typeof item.url === 'string' && item.url) {
-        imgBuf = (await fetchImageBytes(item.url)).buf;
+        imgBuf = (await fetchImageBytes(item.url, 0, { signal: work.signal })).buf;
       } else if (typeof item.png === 'string' && item.png) {
         imgBuf = Buffer.from(item.png, 'base64');
       } else {
         throw Object.assign(new Error('item needs "url" or "png"'), { code: 400 });
       }
       const decoded = decodeImageByMagic(imgBuf);
-      const mask = decoded.w * decoded.h > DIRECT_LIMIT ? await tileInfer(decoded.rgba, decoded.w, decoded.h) : await runMask(decoded.rgba, decoded.w, decoded.h);
+      const pixels = decoded.w * decoded.h;
+      if (completedPixels + pixels > BATCH_PIXEL_LIMIT) throw Object.assign(new Error(`batch cumulative pixel limit exceeded (${BATCH_PIXEL_LIMIT})`), { code: 413 });
+      if (pixels > DIRECT_LIMIT && settings.matting) throw Object.assign(new Error('Matting is not supported for tiled images'), { code: 422 });
+      work.signal.throwIfAborted();
+      const mask = await work.run(pixels > DIRECT_LIMIT ? tileInfer(decoded.rgba, decoded.w, decoded.h, { signal: work.signal }) : runMask(decoded.rgba, decoded.w, decoded.h, work.signal));
+      work.signal.throwIfAborted();
       const out = compositeRGBA(decoded, mask, settings);
       entries.push({ name: `${String(i + 1).padStart(2, '0')}-${name}.png`, data: encodePNG(decoded.w, decoded.h, out) });
+      completedPixels += pixels;
       console.log(`[tools-ai] batch ${i + 1}/${items.length} ${name}: ${decoded.w}x${decoded.h} ok`);
     } catch (e) {
+      if (work.signal.aborted || e.code === 504) throw e;
       console.error(`[tools-ai] batch item ${i + 1} (${name}) failed:`, e.message);
       errors.push({ index: i, name, error: e.message });
     }
@@ -2140,11 +2161,66 @@ function serveFile(res, filePath, cacheControl) {
   return true;
 }
 
+// A canonical origin must be explicitly configured; never trust Host or proxy headers
+// for public sitemap URLs.
+function configuredOrigin() {
+  if (!process.env.PUBLIC_ORIGIN) return null;
+  try {
+    const parsed = new URL(process.env.PUBLIC_ORIGIN);
+    if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password || parsed.pathname !== '/' || parsed.search || parsed.hash) return null;
+    return parsed.origin;
+  } catch { return null; }
+}
+
+function publicMetadata(res, pathname) {
+  const origin = configuredOrigin();
+  if (pathname === '/sitemap.xml' && !origin) return sendJSON(res, 503, { error: 'Set PUBLIC_ORIGIN to publish a sitemap.' });
+  const registry = JSON.parse(readFileSync(path.join(ROOT, 'config', 'tools.json'), 'utf8'));
+  const escapeXml = value => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
+  const pages = ['/', '/roadmap.html', ...registry.tools.filter(t => t.status === 'available' && typeof t.page === 'string' && /^\/tools\/[a-z0-9-]+\.html$/.test(t.page)).map(t => t.page)];
+  const body = pathname === '/robots.txt'
+    ? `User-agent: *\nAllow: /\nDisallow: /api/\n${origin ? `\nSitemap: ${origin}/sitemap.xml\n` : ''}`
+    : `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${pages.map(page => `  <url><loc>${escapeXml(origin + page)}</loc></url>`).join('\n')}\n</urlset>\n`;
+  const buf = Buffer.from(body);
+  securityHeaders(res);
+  res.writeHead(200, { 'Content-Type': pathname === '/robots.txt' ? 'text/plain; charset=utf-8' : 'application/xml; charset=utf-8', 'Content-Length': buf.length, 'Cache-Control': 'no-cache' });
+  return res.end(res.req.method === 'HEAD' ? undefined : buf);
+}
+
+function allowedApiMethods(pathname) {
+  if (['/api/health', '/api/tools'].includes(pathname)) return ['GET', 'HEAD'];
+  if (pathname === '/api/plugins') return ['GET'];
+  if (['/api/infer/remove-bg', '/api/infer/remove-bg/batch', '/api/infer/upscale', '/api/infer/face-blur', '/api/fetch-image', '/api/plugins/register'].includes(pathname) || /^\/api\/infer\/plugin\/[a-z0-9-]+$/.test(pathname)) return ['POST'];
+  if (/^\/api\/plugins\/[a-z0-9-]+$/.test(pathname)) return ['DELETE'];
+  return null;
+}
+
+const configuredSlots = Number(process.env.TOOLS_AI_MAX_INFER_REQUESTS);
+const MAX_INFER_REQUESTS = Number.isSafeInteger(configuredSlots) && configuredSlots > 0 ? Math.min(configuredSlots, 8) : 1;
+const withInferenceSlot = createInferenceAdmission({
+  maxRequests: MAX_INFER_REQUESTS,
+  timeoutMs: INFER_TIMEOUT_MS,
+  onBusy(req, res) {
+    res.setHeader('Retry-After', '5');
+    req.resume();
+    return sendJSON(res, 503, { error: 'Inference service is busy; retry shortly.' });
+  },
+  onError(res, err) {
+    stats.errors += 1;
+    if (!res.destroyed && !res.headersSent) {
+      const code = Number(err.code) >= 400 ? Number(err.code) : 500;
+      return sendJSON(res, code, { error: err.message || 'inference failed', ...(code === 504 ? { timeoutMs: INFER_TIMEOUT_MS } : {}) });
+    }
+  },
+});
+
 const server = http.createServer(async (req, res) => {
   stats.requests += 1;
-  const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+  let url;
   let pathname;
   try {
+    // Host is client supplied and is not needed for routing.
+    url = new URL(req.url, 'http://localhost');
     pathname = decodeURIComponent(url.pathname);
   } catch {
     // A malformed escape (e.g. /%zz) used to throw outside the try block and kill the
@@ -2157,6 +2233,7 @@ const server = http.createServer(async (req, res) => {
       return sendJSON(res, 429, { error: 'too many requests — slow down', retryAfterSec: 60 });
     }
     if (req.method === 'GET' || req.method === 'HEAD') {
+      if (pathname === '/robots.txt' || pathname === '/sitemap.xml') return publicMetadata(res, pathname);
       if (pathname === '/api/health') {
         return sendJSON(res, 200, {
           ok: true,
@@ -2210,16 +2287,16 @@ const server = http.createServer(async (req, res) => {
       }
     }
     if (req.method === 'POST' && pathname === '/api/infer/remove-bg') {
-      return await handleInfer(req, res, url);
+      return await withInferenceSlot(req, res, work => handleInfer(req, res, url, work));
     }
     if (req.method === 'POST' && pathname === '/api/infer/upscale') {
-      return await handleUpscale(req, res, url);
+      return await withInferenceSlot(req, res, work => handleUpscale(req, res, url, work));
     }
     if (req.method === 'POST' && pathname === '/api/infer/face-blur') {
       return await handleFaceBlur(req, res, url);
     }
     if (req.method === 'POST' && pathname === '/api/infer/remove-bg/batch') {
-      return await handleBatch(req, res);
+      return await withInferenceSlot(req, res, work => handleBatch(req, res, work));
     }
     if (req.method === 'POST' && pathname === '/api/fetch-image') {
       return await handleFetchImage(req, res);
@@ -2240,7 +2317,7 @@ const server = http.createServer(async (req, res) => {
           error: 'plugin registration is restricted',
           hint: ADMIN_KEY
             ? 'send the operator key in x-admin-key'
-            : 'set TOOLS_AI_ADMIN_KEY to enable remote registration',
+            : 'set TOOLS_AI_ADMIN_KEY to enable registration',
         });
       }
       const body = await readBody(req, 64 * 1024);
@@ -2265,7 +2342,7 @@ const server = http.createServer(async (req, res) => {
     }
     const pluginInfer = pathname.match(/^\/api\/infer\/plugin\/([a-z0-9-]+)$/);
     if (req.method === 'POST' && pluginInfer) {
-      return await handlePluginInfer(req, res, url, pluginInfer[1]);
+      return await withInferenceSlot(req, res, work => handlePluginInfer(req, res, url, pluginInfer[1], work));
     }
 
     if (req.method === 'OPTIONS') {
@@ -2273,8 +2350,15 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(204, { Allow: 'GET, HEAD, POST, DELETE, OPTIONS' });
       return res.end();
     }
-    if (pathname.startsWith('/api/') || pathname.startsWith('/v1/')) {
+    if (pathname.startsWith('/api/')) {
+      const allowed = allowedApiMethods(pathname);
+      if (!allowed) return sendJSON(res, 404, { error: 'API endpoint not found' });
+      res.setHeader('Allow', [...allowed, 'OPTIONS'].join(', '));
       return sendJSON(res, 405, { error: `method ${req.method} not allowed on ${pathname}` });
+    }
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      res.setHeader('Allow', 'GET, HEAD, OPTIONS');
+      return sendJSON(res, 405, { error: `method ${req.method} not allowed` });
     }
 
     // static files
@@ -2301,13 +2385,14 @@ const server = http.createServer(async (req, res) => {
     stats.errors += 1;
     console.error('[tools-ai] error:', err.message);
     const code = err.code && Number(err.code) >= 400 ? Number(err.code) : 500;
+    if (res.destroyed) return;
     if (!res.headersSent) sendJSON(res, code, { error: err.message || 'internal error' });
     else res.destroy();
   }
 });
 
 /* pure helpers exported for tests (importing this module does not start the server) */
-export { decodePNG, decodeJPEG, encodePNG, decodeImageByMagic, compositeRGBA, isPrivateIP, fetchImageBytes };
+export { decodePNG, decodeJPEG, encodePNG, decodeImageByMagic, compositeRGBA, maskDimensions, tileInfer, isPrivateIP, fetchImageBytes };
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {

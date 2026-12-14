@@ -84,10 +84,16 @@ function setProgress(pct) {
 }
 
 /* ---------------------------------------------------------- load file */
-async function loadFile(file) {
+async function loadFile(file, loadId) {
   setProgress(0);
   setStatus('to.loading');
   const bitmap = await createImageBitmap(file);
+  if (loadId !== state.loadId) { bitmap.close?.(); return; }
+  state.bitmap?.close?.();
+  if (state.origUrl) URL.revokeObjectURL(state.origUrl);
+  if (state.outUrl) URL.revokeObjectURL(state.outUrl);
+  state.outUrl = null;
+  state.outBlob = null;
   state.bitmap = bitmap;
   state.origFile = file;
   state.origUrl = URL.createObjectURL(file);
@@ -116,18 +122,29 @@ function formatBytes(bytes, decimals = 1) {
 
 async function loadFiles(fileList) {
   const files = Array.from(fileList || []);
+  if (!files.length) return;
+  if (batch.running) { toast(t('batch.busy'), 'err'); return; }
+  const loadId = state.loadId = (state.loadId || 0) + 1;
+  state.renderId = (state.renderId || 0) + 1;
   if (files.length === 1) {
     $('#batchPanel').classList.add('hidden');
     $('#dropzone').classList.remove('hidden');
-    await loadFile(files[0]);
+    resetBatch();
+    await loadFile(files[0], loadId);
     return;
   }
   const items = await loadBatchFiles(files, (item) => {
     renderBatchGrid($('#batchGrid'), { ext: 'png' });
   });
-  if (!items.length) return;
+  if (loadId !== state.loadId || !items.length) return;
+  state.bitmap?.close?.();
+  state.bitmap = null;
+  if (state.origUrl) URL.revokeObjectURL(state.origUrl);
+  if (state.outUrl) URL.revokeObjectURL(state.outUrl);
+  state.origUrl = state.outUrl = state.outBlob = null;
+  $('#batchZipBtn').classList.add('hidden');
   state.batchMode = true;
-  $('#dropzone').classList.add('hidden');
+  $('#dropzone').classList.remove('hidden');
   $('#workspace').classList.add('hidden');
   $('#batchPanel').classList.remove('hidden');
   renderBatchGrid($('#batchGrid'), { ext: 'png' });
@@ -138,6 +155,9 @@ async function loadFiles(fileList) {
 /* ---------------------------------------------------------- apply text overlay (canvas) */
 function applyTextRender() {
   if (!state.bitmap) return;
+  const renderId = state.renderId = (state.renderId || 0) + 1;
+  state.outBlob = null;
+  $('#downloadBtn').classList.add('hidden');
   state.busy = true;
   $('#runBtn').disabled = true;
   setStatus('to.applying');
@@ -147,53 +167,14 @@ function applyTextRender() {
   try {
     setProgress(30);
     const s = state.settings;
-    const w = state.bitmap.width;
-    const h = state.bitmap.height;
-
-    const cv = document.createElement('canvas');
-    cv.width = w;
-    cv.height = h;
-    const ctx = cv.getContext('2d', { willReadFrequently: true });
-    ctx.drawImage(state.bitmap, 0, 0, w, h);
-
-    setProgress(60);
-
-    // Text settings
-    const text = s.text || '';
-    const fontSize = Math.max(12, Math.round((s.fontSize / 100) * Math.min(w, h)));
-    const font = s.font || 'sans-serif';
-    const color = s.color || '#ffffff';
-    const x = (s.x / 100) * w;
-    const y = (s.y / 100) * h;
-    const stroke = s.stroke === true || s.stroke === 'true';
-    const strokeColor = s.strokeColor || '#000000';
-    const strokeWidth = s.strokeWidth || 3;
-    const align = s.align || 'center';
-    const alpha = s.alpha || 1;
-
-    if (text) {
-      ctx.font = `${fontSize}px ${font}`;
-      ctx.textAlign = align;
-      ctx.textBaseline = 'middle';
-      ctx.globalAlpha = alpha;
-
-      if (stroke) {
-        ctx.strokeStyle = strokeColor;
-        ctx.lineWidth = strokeWidth;
-        ctx.strokeText(text, x, y);
-      }
-
-      ctx.fillStyle = color;
-      ctx.fillText(text, x, y);
-      ctx.globalAlpha = 1;
-    }
-
-    setProgress(90);
-
+    const cv = renderToolCanvas(state.bitmap, s);
     const mime = s.format === 'webp' ? 'image/webp' : (s.format === 'jpeg' ? 'image/jpeg' : 'image/png');
-    const quality = s.format === 'jpeg' ? (s.quality / 100) : undefined;
+    const quality = s.format !== 'png' ? (s.quality / 100) : undefined;
 
     cv.toBlob((blob) => {
+      if (renderId !== state.renderId) return;
+      if (!blob) { setStatus('status.error'); toast('Image encoding failed', 'err'); return; }
+      if (state.outUrl) URL.revokeObjectURL(state.outUrl);
       state.outBlob = blob;
       state.outUrl = URL.createObjectURL(blob);
       $('#resultImg').src = state.outUrl;
@@ -230,31 +211,13 @@ function download() {
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
 
 /* ---------------------------------------------------------- settings */
 function hydrateControls() {
-  const s = state.settings;
-  { const _el = document.getElementById('textInput'); if (_el) _el.value = s.text; }
-  { const _el = document.getElementById('fontSizeSlider'); if (_el) _el.value = s.fontSize; }
-  { const _el = document.getElementById('fontSizeVal'); if (_el) _el.textContent = s.fontSize + '%'; }
-  { const _el = document.getElementById('fontSelect'); if (_el) _el.value = s.font; }
-  { const _el = document.getElementById('colorInput'); if (_el) _el.value = s.color; }
-  { const _el = document.getElementById('xSlider'); if (_el) _el.value = s.x; }
-  { const _el = document.getElementById('xVal'); if (_el) _el.textContent = s.x + '%'; }
-  { const _el = document.getElementById('ySlider'); if (_el) _el.value = s.y; }
-  { const _el = document.getElementById('yVal'); if (_el) _el.textContent = s.y + '%'; }
-  { const _el = document.getElementById('strokeToggle'); if (_el) _el.checked = (s.stroke === true || s.stroke === 'true'); }
-  { const _el = document.getElementById('strokeColor'); if (_el) _el.value = s.strokeColor; }
-  { const _el = document.getElementById('strokeWidthSlider'); if (_el) _el.value = s.strokeWidth; }
-  { const _el = document.getElementById('strokeWidthVal'); if (_el) _el.textContent = s.strokeWidth + 'px'; }
-  { const _el = document.getElementById('alignSelect'); if (_el) _el.value = s.align; }
-  { const _el = document.getElementById('alphaSlider'); if (_el) _el.value = s.alpha * 100; }
-  { const _el = document.getElementById('alphaVal'); if (_el) _el.textContent = Math.round(s.alpha * 100) + '%'; }
-  { const _el = document.getElementById('formatSelect'); if (_el) _el.value = s.format; }
-  { const _el = document.getElementById('qualitySlider'); if (_el) _el.value = s.quality; }
-  { const _el = document.getElementById('qualityVal'); if (_el) _el.textContent = s.quality + '%'; }
+  if (!state.controls) return;
+  for (const [key, value] of Object.entries(state.settings)) state.controls.setValue(key, value);
 }
 
 /* ---------------------------------------------------------- keyboard shortcuts */
@@ -267,9 +230,15 @@ window.addEventListener('keydown', (e) => {
 /* ---------------------------------------------------------- debounced re-render */
 function scheduleRender(fn) {
   if (!state.bitmap) return;
+  // Immediately invalidate old encodes while the new settings are debounced.
+  state.renderId = (state.renderId || 0) + 1;
+  state.outBlob = null;
+  $('#downloadBtn').classList.add('hidden');
   if (state.debounceTimer) clearTimeout(state.debounceTimer);
   state.debounceTimer = setTimeout(fn, 350);
 }
+
+function reportLoadError(error) { console.error(error); setStatus('status.error'); toast(t('batch.readError'), 'err'); }
 
 /* ---------------------------------------------------------- boot */
 async function boot() {
@@ -296,15 +265,17 @@ async function boot() {
     format: 'png',
     quality: 92,
   };
+  if (state.tool) Object.assign(state.settings, store.effectiveSettings(state.tool));
 
   // renderControls(container, schema, values, opts) — the old call passed
   // (schema, container, values, callback) and threw "schema is not iterable" at boot.
-  renderControls($('#sideControls'), state.tool?.settings || [], state.settings, {
-    onChange: (key, val) => { state.settings[key] = val; scheduleRender(applyTextRender); },
+  state.controls = renderControls($('#sideControls'), state.tool?.settings || [], state.settings, {
+    onChange: (key, val) => { state.settings[key] = val; store.setToolSetting('text-overlay', key, val); scheduleRender(applyTextRender); },
   });
 
   $('#fileInput').addEventListener('change', (e) => {
-    if (e.target.files.length) loadFiles(e.target.files);
+    if (e.target.files.length) void loadFiles(Array.from(e.target.files)).catch(reportLoadError);
+    e.target.value = '';
   });
 
   const dz = $('#dropzone');
@@ -315,17 +286,22 @@ async function boot() {
   dz.addEventListener('drop', (e) => {
     e.preventDefault();
     dz.classList.remove('drag');
-    if (e.dataTransfer.files[0]) loadFiles(e.dataTransfer.files);
+    if (e.dataTransfer.files[0]) void loadFiles(e.dataTransfer.files).catch(reportLoadError);
+  });
+
+  window.addEventListener('paste', (e) => {
+    if (e.target?.closest?.('input, textarea, [contenteditable="true"]')) return;
+    const files = Array.from(e.clipboardData?.items || []).filter(item => item.type.startsWith('image/')).map(item => item.getAsFile()).filter(Boolean);
+    if (files.length) void loadFiles(files).catch(reportLoadError);
   });
 
   $('#runBtn').addEventListener('click', applyTextRender);
   $('#downloadBtn').addEventListener('click', download);
   $('#resetBtn').addEventListener('click', () => {
-    state.settings = {
-      text: 'Hello', fontSize: 10, font: 'sans-serif', color: '#ffffff',
-      x: 50, y: 50, stroke: 'true', strokeColor: '#000000', strokeWidth: 3,
-      align: 'center', alpha: 1, format: 'png', quality: 92,
-    };
+    for (const setting of state.tool?.settings || []) {
+      state.controls.setValue(setting.key, setting.default);
+      store.setToolSetting('text-overlay', setting.key, setting.default);
+    }
     hydrateControls();
     if (state.bitmap) applyTextRender();
   });
@@ -346,30 +322,29 @@ async function boot() {
     };
     batch.onComplete = (ok, total) => {
       document.getElementById('batchProgress').textContent = t('to.batchDone', { ok, total });
-      $('#batchZipBtn').classList.remove('hidden');
+      $('#batchZipBtn').classList.toggle('hidden', !ok);
       renderBatchGrid($('#batchGrid'), { ext: 'png' });
     };
     await runBatch();
   });
 
   $('#batchZipBtn').addEventListener('click', () => {
-    downloadBatchZip('text-overlay-batch.zip');
+    void downloadBatchZip('text-overlay-batch.zip').catch(reportLoadError);
   });
 }
 
-async function processBatchItem(item, onProgress) {
-  const s = state.settings;
-  const w = item.bitmap.width;
-  const h = item.bitmap.height;
+function renderToolCanvas(bitmap, s) {
+  const w = bitmap.width;
+  const h = bitmap.height;
 
   const cv = document.createElement('canvas');
   cv.width = w;
   cv.height = h;
   const ctx = cv.getContext('2d', { willReadFrequently: true });
-  ctx.drawImage(item.bitmap, 0, 0, w, h);
+  ctx.drawImage(bitmap, 0, 0, w, h);
 
-  onProgress(30);
 
+  // Text settings
   const text = s.text || '';
   const fontSize = Math.max(12, Math.round((s.fontSize / 100) * Math.min(w, h)));
   const font = s.font || 'sans-serif';
@@ -380,33 +355,41 @@ async function processBatchItem(item, onProgress) {
   const strokeColor = s.strokeColor || '#000000';
   const strokeWidth = s.strokeWidth || 3;
   const align = s.align || 'center';
-  const alpha = s.alpha || 1;
+  const alpha = Math.max(0, Math.min(1, Number(s.alpha) / 100));
 
   if (text) {
     ctx.font = `${fontSize}px ${font}`;
     ctx.textAlign = align;
     ctx.textBaseline = 'middle';
     ctx.globalAlpha = alpha;
+
     if (stroke) {
       ctx.strokeStyle = strokeColor;
       ctx.lineWidth = strokeWidth;
       ctx.strokeText(text, x, y);
     }
+
     ctx.fillStyle = color;
     ctx.fillText(text, x, y);
     ctx.globalAlpha = 1;
   }
 
-  onProgress(90);
 
-  return new Promise((resolve) => {
+  return cv;
+}
+
+async function processBatchItem(item, onProgress) {
+  const s = state.settings;
+  const cv = renderToolCanvas(item.bitmap, s);
+  const format = s.format === 'jpeg' ? 'jpeg' : s.format === 'webp' ? 'webp' : 'png';
+  const quality = format === 'png' ? undefined : Number(s.quality) / 100;
+  onProgress(90);
+  return new Promise((resolve, reject) => {
     cv.toBlob((blob) => {
-      const blobUrl = URL.createObjectURL(blob);
-      resolve({
-        blobUrl,
-        downloadName: item.name.replace(/\.[a-z]+$/i, '') + '-text.png',
-      });
-    }, 'image/png');
+      if (!blob) return reject(new Error('Image encoding failed'));
+      const ext = format === 'jpeg' ? 'jpg' : format;
+      resolve({ blobUrl: URL.createObjectURL(blob), downloadName: item.name.replace(/\.[a-z]+$/i, '') + '-processed.' + ext });
+    }, 'image/' + format, quality);
   });
 }
 

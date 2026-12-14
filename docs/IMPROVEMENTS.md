@@ -1,7 +1,7 @@
 # Tools AI — service improvement list
 
 Canonical list of what to improve in the service. The live version lives at `/roadmap.html`.
-Status legend: ✅ shipped · 🚧 in progress / next · ⏳ later.
+Status legend: ✅ shipped · 🚧 in progress / next · ⏳ later. Historical entries may be outdated; see `IMPLEMENTATION-PROGRESS-BN.md` for the current audit and limitations.
 
 ## v0.2.0 — shipped
 
@@ -9,9 +9,9 @@ Status legend: ✅ shipped · 🚧 in progress / next · ⏳ later.
 |---|------|-------------|----------------|
 | 1 | reliability | ✅ Hybrid inference: local WASM when the browser is cross-origin isolated, server API otherwise | Tool works in every browser context, including framed previews that block `SharedArrayBuffer` |
 | 2 | api | ✅ Public endpoint `POST /api/infer/remove-bg` (raw RGBA in → uint16 mask out) | Headless/batch usage without a browser |
-| 3 | performance | ✅ Browser model cache (Cache API) + sha256-verified 3-part model assembly served as one file | 42 MB model downloads once; repeat visits instant; tamper-proof |
+| 3 | performance | ✅ Browser model cache (Cache API) + sha256-verified 3-part model assembly served as one file | 42 MB model is cached; SHA-256 detects a damaged or mismatched model, but does not protect against a compromised application or server |
 | 4 | control | ✅ Per-tool enable/disable switch + schema-driven settings drawer on the dashboard | Users decide which tools exist for them and how parameters behave |
-| 5 | control | ✅ Live mask controls: threshold, edge feather, alpha gamma, presets, run-mode + thread selectors | Quality tuning without re-running inference |
+| 5 | control | ✅ Live mask controls: threshold, edge feather, alpha gamma, presets, run-mode + thread selectors | Local masks can be re-shaped; changing server-composited mask settings requires running inference again |
 | 6 | control | ✅ Settings export/import (JSON), global reset, model-cache clear | Configuration is portable and disposable |
 | 7 | ux | ✅ English/বাংলা i18n, light/dark theme, drag-drop + clipboard paste, compare slider, keyboard shortcuts | Faster input loop, native-feeling UI |
 | 8 | config | ✅ Tool registry in `config/tools.json`; dashboard/settings/docs derive from it | Adding or retiring a tool is a config change |
@@ -33,7 +33,7 @@ Status legend: ✅ shipped · 🚧 in progress / next · ⏳ later.
 | # | Area | Improvement | Why it matters |
 |---|------|-------------|----------------|
 | 16 | features | ✅ Second model: 2×/4× ESPCN upscaler on the same runtime → "Image Upscaler" goes live | Reuses ORT plumbing; first planned registry tool |
-| 17 | quality | ✅ Alpha matting for fine hair strands (guided filter refinement) | Decontamination shipped; matting refines hair/fur edges via guided filter |
+| 17 | quality | ✅ Server-mode alpha matting for fine hair strands (guided filter refinement) | Decontamination shipped; matting refines hair/fur edges via guided filter |
 | 18 | api | ✅ Fetch-by-URL input for the inference API (with SSRF guards) | `POST /api/infer/remove-bg` and `/api/infer/upscale` both accept JSON `{"url": "https://…"}` via `fetchImageBytes()` |
 | 19 | performance | ⏳ WebGPU execution provider when available (jsep WASM build) | Requires client-side GPU hardware — not feasible in server-side sandbox; falls back to WASM |
 | 20 | features | ✅ Server-side batch: multi-image ZIP endpoint for headless pipelines | `POST /api/infer/remove-bg/batch` returns ZIP of RGBA PNG cutouts |
@@ -43,7 +43,7 @@ Status legend: ✅ shipped · 🚧 in progress / next · ⏳ later.
 | # | Area | Improvement | Why it matters |
 |---|------|-------------|----------------|
 | 21 | features | ✅ ID Photo Maker (uses Background Remover cutout + plain background compositing) | Passport/ID ratios on plain background, print-sheet layout. |
-| 21b | features | ⏳ Face / Plate Blur (UI + server endpoint ready; needs yunet.onnx detection model) | Detect and blur faces/license plates. Tool page and API built — place yunet.onnx in /v1/ to enable. |
+| 21b | features | ⏳ Face / Plate Blur | Planned, disabled; requires implementation and validation of face and plate detectors, not just a model file. |
 | 27 | features | ✅ Image Compressor (100% client-side, no model needed) | Canvas-based JPEG/WebP compression with quality slider, max-dimension resize, before/after size comparison. Works immediately without any model. |
 | 28 | features | ✅ Grayscale Converter (100% client-side, no model needed) | Canvas-based grayscale conversion with luminance/average/desaturation/channel modes, invert toggle, format/quality/max-dim settings. |
 | 29 | features | ✅ Rotate / Flip (100% client-side, no model needed) | Canvas-based rotation (0°/90°/180°/270°) and horizontal/vertical flipping with format/quality settings. |
@@ -51,12 +51,12 @@ Status legend: ✅ shipped · 🚧 in progress / next · ⏳ later.
 | 31 | features | ✅ Image Crop (100% client-side, no model needed) | Canvas-based crop with percentage sliders and aspect ratio presets (1:1, 4:3, 3:2, 16:9). Works immediately without any model. |
 | 34 | features | ✅ Text Overlay (100% client-side, no model needed) | Canvas-based text overlay with font/color/size/position/stroke/opacity controls. Works immediately without any model. |
 | 35 | features | ✅ Border / Frame (100% client-side, no model needed) | Canvas-based border/frame with color/width/rounded-corner/inner-border options. Works immediately without any model. |
-| 36 | features | ✅ Image Metadata / EXIF Reader (100% client-side, no model needed) | Canvas-based EXIF and metadata reader for JPEG/PNG/WebP. Shows dimensions, GPS coordinates, camera info, and custom tags. Download metadata as JSON. |
-| 22 | performance | ✅ Tiled/streaming inference above 40 MP | Images up to 160 MP processed in overlapping 2048×2048 tiles with blended seams |
-| 23 | platform | ✅ Accounts with encrypted settings sync | Sign up/sign in with PBKDF2 + AES-GCM. Settings export/import as encrypted backup blob for cross-device sync. Toggle in global settings. Metered hosting deferred. |
+| 36 | features | ✅ Image Metadata / EXIF Reader (100% client-side, no model needed) | Best-effort EXIF and metadata reader for JPEG/PNG/WebP. Unsupported or hidden metadata may remain. Download metadata as JSON. |
+| 22 | performance | 🚧 Large-image tiled inference | One synthetic 40.02 MP ONNX run passed at ~1.74 GiB RSS; 160 MP remains unvalidated. Server defaults to 16 MP; upscale has a 512-pixel input limit. |
+| 23 | platform | ⏳ Accounts with encrypted settings sync | Disabled pending secure redesign and independent review; legacy data is retained and ordinary JSON export is unencrypted. |
 | 24 | platform | ✅ Plugin SDK for third-party tools on the verified runtime | `POST /api/plugins/register`, `GET /api/plugins`, `DELETE /api/plugins/<id>`, `POST /api/infer/plugin/<id>` — plugins run on ISNet-small and appear in /api/tools |
 | 25 | infra | ✅ Docker image for self-hosting | `Dockerfile` + `.dockerignore` — `docker run -p 3000:3000 tools-ai` |
-| 26 | quality | ✅ WCAG AA accessibility audit + opt-in perf telemetry | Skip links, nav labels, focus outlines, keyboard access, ARIA roles (en/bn). Telemetry: opt-in localStorage metrics (infer/upscale/matting/decontaminate counts + timing), toggle in global settings, export via settings JSON. |
+| 26 | quality | 🚧 Accessibility and opt-in perf telemetry | Accessibility features exist, but no WCAG AA audit or compliance claim has been established; independent testing remains necessary. |
 
 ## How to add an item
 
@@ -88,9 +88,9 @@ Full findings: `docs/AUDIT.md`. This section is the prioritised work list that c
 
 | # | Area | Idea | Why |
 |---|------|------|-----|
-| 48 | features | Finish Face / Plate Blur (ship `yunet.onnx` + wire `handleFaceBlur`) or hide the tool | A product promise that cannot work today |
+| 48 | features | Finish Face / Plate Blur (ship `yunet.onnx` + wire `handleFaceBlur`) and validate detection; the tool is disabled until then | A product promise that cannot work today |
 | 49 | features | Add a **Convert** tool (PNG ↔ JPEG ↔ WebP ↔ AVIF) and **PDF ↔ image** | Highest search demand in an image toolkit; both are pure canvas work |
-| 50 | quality | Implement rounded corners + inner border in `border.js` (the knobs exist but draw nothing) | Settings that silently do nothing |
+| 50 | quality | Real-browser pixel-test rounded corners + inner border in `border.js` | Settings that silently do nothing |
 | 51 | quality | Use `INFER_TIMEOUT_MS` with `AbortSignal` on request + inference | Hung requests currently hold the WASM queue |
 | 52 | quality | EXIF auto-orient on upload (`createImageBitmap(..., { imageOrientation: 'from-image' })`) | Phone photos come in rotated today |
 | 53 | arch | Extract the ~12 copy-pasted `toast/setStatus/setProgress/formatBytes/download/loadFile` helpers into one `ui.js` (~13 KB duplicated now) | Every fix currently has to be applied 12 times |
@@ -98,7 +98,7 @@ Full findings: `docs/AUDIT.md`. This section is the prioritised work list that c
 | 55 | perf | Serve pre-compressed static assets (brotli/gzip) and lazy-load per-tool modules | ~40 % smaller JS on first visit |
 | 56 | perf | WebGPU execution provider when available, WASM fallback | 5–10× faster masks on capable hardware |
 | 57 | perf | Keep the 42 MB model as parts + stream, or `fs.sendFile`, instead of a permanent `Buffer` + disk copy | Halves resident memory per instance |
-| 58 | platform | Real auth for `/api/plugins/register` (token or admin key) and a plugin run sandbox | Today anyone can register a plugin |
+| 58 | platform | Harden and independently review plugin execution sandbox | Plugin writes now require an admin key |
 | 59 | ux | Batch mode for the remaining tools, and a persistent job list across pages | Batch exists on 9 of 14 tools |
 | 60 | ux | Upload multiple files → one ZIP, and “recent files” thumbnails in the dashboard | Repeat-work loop |
 | 61 | ux | Skeleton/loading states + error boundary per page instead of a single toast | “Failed to load tool” was invisible before |

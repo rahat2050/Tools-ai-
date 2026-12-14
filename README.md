@@ -3,34 +3,34 @@
 Private-first image tools served by a **zero-dependency Node server**. Fourteen tools — background
 removal (quantized **ISNet-small**), ID photos, **ESPCN 4× upscaling**, compressor, grayscale,
 rotate/flip, resize, crop, colour adjust, filters, text overlay, border/frame, metadata reader and a
-face/plate blurer that needs its detector model — plus ten of them run **entirely in the browser**.
+Face/Plate Blur page (planned and disabled; detector implementation and validation are incomplete) — plus ten of them run **entirely in the browser**.
 
 Inference runs **in your browser** when the environment allows it (cross-origin isolated), and **on
-the server** through the same verified model when it does not. You choose which side runs it.
+the server** through the same verified model when it does not. For background removal you can choose the mode; Auto may fall back to the server. Before the first server image upload in a tab, the app asks for consent. Alpha matting requires explicit Server mode; it is not implemented in local WASM mode.
 
 ```
 node server.js            # http://localhost:3000
 ```
 
-Requires Node ≥ 18. No npm install — the server has zero dependencies. (`jsdom` is only used by the
-optional `npm run check:pages` harness.)
+Requires Node ≥ 18. No npm install — the server has zero dependencies. Test harnesses use optional development-only dependencies, not required by the server. Install jsdom for `npm test` and `npm run check:pages`; see Checks for real Chromium tests.
 
 ## What you control
 
 | Level | Controls |
 |-------|----------|
-| Global | language (EN/বাংলা), theme, telemetry opt-in, model caching on/off + cache clear, settings export/import/reset, local account + encrypted settings backup |
+| Global | language (EN/বাংলা), theme, telemetry opt-in, model caching on/off + cache clear, settings export/import/reset, local account + encrypted settings backup (temporarily disabled pending security review; regular settings export is unencrypted) |
 | Per tool | enable/disable the tool; every parameter via a schema-driven drawer; favorites; search |
-| Per run | run mode (auto / local WASM / server API), WASM threads, threshold, edge feather, alpha gamma, decontamination, alpha matting, background, export format + quality, output size cap, mask presets |
+| Per run | run mode (auto / local WASM / server API), WASM threads, threshold, edge feather, alpha gamma, decontamination, alpha matting (Server mode only), background, export format + quality, output size cap, mask presets |
 | Batch | queue up to 12 images, sequential processing, per-item status, one-click ZIP download (browser) or one ZIP from the API |
 | API | see the endpoint table below |
 
-Settings live in `localStorage` only. Nothing is uploaded unless you pick Server mode or register a plugin.
+Settings live in `localStorage` only. ID Photo and Upscaler send images to the server; Background Remover sends an image when server mode or server fallback is used. Client-side tools process images in the browser.
 
 ## Layout
 
 ```
 server.js                zero-dependency HTTP server: static app, model assembly, inference + plugin API
+inference-admission.js    request admission, timeout and cancellation lifecycle
 config/tools.json        tool registry + settings schema + presets (single source of truth)
 public/                  static web app (dashboard, 14 tool pages, roadmap, manifest, service worker)
 public/js/*.js           one module per tool + shared i18n / store / controls / batch / zip
@@ -51,7 +51,7 @@ docs/IMPROVEMENTS.md     the service improvement roadmap
 | GET | `/api/tools` | — | tool registry (config/tools.json + registered plugins) |
 | GET | `/v1/isnet-small.onnx` | — | 3-part model assembled + sha256-verified (42 MB) |
 | GET | `/v1/espcn_x4.onnx` | — | ESPCN ×4 super-resolution model (274 KB) |
-| POST | `/api/infer/remove-bg?w=&h=` | raw RGBA bytes, `image/png`, or JSON `{"url"}` | uint16 mask `1024×1024` (value/65535 = foreground probability) |
+| POST | `/api/infer/remove-bg?w=&h=` | raw RGBA bytes, `image/png`, or JSON `{"url"}` | uint16 mask (dimensions in `X-Mask-Width/Height`; normally 1024×1024, native dimensions for tiled images), or PNG with matting/decontamination |
 | POST | `/api/infer/upscale` | `image/png` or JSON `{"url"}` | PNG upscaled 4× (`X-Upscale-Width/Height` headers) |
 | POST | `/api/infer/remove-bg/batch` | JSON `{"items":[{"url"\|"png"}]}` | ZIP of RGBA PNG cutouts + `errors.json` |
 | POST | `/api/fetch-image` | JSON `{"url"}` | image bytes (SSRF-guarded) |
@@ -66,9 +66,7 @@ const res = await fetch('/api/infer/remove-bg?w=1024&h=1024', { method: 'POST', 
 const u16 = new Uint16Array(await res.arrayBuffer());   // mask[i]/65535
 ```
 
-Server inference is serialized through a queue, capped at 40 MP single-pass / 160 MP tiled, and
-rate-limited per IP. The fetch-by-URL path blocks private/reserved addresses (SSRF guard) and
-re-checks every redirect.
+Server inference is serialized through a queue and rate-limited by connecting socket IP. By default the server accepts at most **16 MP** per image, one in-flight inference request, a 16 MP cumulative successful-output budget per server batch, a 60-second upload deadline and a 180-second per-inference deadline. `TOOLS_AI_MAX_IMAGE_PIXELS` can raise the cap (maximum 160 MP), `TOOLS_AI_MAX_INFER_REQUESTS` sets admission slots (maximum 8), `TOOLS_AI_MAX_BATCH_PIXELS` sets the cumulative server-batch output budget (maximum 160 MP), `TOOLS_AI_UPLOAD_TIMEOUT_MS` sets the upload deadline (100–300000 ms), `TOOLS_AI_INFER_TIMEOUT_MS` sets the inference deadline (100–1800000 ms), and `TOOLS_AI_FETCH_TIMEOUT_MS` sets the complete URL-fetch deadline including DNS and redirects (100–300000 ms, default 15000). Batch items exceeding the remaining output budget are reported in `errors.json`; this budget does not replace the per-image limit or prevent the current image from being decoded first. Raise limits only after capacity testing: a 40.02 MP synthetic-image run with real ONNX inference used about 1.74 GiB peak RSS in this environment; 160 MP has not been validated. Tiled masks are returned at native size. Matting on tiled images is rejected with 422. An in-flight ONNX call itself cannot be forcibly cancelled; on timeout or disconnect its admission slot remains occupied until the work actually settles. Upscale and tiled/batch inference check cancellation between tiles/items. A disconnect aborts an active upstream HTTP request; an operating-system DNS lookup already started may still run in the background even after the request stops waiting. The fetch-by-URL path blocks private/reserved addresses, pins the validated DNS address for each request, and re-checks every redirect. Never set `TOOLS_AI_ALLOW_PRIVATE_FETCH=1` in production. The built-in image decoders are not independently security-audited; PNG CRCs are not checked and JPEG decoding is deliberately limited. Deploy behind appropriate resource limits and a trusted proxy, not as a substitute for an independent security review.
 
 ## Checks
 
@@ -76,13 +74,19 @@ re-checks every redirect.
 node scripts/smoke.mjs          # model sha256 + real inference (PASS/FAIL)
 node scripts/check-registry.mjs # registry, i18n and ES-module invariants
 PORT=3111 node server.js &      # then:
-npm install --no-save jsdom@24 && node scripts/check-pages.mjs   # boots all 16 pages, fails on any console error
+npm install --no-save jsdom@24 && npm test && npm run check:pages
+# Optional real Chromium tests (test-only dependencies; server must be running):
+npm install --no-save playwright-core@1.49.1 @sparticuz/chromium@131.0.1 @axe-core/playwright@4.10.2
+npm run test:browser
+node scripts/stress-tiles.mjs          # synthetic 40 MP tile combiner
+node scripts/stress-tiles.mjs --onnx   # resource-intensive: 40 MP, real model
 ```
 
-CI runs all three categories on every push.
+CI runs registry, Node smoke, jsdom regressions, and real Chromium pixel/accessibility/offline checks on every push. Automated accessibility tests do not establish WCAG compliance or replace assistive-technology testing.
 
 ## Model & runtime facts (verified by smoke test)
 
+- Browser model downloads and cached copies are checked against the pinned SHA-256 before inference. This detects mismatched/corrupt files, not compromise of the application or server.
 - `input`: float32 NCHW `[1,3,1024,1024]`, normalized to `[0,1]` (`v/255`)
 - `output`: float32 `[1,1,1024,1024]`, sigmoid already applied — values in `[0,1]`
 - Model is quantized (QDQ) ISNet-small; sha256 `7001d607…55c803a`, assembled from `v1/isnet-small.part0{0,1,2}`
@@ -93,3 +97,9 @@ CI runs all three categories on every push.
 
 See `docs/IMPROVEMENTS.md` (canonical) and `/roadmap.html` (live page). The audit that produced the
 current fix list is in `docs/AUDIT.md`.
+
+**Plugin security:** Registration and deletion are disabled unless `TOOLS_AI_ADMIN_KEY` (or `ADMIN_KEY`) is set. Send the key in `x-admin-key` or a Bearer authorization header over HTTPS. Rate limits use the connecting socket address and ignore forwarded IP headers; behind a reverse proxy all clients therefore share a bucket. Configure rate limiting at the trusted proxy for per-client limits.
+
+**Search indexing:** Set `PUBLIC_ORIGIN` to the canonical deployed origin (for example `https://your-domain.tld`) to enable the generated sitemap and its robots.txt link. Without it, robots.txt omits the link and `/sitemap.xml` returns 503 rather than advertising a placeholder domain. The server does not trust request Host headers for sitemap URLs.
+
+**Upscale:** The bundled fixed-size luminance model is run in overlapping tiles, preserving the capped input aspect ratio and alpha. Colour is reconstructed from the original input; it is not an RGB super-resolution model. Very small text and tile seams should be checked visually before production use.

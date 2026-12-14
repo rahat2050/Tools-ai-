@@ -22,8 +22,8 @@
     <nav aria-label="Main navigation">
       <a class="navlink" href="/" data-i18n="tool.back">All tools</a>
       <a class="navlink" href="/roadmap.html" data-i18n="nav.roadmap">Roadmap</a>
-      <button class="iconbtn" id="langBtn" data-i18n="a11y.lang">বাং</button>
-      <button class="iconbtn" id="themeBtn" data-i18n="a11y.theme">◐</button>
+      <button class="iconbtn" id="langBtn" data-i18n-aria="a11y.lang">বাং</button>
+      <button class="iconbtn" id="themeBtn" data-i18n-aria="a11y.theme">◐</button>
     </nav>
   </div>
 </header>
@@ -37,21 +37,14 @@
     </div>
   </div>
 
-  <div class="tool-layout">
-    <aside class="side">
-      <h2 data-i18n="tool.settings">Tool settings</h2>
-      <div id="sideControls"></div>
-      <div class="foot" style="position:static;padding:12px 0 0">
-        <button class="iconbtn danger" id="resetBtn" data-i18n="settings.resetTool">Reset to defaults</button>
-      </div>
-    </aside>
-
+  <div class="tool-layout" style="grid-template-columns:1fr">
     <section class="stage">
+      <p data-i18n="md.limits">Best-effort reading only; hidden metadata may remain. Up to 12 files per batch.</p>
       <div role="button" tabindex="0" aria-label="Upload image" class="dropzone" id="dropzone">
         <div>
           <div class="big" aria-hidden="true">🏷️</div>
           <p data-i18n="md.drop">Drop an image here, click to browse, or paste from clipboard</p>
-          <p style="font-size:12.5px" data-i18n="md.dropHint">PNG · JPEG · WebP — read EXIF &amp; image metadata</p>
+          <p style="font-size:12.5px" data-i18n="md.dropHint">PNG · JPEG · WebP — up to 64 MiB per file</p>
         </div>
       </div>
       <label for="fileInput" class="sr-only" id="fileInputLabel">Upload image</label>
@@ -80,7 +73,6 @@
           <strong data-i18n="md.batch.title">Batch queue</strong>
           <span class="statusline" id="batchProgress" style="min-width:0"></span>
           <span class="spacer"></span>
-          <button class="iconbtn primary" id="batchRunBtn" data-i18n="md.batch.runAll">Run all</button>
           <button class="iconbtn hidden" id="batchZipBtn" data-i18n="md.batch.zip">Download ZIP</button>
         </div>
         <div id="batchGrid" class="batchgrid"></div>

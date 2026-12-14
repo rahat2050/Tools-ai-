@@ -1,6 +1,8 @@
 /* Tools AI — schema-driven settings controls (shared by dashboard drawer + tool sidebar) */
 import { t, pick, getLang } from './i18n.js';
 
+let controlId = 0;
+
 const GROUP_LABELS = {
   execution: { en: 'Execution', bn: 'চালান' },
   mask: { en: 'Mask shaping', bn: 'মাস্ক শেপিং' },
@@ -58,7 +60,9 @@ function buildControl(s, value, onChange, refs) {
   const key = s.key;
   const wrap = document.createElement('div');
   wrap.className = 'ctl';
-  const lbl = document.createElement('div');
+  const lbl = document.createElement('label');
+  const id = `toolsai-control-${++controlId}`;
+  lbl.htmlFor = id;
   lbl.className = 'lbl';
   const name = document.createElement('span');
   name.textContent = pick(s, 'label');
@@ -105,7 +109,8 @@ function buildControl(s, value, onChange, refs) {
     sw.className = 'switch';
     input = document.createElement('input');
     input.type = 'checkbox';
-    input.checked = !!value;
+    input.checked = value === true || value === 'true';
+    input.id = id;
     const track = document.createElement('span');
     track.className = 'track';
     input.addEventListener('change', () => onChange(input.checked));
@@ -119,7 +124,7 @@ function buildControl(s, value, onChange, refs) {
     wrap.appendChild(row);
     // NOTE: `s` is the loop variable of renderControls, not visible here — the old
     // code referenced it and threw a ReferenceError for every toggle control.
-    refs[key] = { sync(v) { input.checked = !!v; } };
+    refs[key] = { sync(v) { input.checked = v === true || v === 'true'; } };
     return wrap;
   } else {
     input = document.createElement('input');
@@ -127,6 +132,7 @@ function buildControl(s, value, onChange, refs) {
     input.value = value ?? '';
     input.addEventListener('input', () => onChange(input.value));
   }
+  input.id = id;
   wrap.appendChild(input);
   if (s.hint) {
     const hint = document.createElement('div');

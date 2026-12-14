@@ -20,183 +20,23 @@ let registry = null;
 let account = null; // { username, createdAt } when signed in
 let settingsKey = null; // CryptoKey for encrypting settings backup (only in memory)
 
-const SUBTLE = globalThis.crypto?.subtle;
-const ENC_ALG = { name: 'AES-GCM' };
-const DERIVE_ALG = { name: 'PBKDF2', hash: 'SHA-256', iterations: 100000 };
-
-async function deriveKeyFromPassword(password, salt) {
-  const base = await SUBTLE.importKey('raw', new TextEncoder().encode(password), { name: 'PBKDF2' }, false, ['deriveKey', 'deriveBits']);
-  return SUBTLE.deriveKey(DERIVE_ALG, base, { name: 'AES-GCM', length: 256 }, false, ['wrapKey', 'unwrapKey', 'encrypt', 'decrypt']);
-}
-
-async function hashPassword(password, salt) {
-  const key = await deriveKeyFromPassword(password, salt);
-  return SUBTLE.exportKey('raw', key);
-}
-
-async function wrapKey(key, wrapKey) {
-  const wrapped = await SUBTLE.wrapKey('jwk', key, wrapKey, ENC_ALG);
-  return btoa(String.fromCharCode(...new Uint8Array(wrapped)));
-}
-
-async function unwrapKey(wrappedB64, wrapKey) {
-  const wrapped = new Uint8Array(atob(wrappedB64).split('').map(c => c.charCodeAt(0)));
-  return SUBTLE.unwrapKey('jwk', wrapped, wrapKey, ENC_ALG, { name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']);
-}
-
-/* ------------------------------------------------------- account management */
+/* The former account/backup implementation was unsafe and non-functional.
+   Keep the public API fail-closed until a reviewed replacement and migration exist.
+   Never delete legacy account data as a side effect of signing out. */
 export function getAccount() {
   return account ? { username: account.username, createdAt: account.createdAt } : null;
 }
-export function isAuthenticated() {
-  return account !== null && settingsKey !== null;
-}
-
-/** Create a new account. Returns { username, createdAt } or throws. */
-export async function createAccount(username, password) {
-  if (!username || typeof username !== 'string' || username.length < 3 || username.length > 40) {
-    throw new Error('Username must be 3-40 characters');
-  }
-  if (!password || typeof password !== 'string' || password.length < 8) {
-    throw new Error('Password must be at least 8 characters');
-  }
-  const existing = readAccount();
-  if (existing) throw new Error('An account already exists. Sign out first.');
-
-  const salt = globalThis.crypto.getRandomValues(new Uint8Array(16));
-  const passwordKey = await deriveKeyFromPassword(password, salt);
-  const passwordHash = await SUBTLE.exportKey('raw', passwordKey);
-
-  const newSettingsKey = await SUBTLE.generateKey(ENC_ALG, true, ['encrypt', 'decrypt']);
-  const settingsKeyJwk = await SUBTLE.exportKey('jwk', newSettingsKey);
-  const wrapped = await wrapKey(settingsKeyJwk, passwordKey);
-
-  const newAccount = {
-    username,
-    createdAt: Date.now(),
-    salt: btoa(String.fromCharCode(...salt)),
-    passwordHash: btoa(String.fromCharCode(...passwordHash)),
-    wrappedSettingsKey: wrapped,
-  };
-
-  settingsKey = newSettingsKey;
-  account = newAccount;
-  writeAccount();
-
-  return { username: account.username, createdAt: account.createdAt };
-}
-
-/** Sign in to an existing account. Returns { username, createdAt } or throws. */
-export async function signIn(username, password) {
-  const stored = readAccount();
-  if (!stored) throw new Error('No account found. Create one first.');
-  if (stored.username !== username) throw new Error('Unknown username.');
-
-  const salt = new Uint8Array(atob(stored.salt).split('').map(c => c.charCodeAt(0)));
-  const passwordHash = new Uint8Array(atob(stored.passwordHash).split('').map(c => c.charCodeAt(0)));
-  const passwordKey = await deriveKeyFromPassword(password, salt);
-  const computed = await SUBTLE.exportKey('raw', passwordKey);
-
-  if (computed.length !== passwordHash.length || !computed.every((b, i) => b === passwordHash[i])) {
-    throw new Error('Incorrect password.');
-  }
-
-  settingsKey = await unwrapKey(stored.wrappedSettingsKey, passwordKey);
-
-  account = { username: stored.username, createdAt: stored.createdAt };
-  writeAccount();
-  document.dispatchEvent(new CustomEvent('toolsai:settings'));
-  return { username: account.username, createdAt: account.createdAt };
-}
-
-/** Sign out. Clears account state and settings key. */
+export function isAuthenticated() { return false; }
+const accountUnavailable = () => { throw new Error('Local accounts and encrypted backups are temporarily unavailable.'); };
+export async function createAccount() { return accountUnavailable(); }
+export async function signIn() { return accountUnavailable(); }
+export async function changePassword() { return accountUnavailable(); }
+export async function exportEncryptedBackup() { return accountUnavailable(); }
+export async function importEncryptedBackup() { return accountUnavailable(); }
 export function signOut() {
   account = null;
   settingsKey = null;
-  localStorage.removeItem(ACCT_KEY);
   document.dispatchEvent(new CustomEvent('toolsai:signout'));
-}
-
-/** Change password. Re-wraps settingsKey with new password-derived key. */
-export async function changePassword(oldPassword, newPassword) {
-  if (!account || !settingsKey) throw new Error('Not signed in.');
-  const stored = readAccount();
-  if (!stored) throw new Error('No account found.');
-
-  const salt = new Uint8Array(atob(stored.salt).split('').map(c => c.charCodeAt(0)));
-  const passwordKey = await deriveKeyFromPassword(oldPassword, salt);
-  const computed = await SUBTLE.exportKey('raw', passwordKey);
-  const passwordHash = new Uint8Array(atob(stored.passwordHash).split('').map(c => c.charCodeAt(0)));
-  if (computed.length !== passwordHash.length || !computed.every((b, i) => b === passwordHash[i])) {
-    throw new Error('Incorrect current password.');
-  }
-
-  if (!newPassword || newPassword.length < 8) {
-    throw new Error('New password must be at least 8 characters.');
-  }
-
-  const newSalt = globalThis.crypto.getRandomValues(new Uint8Array(16));
-  const newPasswordKey = await deriveKeyFromPassword(newPassword, newSalt);
-  const newPasswordHash = await SUBTLE.exportKey('raw', newPasswordKey);
-  const newWrapped = await wrapKey(await SUBTLE.exportKey('jwk', settingsKey), newPasswordKey);
-
-  const newAccount = {
-    ...stored,
-    salt: btoa(String.fromCharCode(...newSalt)),
-    passwordHash: btoa(String.fromCharCode(...newPasswordHash)),
-    wrappedSettingsKey: newWrapped,
-  };
-  account = newAccount;
-  writeAccount();
-  return { username: account.username };
-}
-
-/** Export settings as an encrypted blob for cross-device sync. */
-export async function exportEncryptedBackup(backupPassword) {
-  if (!account || !settingsKey) throw new Error('Not signed in.');
-  if (!backupPassword || backupPassword.length < 8) {
-    throw new Error('Backup password must be at least 8 characters.');
-  }
-
-  const salt = globalThis.crypto.getRandomValues(new Uint8Array(16));
-  const backupKey = await deriveKeyFromPassword(backupPassword, salt);
-  const payload = { global: globalSettings, tools: toolSettings, exportedAt: Date.now() };
-  const pt = new TextEncoder().encode(JSON.stringify(payload));
-  const iv = globalThis.crypto.getRandomValues(new Uint8Array(12));
-  const ct = await SUBTLE.encrypt({ ...ENC_ALG, iv }, backupKey, pt);
-  const combined = new Uint8Array(iv.length + ct.byteLength);
-  combined.set(iv);
-  combined.set(new Uint8Array(ct), iv.length);
-
-  return {
-    version: 1,
-    username: account.username,
-    exportedAt: Date.now(),
-    salt: btoa(String.fromCharCode(...salt)),
-    data: btoa(String.fromCharCode(...combined)),
-  };
-}
-
-/** Import settings from an encrypted backup blob. */
-export async function importEncryptedBackup(backupBlob, backupPassword) {
-  if (!account || !settingsKey) throw new Error('Not signed in.');
-  if (!backupPassword || backupPassword.length < 8) {
-    throw new Error('Backup password must be at least 8 characters.');
-  }
-
-  const salt = new Uint8Array(atob(backupBlob.salt).split('').map(c => c.charCodeAt(0)));
-  const backupKey = await deriveKeyFromPassword(backupPassword, salt);
-  const combined = new Uint8Array(atob(backupBlob.data).split('').map(c => c.charCodeAt(0)));
-  const iv = combined.slice(0, 12);
-  const ct = combined.slice(12);
-  const pt = await SUBTLE.decrypt({ ...ENC_ALG, iv }, backupKey, ct);
-  const decrypted = JSON.parse(new TextDecoder().decode(pt));
-
-  globalSettings = { ...DEFAULT_GLOBAL, ...(decrypted.global || {}) };
-  toolSettings = decrypted.tools || {};
-  writeLS();
-  document.dispatchEvent(new CustomEvent('toolsai:settings'));
-  return { importedAt: decrypted.exportedAt };
 }
 
 /* ------------------------------------------------------- account helpers */
@@ -207,14 +47,6 @@ function readAccount() {
     return null;
   }
 }
-function writeAccount() {
-  if (account) {
-    localStorage.setItem(ACCT_KEY, JSON.stringify(account));
-  } else {
-    localStorage.removeItem(ACCT_KEY);
-  }
-}
-
 function readLS() {
   try {
     return JSON.parse(localStorage.getItem(LS_KEY) || 'null');
@@ -311,7 +143,7 @@ export function exportBlob() {
 }
 export async function importJSON(text) {
   const data = JSON.parse(text);
-  if (data.app !== 'tools-ai' || typeof data !== 'object' || data === null) throw new Error('bad file');
+  if (typeof data !== 'object' || data === null || data.app !== 'tools-ai') throw new Error('bad file');
   globalSettings = { ...DEFAULT_GLOBAL, ...(data.global || {}) };
   toolSettings = data.tools && typeof data.tools === 'object' ? data.tools : {};
   writeLS();
@@ -322,40 +154,65 @@ export async function importJSON(text) {
 export const MODEL_CACHE_NAME = 'toolsai-model-v1';
 export const MODEL_URL = '/v1/isnet-small.onnx';
 
+// Pinned to v1/manifest.json; the server verifies assembly too. This also protects
+// against stale/corrupt browser Cache API entries before they reach the runtime.
+export const MODEL_SIZE = 44342436;
+export const MODEL_SHA256 = '7001d60734fdc112dd9c062635fb59cd401fb82a9d4213134bce4dbd655c803a';
+async function verifiedModel(buffer) {
+  if (buffer.byteLength !== MODEL_SIZE) throw new Error('Model size mismatch');
+  if (!globalThis.crypto?.subtle) throw new Error('Web Crypto is required to verify the model');
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', buffer));
+  const hash = Array.from(digest, b => b.toString(16).padStart(2, '0')).join('');
+  if (hash !== MODEL_SHA256) throw new Error('Model checksum mismatch');
+  return buffer;
+}
+
 export async function fetchModelBytes(onProgress, useCache = true) {
-  if (!('caches' in globalThis) || !useCache) {
-    const res = await fetch(MODEL_URL);
-    if (!res.ok) throw new Error('model fetch HTTP ' + res.status);
-    return res.arrayBuffer();
+  const cache = ('caches' in globalThis && useCache) ? await caches.open(MODEL_CACHE_NAME) : null;
+  if (cache) {
+    const cached = await cache.match(MODEL_URL);
+    if (cached) {
+      try {
+        const bytes = await verifiedModel(await cached.arrayBuffer());
+        if (onProgress) onProgress(100);
+        return bytes;
+      } catch {
+        await cache.delete(MODEL_URL); // reject corrupt or outdated entries; try the network once
+      }
+    }
   }
-  const cache = await caches.open(MODEL_CACHE_NAME);
-  let resp = await cache.match(MODEL_URL);
-  if (!resp) {
-    const res = await fetch(MODEL_URL);
-    if (!res.ok) throw new Error('model fetch HTTP ' + res.status);
-    const total = Number(res.headers.get('Content-Length') || 0);
+  const res = await fetch(MODEL_URL);
+  if (!res.ok) throw new Error('model fetch HTTP ' + res.status);
+  const declared = Number(res.headers.get('Content-Length') || 0);
+  if (declared > MODEL_SIZE) throw new Error('Model size mismatch');
+  const chunks = [];
+  let got = 0;
+  if (res.body?.getReader) {
     const reader = res.body.getReader();
-    const chunks = [];
-    let got = 0;
     for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
-      chunks.push(value);
       got += value.length;
-      if (onProgress && total) onProgress(Math.min(99, Math.round((got / total) * 100)));
+      if (got > MODEL_SIZE) { await reader.cancel(); throw new Error('Model size mismatch'); }
+      chunks.push(value);
+      if (onProgress) onProgress(Math.min(99, Math.round((got / MODEL_SIZE) * 100)));
     }
-    const buf = new Uint8Array(got);
-    let off = 0;
-    for (const c of chunks) {
-      buf.set(c, off);
-      off += c.length;
-    }
-    resp = new Response(buf, { headers: { 'Content-Type': 'application/octet-stream', 'Content-Length': String(got) } });
-    await cache.put(MODEL_URL, resp.clone());
-    if (onProgress) onProgress(100);
-    return buf.buffer;
+  } else {
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    got = bytes.length;
+    chunks.push(bytes);
   }
-  return resp.arrayBuffer();
+  if (got !== MODEL_SIZE) throw new Error('Model size mismatch');
+  const buf = new Uint8Array(got);
+  let off = 0;
+  for (const chunk of chunks) { buf.set(chunk, off); off += chunk.length; }
+  await verifiedModel(buf.buffer);
+  if (cache) {
+    try { await cache.put(MODEL_URL, new Response(buf, { headers: { 'Content-Type': 'application/octet-stream', 'Content-Length': String(got) } })); }
+    catch (error) { console.warn('Model cache unavailable:', error.message); }
+  }
+  if (onProgress) onProgress(100);
+  return buf.buffer;
 }
 
 /* ------------------------------------------------------- service worker */

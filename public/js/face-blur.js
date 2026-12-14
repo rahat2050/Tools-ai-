@@ -193,15 +193,6 @@ async function runBlur() {
   }
 }
 
-/* ---------------------------------------------------------- settings */
-function loadSettings() {
-  const s = state.settings;
-  $('#detectFaces').checked = s.detectFaces;
-  $('#detectPlates').checked = s.detectPlates;
-  { const _el = document.getElementById('blurStrength'); if (_el) _el.value = s.blurStrength; }
-  { const _el = document.getElementById('blurStrengthVal'); if (_el) _el.textContent = s.blurStrength + 'px'; }
-}
-
 /* ---------------------------------------------------------- compare slider */
 function initCompare() {
   const compare = $('#viewCompare');
@@ -317,44 +308,26 @@ async function boot() {
     onChange: (key, val) => { state.settings[key] = val; },
   });
 
-  $('#detectFaces').addEventListener('change', (e) => { state.settings.detectFaces = e.target.checked; });
-  $('#detectPlates').addEventListener('change', (e) => { state.settings.detectPlates = e.target.checked; });
+  document.querySelectorAll('#sideControls input, #sideControls select').forEach((input) => { input.disabled = true; });
+  $('#resetBtn').disabled = true;
 
-  $('#fileInput').addEventListener('change', (e) => {
-    if (e.target.files[0]) loadFile(e.target.files[0]);
-  });
-
+  // No uploads or processing until detection is genuinely implemented.
+  $('#fileInput').disabled = true;
   const dz = $('#dropzone');
-  dz.addEventListener('click', () => $('#fileInput').click());
-  dz.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('#fileInput').click(); } });
-  dz.addEventListener('dragover', (e) => { e.preventDefault(); dz.classList.add('drag'); });
-  dz.addEventListener('dragleave', () => dz.classList.remove('drag'));
-  dz.addEventListener('drop', (e) => {
-    e.preventDefault();
-    dz.classList.remove('drag');
-    if (e.dataTransfer.files[0]) loadFile(e.dataTransfer.files[0]);
-  });
+  dz.setAttribute('aria-disabled', 'true');
+  dz.tabIndex = -1;
+  dz.addEventListener('dragover', (e) => e.preventDefault());
+  dz.addEventListener('drop', (e) => e.preventDefault());
+  $('#runBtn').disabled = true;
 
   $('#runBtn').addEventListener('click', runBlur);
   $('#downloadBtn').addEventListener('click', download);
-  $('#resetBtn').addEventListener('click', () => {
-    state.settings = { detectFaces: true, detectPlates: false, blurStrength: 25 };
-    loadSettings();
-  });
+
 
   initViewTabs();
   initCompare();
 
-  // Check if server has the model
-  try {
-    const res = await fetch('/api/health');
-    const health = await res.json();
-    if (health.models && health.models.includes('yunet')) {
-      $('#modelNotice').classList.add('hidden');
-      $('#runBtn').disabled = false;
-      setStatus('status.idle');
-    }
-  } catch {}
+
 }
 
 boot().catch((e) => { console.error(e); toast('Failed to load tool', 'err'); });

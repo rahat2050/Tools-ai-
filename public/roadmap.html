@@ -16,19 +16,20 @@
 <link rel="stylesheet" href="/css/roadmap.css">
 </head>
 <body>
+<a class="skip-link" href="#main" data-i18n="a11y.skip">Skip to main content</a>
 <header class="site">
   <div class="wrap bar">
     <a class="brand" href="/"><span class="logo">✂️</span><span>Tools AI</span></a>
     <nav>
       <a class="navlink" href="/" data-i18n="nav.tools">Tools</a>
       <a class="navlink active" href="/roadmap.html" data-i18n="nav.roadmap">Roadmap</a>
-      <button class="iconbtn" id="langBtn" title="language">বাং</button>
-      <button class="iconbtn" id="themeBtn" title="theme">◐</button>
+      <button class="iconbtn" id="langBtn" data-i18n-aria="a11y.lang">বাং</button>
+      <button class="iconbtn" id="themeBtn" data-i18n-aria="a11y.theme">◐</button>
     </nav>
   </div>
 </header>
 
-<main class="wrap">
+<main class="wrap" id="main" tabindex="-1">
   <section class="hero">
     <h1 data-i18n="roadmap.title">Service improvement roadmap</h1>
     <p data-i18n="roadmap.sub">What is done, what is next, and what is later. Updated each release.</p>
@@ -69,7 +70,7 @@
       <p class="sub">Quality · API · reach</p>
       <ul class="rm-list">
         <li class="rm-item done"><span class="dot"></span><div><div class="cat">features</div><div class="what">Second model: 2×/4× ESPCN upscaler on the same runtime → "Image Upscaler" tool goes live</div><div class="why">Reuses the ORT plumbing; first planned tool from the registry.</div></div></li>
-        <li class="rm-item done"><span class="dot"></span><div><div class="cat">quality</div><div class="what">Alpha matting for fine hair strands (guided filter refinement)</div><div class="why">Decontamination shipped in v0.3; matting refines hair/fur edges via guided filter.</div></div></li>
+        <li class="rm-item done"><span class="dot"></span><div><div class="cat">quality</div><div class="what">Server-mode alpha matting for fine hair strands (guided filter refinement)</div><div class="why">Decontamination shipped in v0.3; matting refines hair/fur edges via guided filter on the server; upload consent is required.</div></div></li>
         <li class="rm-item done"><span class="dot"></span><div><div class="cat">api</div><div class="what">Fetch-by-URL input for the inference API (with SSRF guards)</div><div class="why">PNG decode shipped in v0.3; URL input is the last API ergonomics step.</div></div></li>
         <li class="rm-item done"><span class="dot"></span><div><div class="cat">features</div><div class="what">Batch on the server: multi-image ZIP endpoint for headless pipelines</div><div class="why">Mirrors the browser batch mode for API users.</div></div></li>
       </ul>
@@ -89,13 +90,13 @@
         <li class="rm-item done"><span class="dot"></span><div><div class="cat">features</div><div class="what">Image Filters — sepia/invert/grayscale/blur/sharpen/emboss</div><div class="why">100% browser-side canvas filters, no model needed.</div></div></li>
         <li class="rm-item done"><span class="dot"></span><div><div class="cat">features</div><div class="what">Text Overlay — text overlay with font/color/size/position/stroke/opacity</div><div class="why">100% browser-side canvas text, no model needed.</div></div></li>
         <li class="rm-item done"><span class="dot"></span><div><div class="cat">features</div><div class="what">Border / Frame — color/width/rounded-corner/inner-border options</div><div class="why">100% browser-side canvas border, no model needed.</div></div></li>
-        <li class="rm-item done"><span class="dot"></span><div><div class="cat">features</div><div class="what">Image Metadata / EXIF Reader — dimensions, GPS, camera info, JSON export</div><div class="why">100% browser-side EXIF reader for JPEG/PNG/WebP, no model needed.</div></div></li>
-        <li class="rm-item soon"><span class="dot"></span><div><div class="cat">features</div><div class="what">Face / Plate Blur — blur faces/license plates before sharing</div><div class="why">Tool page + server endpoint built. Place yunet.onnx in /v1/ to enable detection.</div></div></li>
-        <li class="rm-item done"><span class="dot"></span><div><div class="cat">performance</div><div class="what">Tiled/streaming inference for images above 40 MP (up to 160 MP)</div><div class="why">Current pipeline caps input; tiles keep memory flat with blended seams.</div></div></li>
-        <li class="rm-item done"><span class="dot"></span><div><div class="cat">platform</div><div class="what">Accounts with encrypted settings sync</div><div class="why">Sign up/sign in with PBKDF2 + AES-GCM. Encrypted settings backup blob for cross-device sync. Metered hosting deferred.</div></div></li>
+        <li class="rm-item done"><span class="dot"></span><div><div class="cat">features</div><div class="what">Image Metadata / EXIF Reader — dimensions, GPS, camera info, JSON export</div><div class="why">Best-effort browser-side reader; unsupported or hidden metadata may remain.</div></div></li>
+        <li class="rm-item soon"><span class="dot"></span><div><div class="cat">features</div><div class="what">Face / Plate Blur — blur faces/license plates before sharing</div><div class="why">Planned and disabled; face and plate detection still need implementation and validation.</div></div></li>
+        <li class="rm-item soon"><span class="dot"></span><div><div class="cat">performance</div><div class="what">Large-image tiled inference</div><div class="why">One 40.02 MP synthetic ONNX test passed; 160 MP remains unvalidated. The server defaults to a 16 MP cap; upscale has a 512-pixel input limit.</div></div></li>
+        <li class="rm-item soon"><span class="dot"></span><div><div class="cat">platform</div><div class="what">Accounts with encrypted settings sync</div><div class="why">Disabled pending secure redesign and independent review; ordinary JSON export is not encrypted.</div></div></li>
         <li class="rm-item done"><span class="dot"></span><div><div class="cat">platform</div><div class="what">Plugin SDK — third-party tools on the verified runtime</div><div class="why">`POST /api/plugins/register`, `GET /api/plugins`, `DELETE /api/plugins/<id>`, `POST /api/infer/plugin/<id>` — plugins run on ISNet-small and appear in /api/tools.</div></div></li>
         <li class="rm-item done"><span class="dot"></span><div><div class="cat">infra</div><div class="what">Docker image for self-hosting</div><div class="why">`Dockerfile` + `.dockerignore` — `docker run -p 3000:3000 tools-ai` for one-command deployment.</div></div></li>
-        <li class="rm-item done"><span class="dot"></span><div><div class="cat">quality</div><div class="what">WCAG AA accessibility audit — skip links, nav labels, focus outlines, keyboard access, ARIA roles (en/bn)</div><div class="why">Usable by everyone, including keyboard and screen-reader users.</div></div></li>
+        <li class="rm-item soon"><span class="dot"></span><div><div class="cat">quality</div><div class="what">Independent accessibility audit</div><div class="why">Accessibility features exist, but WCAG AA compliance has not been verified.</div></div></li>
         <li class="rm-item done"><span class="dot"></span><div><div class="cat">quality</div><div class="what">Opt-in performance telemetry</div><div class="why">LocalStorage metrics (infer/upscale/matting/decontaminate counts + timing), toggle in global settings, export via settings JSON. Never leaves your browser.</div></div></li>
       </ul>
     </div>
@@ -105,12 +106,12 @@
     <h2><span class="badge soon" data-i18n="roadmap.later">Later</span> v0.5+</h2>
     <p class="sub">Audit findings and bigger bets</p>
     <ul class="rm-list">
-      <li class="rm-item soon"><span class="dot"></span><div><div class="cat">features</div><div class="what">Ship the face/plate detection model (yunet.onnx) so the Face / Plate Blur tool works end to end</div><div class="why">The page and the server endpoint exist; only the detector file is missing.</div></div></li>
+      <li class="rm-item soon"><span class="dot"></span><div><div class="cat">features</div><div class="what">Implement and validate face and plate detection before enabling Face / Plate Blur</div><div class="why">The endpoint currently returns 501; a model file alone is not enough.</div></div></li>
       <li class="rm-item soon"><span class="dot"></span><div><div class="cat">features</div><div class="what">Convert tool (PNG / JPEG / WebP / AVIF) and PDF ↔ image</div><div class="why">Most-requested capability gaps in an image toolkit; both are pure canvas work.</div></div></li>
-      <li class="rm-item soon"><span class="dot"></span><div><div class="cat">quality</div><div class="what">Rounded corners + inner border in Border / Frame (the settings exist but draw nothing today)</div><div class="why">A control that silently does nothing is worse than no control.</div></div></li>
+      <li class="rm-item soon"><span class="dot"></span><div><div class="cat">quality</div><div class="what">Real-browser pixel tests for Border / Frame</div><div class="why">Verify rounded corners and inner borders across browsers.</div></div></li>
       <li class="rm-item later"><span class="dot"></span><div><div class="cat">performance</div><div class="what">WebGPU execution provider when available (jsep WASM build)</div><div class="why">10× faster masks on modern GPUs; falls back to WASM automatically.</div></div></li>
       <li class="rm-item later"><span class="dot"></span><div><div class="cat">architecture</div><div class="what">One shared tool shell + <code>ui.js</code> helpers instead of 12 copy-pasted pages</div><div class="why">The audit found 13 KB of duplicated helpers and 12 drifting page shells.</div></div></li>
-      <li class="rm-item later"><span class="dot"></span><div><div class="cat">platform</div><div class="what">Authenticated plugin registration and a plugin run sandbox</div><div class="why">Anyone can register a plugin against the inference runtime today.</div></div></li>
+      <li class="rm-item later"><span class="dot"></span><div><div class="cat">platform</div><div class="what">Independently review and harden the plugin run sandbox</div><div class="why">Plugin writes require an admin key; sandbox security still needs review.</div></div></li>
       <li class="rm-item later"><span class="dot"></span><div><div class="cat">reach</div><div class="what">Offline-first install prompt, per-locale string files, OpenAPI docs at <code>/api/docs</code></div><div class="why">Makes the PWA installable in practice and the API self-documenting.</div></div></li>
     </ul>
   </div>

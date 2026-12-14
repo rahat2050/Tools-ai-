@@ -189,8 +189,8 @@
           "label": "Alpha matting (hair)",
           "labelBn": "আলফা ম্যাটিং (চুল)",
           "default": false,
-          "hint": "Guided-filter refinement that preserves fine hair/fur edges in the soft mask.",
-          "hintBn": "নরম চুল/পশমের প্রান্ত সংরক্ষণ করে গাইডেড-ফিল্টার রিফাইনমেন্ট।"
+          "hint": "Server mode only. Guided-filter refinement; image upload requires consent.",
+          "hintBn": "শুধু সার্ভার মোডে গাইডেড-ফিল্টার রিফাইনমেন্ট; ছবি আপলোডে সম্মতি প্রয়োজন।"
         },
         {
           "key": "background",
@@ -380,15 +380,10 @@
               "value": "visa",
               "label": "Visa 50×50 mm",
               "labelBn": "ভিসা 50×50 মিমি"
-            },
-            {
-              "value": "custom",
-              "label": "Custom size",
-              "labelBn": "কাস্টম আকার"
             }
           ],
           "hint": "Standard ID photo dimensions for different countries.",
-          "hintBn": "বিভিন্ন দেশের স্ট্যান্ডার্ড আইডি ফটো নাপ।"
+          "hintBn": "বিভিন্ন দেশের স্ট্যান্ডার্ড আইডি ফটোর মাপ।"
         },
         {
           "key": "bgColor",
@@ -422,8 +417,8 @@
           "label": "Print sheet (multiple per page)",
           "labelBn": "প্রিন্ট শিট (এক পৃষ্ঠায় একাধিক)",
           "default": false,
-          "hint": "Fit multiple ID photos on one A4/Letter page.",
-          "hintBn": "একটি A4/লেটার পৃষ্ঠায় একাধিক আইডি ফটো সাজান।"
+          "hint": "Fit multiple ID photos on one A4 page.",
+          "hintBn": "একটি A4 পৃষ্ঠায় একাধিক আইডি ফটো সাজান।"
         },
         {
           "key": "format",
@@ -436,7 +431,7 @@
             {
               "value": "png",
               "label": "PNG (lossless)",
-              "labelBn": "PNG (লoslেস)"
+              "labelBn": "PNG (লসলেস)"
             },
             {
               "value": "jpeg",
@@ -507,8 +502,8 @@
       "icon": "🙈",
       "name": "Face / Plate Blur",
       "nameBn": "মুখ / প্লেট ব্লার",
-      "description": "Blur faces and license plates before sharing. UI and server endpoint are built; detection needs yunet.onnx in /v1/.",
-      "descriptionBn": "শেয়ার করার আগে মুখ ও নম্বর প্লেট ব্লার করুন। UI ও সার্ভার এন্ডপয়েন্ট তৈরি; ডিটেকশনের জন্য /v1/ এ yunet.onnx দরকার।",
+      "description": "Planned: blur faces and license plates before sharing. Detection is not implemented yet.",
+      "descriptionBn": "পরিকল্পিত: শেয়ারের আগে মুখ ও নম্বরপ্লেট ব্লার। শনাক্তকরণ এখনো তৈরি হয়নি।",
       "tags": [
         "image",
         "privacy"
@@ -827,7 +822,7 @@
           "labelBn": "অনুভূমিক ফ্লিপ",
           "default": false,
           "hint": "Mirror image left-to-right.",
-          "hintBn": "চিত্র বাম-ডানে অর্ধাকৃতি করুন।"
+          "hintBn": "চিত্র বাম-ডানে উল্টান।"
         },
         {
           "key": "flipV",
@@ -837,7 +832,7 @@
           "labelBn": "উলম্ব ফ্লিপ",
           "default": false,
           "hint": "Mirror image top-to-bottom.",
-          "hintBn": "চিত্র উপরে-নিচে অর্ধাকৃতি করুন।"
+          "hintBn": "চিত্র উপরে-নিচে উল্টান।"
         },
         {
           "key": "format",
@@ -889,7 +884,7 @@
       "name": "Image Resizer",
       "nameBn": "ইমেজ রিসাইজার",
       "description": "Resize images by percentage, width, height, or exact dimensions. 100% client-side.",
-      "descriptionBn": "শতাংশ, প্রস্থ, উচ্চতা বা নিখিল মাত্রা দিয়ে ছবি রিসাইজ করুন। শতভাগ ক্লায়েন্ট-সাইড।",
+      "descriptionBn": "শতাংশ, প্রস্থ, উচ্চতা বা নির্দিষ্ট মাত্রা দিয়ে ছবি রিসাইজ করুন। শতভাগ ক্লায়েন্ট-সাইড।",
       "tags": [
         "image",
         "transform"
@@ -921,7 +916,7 @@
             {
               "value": "exact",
               "label": "Exact dimensions",
-              "labelBn": "নিখিল মাত্রা"
+              "labelBn": "নির্দিষ্ট মাত্রা"
             }
           ],
           "hint": "Choose how to specify the new size.",
@@ -971,26 +966,26 @@
           "group": "transform",
           "type": "slider",
           "label": "Exact width (px)",
-          "labelBn": "নিখিল প্রস্থ (পিক্সেল)",
+          "labelBn": "নির্দিষ্ট প্রস্থ (পিক্সেল)",
           "default": 800,
           "min": 1,
           "max": 4096,
           "step": 1,
           "hint": "Exact output width (may distort).",
-          "hintBn": "নিখিল আউটপুট প্রস্থ (বিকৃত হতে পারে)।"
+          "hintBn": "নির্দিষ্ট আউটপুট প্রস্থ (বিকৃত হতে পারে)।"
         },
         {
           "key": "exactH",
           "group": "transform",
           "type": "slider",
           "label": "Exact height (px)",
-          "labelBn": "নিখিল উচ্চতা (পিক্সেল)",
+          "labelBn": "নির্দিষ্ট উচ্চতা (পিক্সেল)",
           "default": 600,
           "min": 1,
           "max": 4096,
           "step": 1,
           "hint": "Exact output height (may distort).",
-          "hintBn": "নিখিল আউটপুট উচ্চতা (বিকৃত হতে পারে)।"
+          "hintBn": "নির্দিষ্ট আউটপুট উচ্চতা (বিকৃত হতে পারে)।"
         },
         {
           "key": "format",
@@ -1356,7 +1351,7 @@
       "name": "Text Overlay",
       "nameBn": "টেক্সট ওভারলேய",
       "description": "Add text overlay to images with font, color, size, position, stroke, and opacity controls. 100% client-side.",
-      "descriptionBn": "ফন্ট, রঙ, আকার, পজিশন, স্ট্রোক এবং অপাসিটি নিয়ন্ত্রণ ছবিতে টেক্সত ওভারলேய যোগ করুন। শতভাগ ক্লায়েন্ট-সাইড।",
+      "descriptionBn": "ফন্ট, রঙ, আকার, পজিশন, স্ট্রোক এবং অপাসিটি নিয়ন্ত্রণ ছবিতে টেক্সট ওভারলேய যোগ করুন। শতভাগ ক্লায়েন্ট-সাইড।",
       "tags": [
         "image",
         "text",
@@ -1368,10 +1363,10 @@
           "group": "text",
           "type": "text",
           "label": "Text",
-          "labelBn": "টেক্সত",
+          "labelBn": "টেক্সট",
           "default": "Hello",
           "hint": "Text to overlay on the image.",
-          "hintBn": "ছবিতে ওয়ারলে করে রাখার টেক্সত।"
+          "hintBn": "ছবিতে ওভারলে করে রাখার টেক্সট।"
         },
         {
           "key": "fontSize",
@@ -1416,10 +1411,10 @@
           "group": "text",
           "type": "color",
           "label": "Text color",
-          "labelBn": "টেক্সত রঙ",
+          "labelBn": "টেক্সট রঙ",
           "default": "#ffffff",
           "hint": "Color of the overlay text.",
-          "hintBn": "ওয়ারলে টেক্সতের রঙ।"
+          "hintBn": "ওভারলে টেক্সটের রঙ।"
         },
         {
           "key": "x",
@@ -1445,7 +1440,7 @@
           "max": 100,
           "step": 1,
           "hint": "Vertical position (0-100%).",
-          "hintBn": "উbdম্বিত পজিশন (0-১০০%)।"
+          "hintBn": "উল্লম্ব পজিশন (0-১০০%)।"
         },
         {
           "key": "stroke",
@@ -1455,7 +1450,7 @@
           "labelBn": "স্ট্রোক",
           "default": true,
           "hint": "Add stroke around text.",
-          "hintBn": "টেক্সতের চারদিকে স্ট্রোক যোগ করুন।"
+          "hintBn": "টেক্সটের চারদিকে স্ট্রোক যোগ করুন।"
         },
         {
           "key": "strokeColor",
@@ -1465,7 +1460,7 @@
           "labelBn": "স্ট্রোক রঙ",
           "default": "#000000",
           "hint": "Color of the text stroke.",
-          "hintBn": "টেক্সত স্ট্রোকের রঙ।"
+          "hintBn": "টেক্সট স্ট্রোকের রঙ।"
         },
         {
           "key": "strokeWidth",
@@ -1516,7 +1511,7 @@
           "max": 100,
           "step": 5,
           "hint": "Text opacity (0-100%).",
-          "hintBn": "টেক্সত অপাসিটি (০-১০০%)।"
+          "hintBn": "টেক্সট অপাসিটি (০-১০০%)।"
         },
         {
           "key": "format",
