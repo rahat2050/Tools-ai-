@@ -84,10 +84,16 @@ function setProgress(pct) {
 }
 
 /* ---------------------------------------------------------- load file */
-async function loadFile(file) {
+async function loadFile(file, loadId) {
   setProgress(0);
   setStatus('rs.loading');
   const bitmap = await createImageBitmap(file);
+  if (loadId !== state.loadId) { bitmap.close?.(); return; }
+  state.bitmap?.close?.();
+  if (state.origUrl) URL.revokeObjectURL(state.origUrl);
+  if (state.outUrl) URL.revokeObjectURL(state.outUrl);
+  state.outUrl = null;
+  state.outBlob = null;
   state.bitmap = bitmap;
   state.origFile = file;
   state.origUrl = URL.createObjectURL(file);
@@ -107,19 +113,30 @@ async function loadFile(file) {
 
 async function loadFiles(fileList) {
   const files = Array.from(fileList || []);
+  if (!files.length) return;
+  if (batch.running) { toast(t('batch.busy'), 'err'); return; }
+  const loadId = state.loadId = (state.loadId || 0) + 1;
+  state.renderId = (state.renderId || 0) + 1;
   if (files.length === 1) {
     $('#batchPanel').classList.add('hidden');
     $('#dropzone').classList.remove('hidden');
-    await loadFile(files[0]);
+    resetBatch();
+    await loadFile(files[0], loadId);
     return;
   }
   // Batch mode
   const items = await loadBatchFiles(files, (item) => {
     renderBatchGrid($('#batchGrid'), { ext: 'png' });
   });
-  if (!items.length) return;
+  if (loadId !== state.loadId || !items.length) return;
+  state.bitmap?.close?.();
+  state.bitmap = null;
+  if (state.origUrl) URL.revokeObjectURL(state.origUrl);
+  if (state.outUrl) URL.revokeObjectURL(state.outUrl);
+  state.origUrl = state.outUrl = state.outBlob = null;
+  $('#batchZipBtn').classList.add('hidden');
   state.batchMode = true;
-  $('#dropzone').classList.add('hidden');
+  $('#dropzone').classList.remove('hidden');
   $('#workspace').classList.add('hidden');
   $('#batchPanel').classList.remove('hidden');
   renderBatchGrid($('#batchGrid'), { ext: 'png' });
@@ -139,6 +156,9 @@ function formatBytes(bytes, decimals = 1) {
 /* ---------------------------------------------------------- resize (canvas) */
 function resizeRender() {
   if (!state.bitmap) return;
+  const renderId = state.renderId = (state.renderId || 0) + 1;
+  state.outBlob = null;
+  $('#downloadBtn').classList.add('hidden');
   state.busy = true;
   $('#runBtn').disabled = true;
   setStatus('rs.resizing');
@@ -148,42 +168,15 @@ function resizeRender() {
   try {
     setProgress(30);
     const s = state.settings;
-    const w = state.bitmap.width;
-    const h = state.bitmap.height;
-
-    let outW = w, outH = h;
-    const mode = s.mode;
-    if (mode === 'percent') {
-      const pct = Number(s.percent) || 100;
-      const scale = pct / 100;
-      outW = Math.max(1, Math.round(w * scale));
-      outH = Math.max(1, Math.round(h * scale));
-    } else if (mode === 'width') {
-      const nw = Number(s.width) || w;
-      outW = Math.max(1, nw);
-      outH = Math.max(1, Math.round(h * (outW / w)));
-    } else if (mode === 'height') {
-      const nh = Number(s.height) || h;
-      outH = Math.max(1, nh);
-      outW = Math.max(1, Math.round(w * (outH / h)));
-    } else if (mode === 'exact') {
-      outW = Math.max(1, Number(s.exactW) || w);
-      outH = Math.max(1, Number(s.exactH) || h);
-    }
-
-    const cv = document.createElement('canvas');
-    cv.width = outW;
-    cv.height = outH;
-    const ctx = cv.getContext('2d', { willReadFrequently: true });
-    ctx.drawImage(state.bitmap, 0, 0, outW, outH);
-
-    setProgress(70);
-
-    // Encode
+    const cv = renderToolCanvas(state.bitmap, s);
+    const outW = cv.width, outH = cv.height;
     const mime = s.format === 'webp' ? 'image/webp' : (s.format === 'jpeg' ? 'image/jpeg' : 'image/png');
-    const quality = s.format === 'jpeg' ? (s.quality / 100) : undefined;
+    const quality = s.format !== 'png' ? (s.quality / 100) : undefined;
 
     cv.toBlob((blob) => {
+      if (renderId !== state.renderId) return;
+      if (!blob) { setStatus('status.error'); toast('Image encoding failed', 'err'); return; }
+      if (state.outUrl) URL.revokeObjectURL(state.outUrl);
       state.outBlob = blob;
       state.outUrl = URL.createObjectURL(blob);
       $('#resultImg').src = state.outUrl;
@@ -209,40 +202,53 @@ function resizeRender() {
   }
 }
 
-/* ---------------------------------------------------------- batch processing */
-async function processBatchItem(item, onProgress) {
-  const s = state.settings;
-  const w = item.bitmap.width;
-  const h = item.bitmap.height;
+function renderToolCanvas(bitmap, s) {
+  const w = bitmap.width;
+  const h = bitmap.height;
 
-  let drawW = w, drawH = h;
-  if (s.maxDim && s.maxDim !== 'original') {
-    const cap = Number(s.maxDim);
-    const scale = Math.min(1, cap / Math.max(w, h));
-    drawW = Math.max(1, Math.round(w * scale));
-    drawH = Math.max(1, Math.round(h * scale));
+  let outW = w, outH = h;
+  const mode = s.mode;
+  if (mode === 'percent') {
+    const pct = Number(s.percent) || 100;
+    const scale = pct / 100;
+    outW = Math.max(1, Math.round(w * scale));
+    outH = Math.max(1, Math.round(h * scale));
+  } else if (mode === 'width') {
+    const nw = Number(s.width) || w;
+    outW = Math.max(1, nw);
+    outH = Math.max(1, Math.round(h * (outW / w)));
+  } else if (mode === 'height') {
+    const nh = Number(s.height) || h;
+    outH = Math.max(1, nh);
+    outW = Math.max(1, Math.round(w * (outH / h)));
+  } else if (mode === 'exact') {
+    outW = Math.max(1, Number(s.exactW) || w);
+    outH = Math.max(1, Number(s.exactH) || h);
   }
 
   const cv = document.createElement('canvas');
-  cv.width = drawW;
-  cv.height = drawH;
+  cv.width = outW;
+  cv.height = outH;
   const ctx = cv.getContext('2d', { willReadFrequently: true });
-  ctx.drawImage(item.bitmap, 0, 0, drawW, drawH);
+  ctx.drawImage(bitmap, 0, 0, outW, outH);
 
-  onProgress(30);
 
-  const mime = s.format === 'webp' ? 'image/webp' : 'image/png';
-  const quality = s.format === 'jpeg' ? (s.quality / 100) : undefined;
+  return cv;
+}
 
-  return new Promise((resolve) => {
+/* ---------------------------------------------------------- batch processing */
+async function processBatchItem(item, onProgress) {
+  const s = state.settings;
+  const cv = renderToolCanvas(item.bitmap, s);
+  const format = s.format === 'jpeg' ? 'jpeg' : s.format === 'webp' ? 'webp' : 'png';
+  const quality = format === 'png' ? undefined : Number(s.quality) / 100;
+  onProgress(90);
+  return new Promise((resolve, reject) => {
     cv.toBlob((blob) => {
-      const blobUrl = URL.createObjectURL(blob);
-      const ext = s.format === 'webp' ? 'webp' : 'png';
-      resolve({
-        blobUrl,
-        downloadName: item.name.replace(/\.[a-z]+$/i, '') + '-processed.' + ext,
-      });
-    }, mime, quality);
+      if (!blob) return reject(new Error('Image encoding failed'));
+      const ext = format === 'jpeg' ? 'jpg' : format;
+      resolve({ blobUrl: URL.createObjectURL(blob), downloadName: item.name.replace(/\.[a-z]+$/i, '') + '-processed.' + ext });
+    }, 'image/' + format, quality);
   });
 }
 
@@ -257,22 +263,13 @@ function download() {
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
 
 /* ---------------------------------------------------------- settings */
 function hydrateControls() {
-  const s = state.settings;
-  { const _el = document.getElementById('modeSelect'); if (_el) _el.value = s.mode; }
-  { const _el = document.getElementById('percentInput'); if (_el) _el.value = s.percent; }
-  { const _el = document.getElementById('widthInput'); if (_el) _el.value = s.width; }
-  { const _el = document.getElementById('heightInput'); if (_el) _el.value = s.height; }
-  { const _el = document.getElementById('exactWInput'); if (_el) _el.value = s.exactW; }
-  { const _el = document.getElementById('exactHInput'); if (_el) _el.value = s.exactH; }
-  { const _el = document.getElementById('formatSelect'); if (_el) _el.value = s.format; }
-  { const _el = document.getElementById('qualitySlider'); if (_el) _el.value = s.quality; }
-  { const _el = document.getElementById('qualityVal'); if (_el) _el.textContent = s.quality + '%'; }
-  updateModeUI(s.mode);
+  if (!state.controls) return;
+  for (const [key, value] of Object.entries(state.settings)) state.controls.setValue(key, value);
 }
 
 function updateModeUI(mode) {
@@ -293,9 +290,15 @@ window.addEventListener('keydown', (e) => {
 /* ---------------------------------------------------------- debounced re-render */
 function scheduleRender(fn) {
   if (!state.bitmap) return;
+  // Immediately invalidate old encodes while the new settings are debounced.
+  state.renderId = (state.renderId || 0) + 1;
+  state.outBlob = null;
+  $('#downloadBtn').classList.add('hidden');
   if (state.debounceTimer) clearTimeout(state.debounceTimer);
   state.debounceTimer = setTimeout(fn, 350);
 }
+
+function reportLoadError(error) { console.error(error); setStatus('status.error'); toast(t('batch.readError'), 'err'); }
 
 /* ---------------------------------------------------------- boot */
 async function boot() {
@@ -317,15 +320,17 @@ async function boot() {
     format: 'png',
     quality: 92,
   };
+  if (state.tool) Object.assign(state.settings, store.effectiveSettings(state.tool));
 
   // renderControls(container, schema, values, opts) — the old call passed
   // (schema, container, values, callback) and threw "schema is not iterable" at boot.
-  renderControls($('#sideControls'), state.tool?.settings || [], state.settings, {
-    onChange: (key, val) => { state.settings[key] = val; scheduleRender(resizeRender); },
+  state.controls = renderControls($('#sideControls'), state.tool?.settings || [], state.settings, {
+    onChange: (key, val) => { state.settings[key] = val; store.setToolSetting('resize', key, val); scheduleRender(resizeRender); },
   });
 
   $('#fileInput').addEventListener('change', (e) => {
-    if (e.target.files.length) loadFiles(e.target.files);
+    if (e.target.files.length) void loadFiles(Array.from(e.target.files)).catch(reportLoadError);
+    e.target.value = '';
   });
 
   const dz = $('#dropzone');
@@ -336,13 +341,22 @@ async function boot() {
   dz.addEventListener('drop', (e) => {
     e.preventDefault();
     dz.classList.remove('drag');
-    if (e.dataTransfer.files[0]) loadFile(e.dataTransfer.files[0]);
+    if (e.dataTransfer.files.length) void loadFiles(e.dataTransfer.files).catch(reportLoadError);
+  });
+
+  window.addEventListener('paste', (e) => {
+    if (e.target?.closest?.('input, textarea, [contenteditable="true"]')) return;
+    const files = Array.from(e.clipboardData?.items || []).filter(item => item.type.startsWith('image/')).map(item => item.getAsFile()).filter(Boolean);
+    if (files.length) void loadFiles(files).catch(reportLoadError);
   });
 
   $('#runBtn').addEventListener('click', resizeRender);
   $('#downloadBtn').addEventListener('click', download);
   $('#resetBtn').addEventListener('click', () => {
-    state.settings = { mode: 'percent', percent: 50, width: '', height: '', exactW: '', exactH: '', format: 'png', quality: 92 };
+    for (const setting of state.tool?.settings || []) {
+      state.controls.setValue(setting.key, setting.default);
+      store.setToolSetting('resize', setting.key, setting.default);
+    }
     hydrateControls();
     if (state.bitmap) resizeRender();
   });
@@ -363,14 +377,14 @@ async function boot() {
     };
     batch.onComplete = (ok, total) => {
       document.getElementById('batchProgress').textContent = t('rs.batchDone', { ok, total });
-      $('#batchZipBtn').classList.remove('hidden');
+      $('#batchZipBtn').classList.toggle('hidden', !ok);
       renderBatchGrid($('#batchGrid'), { ext: 'png' });
     };
     await runBatch();
   });
 
   $('#batchZipBtn').addEventListener('click', () => {
-    downloadBatchZip('resize-batch.zip');
+    void downloadBatchZip('resize-batch.zip').catch(reportLoadError);
   });
 }
 

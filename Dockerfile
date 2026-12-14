@@ -23,6 +23,6 @@ EXPOSE 3000
 
 # Health check: the /api/health endpoint reports engine + service status
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-  CMD wget -qO- http://localhost:${PORT}/api/health | grep -q '"ok":true' || exit 1
+  CMD wget -qO- http://localhost:${PORT}/api/health | grep -Eq '"ok"[[:space:]]*:[[:space:]]*true' || exit 1
 
 CMD ["node", "server.js"]

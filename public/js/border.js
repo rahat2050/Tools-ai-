@@ -2,6 +2,7 @@
 import { t, pick, setLang, getLang } from './i18n.js';
 import * as store from './store.js';
 import { renderControls } from './controls.js';
+import { drawBorder, borderOutput } from './border-canvas.js';
 import { batch, resetBatch, renderBatchGrid, runBatch, downloadBatchZip, loadBatchFiles, revokeBatchUrls } from './batch.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -84,10 +85,16 @@ function setProgress(pct) {
 }
 
 /* ---------------------------------------------------------- load file */
-async function loadFile(file) {
+async function loadFile(file, loadId) {
   setProgress(0);
   setStatus('bd.loading');
   const bitmap = await createImageBitmap(file);
+  if (loadId !== state.loadId) { bitmap.close?.(); return; }
+  state.bitmap?.close?.();
+  if (state.origUrl) URL.revokeObjectURL(state.origUrl);
+  if (state.outUrl) URL.revokeObjectURL(state.outUrl);
+  state.outUrl = null;
+  state.outBlob = null;
   state.bitmap = bitmap;
   state.origFile = file;
   state.origUrl = URL.createObjectURL(file);
@@ -116,18 +123,29 @@ function formatBytes(bytes, decimals = 1) {
 
 async function loadFiles(fileList) {
   const files = Array.from(fileList || []);
+  if (!files.length) return;
+  if (batch.running) { toast(t('batch.busy'), 'err'); return; }
+  const loadId = state.loadId = (state.loadId || 0) + 1;
+  state.renderId = (state.renderId || 0) + 1;
   if (files.length === 1) {
     $('#batchPanel').classList.add('hidden');
     $('#dropzone').classList.remove('hidden');
-    await loadFile(files[0]);
+    resetBatch();
+    await loadFile(files[0], loadId);
     return;
   }
   const items = await loadBatchFiles(files, (item) => {
     renderBatchGrid($('#batchGrid'), { ext: 'png' });
   });
-  if (!items.length) return;
+  if (loadId !== state.loadId || !items.length) return;
+  state.bitmap?.close?.();
+  state.bitmap = null;
+  if (state.origUrl) URL.revokeObjectURL(state.origUrl);
+  if (state.outUrl) URL.revokeObjectURL(state.outUrl);
+  state.origUrl = state.outUrl = state.outBlob = null;
+  $('#batchZipBtn').classList.add('hidden');
   state.batchMode = true;
-  $('#dropzone').classList.add('hidden');
+  $('#dropzone').classList.remove('hidden');
   $('#workspace').classList.add('hidden');
   $('#batchPanel').classList.remove('hidden');
   renderBatchGrid($('#batchGrid'), { ext: 'png' });
@@ -138,6 +156,9 @@ async function loadFiles(fileList) {
 /* ---------------------------------------------------------- apply border (canvas) */
 function applyRender() {
   if (!state.bitmap) return;
+  const renderId = state.renderId = (state.renderId || 0) + 1;
+  state.outBlob = null;
+  $('#downloadBtn').classList.add('hidden');
   state.busy = true;
   $('#runBtn').disabled = true;
   setStatus('bd.applying');
@@ -147,46 +168,14 @@ function applyRender() {
   try {
     setProgress(30);
     const s = state.settings;
-    const w = state.bitmap.width;
-    const h = state.bitmap.height;
-
-    const borderW = s.borderWidth || 0;
-    const borderColor = s.borderColor || '#ffffff';
-    const rounded = s.rounded === true || s.rounded === 'true';
-    const radius = Number(s.radius) || 0; // FEATURE GAP: rounded/radius are not applied to the canvas yet
-    void radius;
-    const inner = s.inner === true || s.inner === 'true';
-    const innerColor = s.innerColor || '#000000';
-    const innerWidth = s.innerWidth || 0;
-
-    const outW = w + borderW * 2;
-    const outH = h + borderW * 2;
-
-    const cv = document.createElement('canvas');
-    cv.width = outW;
-    cv.height = outH;
-    const ctx = cv.getContext('2d', { willReadFrequently: true });
-
-    // Draw border background
-    ctx.fillStyle = borderColor;
-    ctx.fillRect(0, 0, outW, outH);
-
-    // Draw inner border if enabled
-    if (inner && innerWidth > 0) {
-      ctx.fillStyle = innerColor;
-      ctx.fillRect(innerWidth, innerWidth, outW - innerWidth * 2, outH - innerWidth * 2);
-    }
-
-    // Draw image
-    ctx.drawImage(state.bitmap, borderW + (inner ? innerWidth : 0), borderW + (inner ? innerWidth : 0));
-
+    const cv = drawBorder(document.createElement('canvas'), state.bitmap, s);
+    const { mime, quality } = borderOutput(s);
     setProgress(70);
 
-    // Encode
-    const mime = s.format === 'webp' ? 'image/webp' : (s.format === 'jpeg' ? 'image/jpeg' : 'image/png');
-    const quality = s.format === 'jpeg' ? (s.quality / 100) : undefined;
-
     cv.toBlob((blob) => {
+      if (renderId !== state.renderId) return;
+      if (!blob) { setStatus('status.error'); toast('Could not encode image', 'err'); return; }
+      if (state.outUrl) URL.revokeObjectURL(state.outUrl);
       state.outBlob = blob;
       state.outUrl = URL.createObjectURL(blob);
       $('#resultImg').src = state.outUrl;
@@ -223,7 +212,7 @@ function download() {
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
 
 /* ---------------------------------------------------------- settings */
@@ -254,9 +243,15 @@ window.addEventListener('keydown', (e) => {
 /* ---------------------------------------------------------- debounced re-render */
 function scheduleRender(fn) {
   if (!state.bitmap) return;
+  // Immediately invalidate old encodes while the new settings are debounced.
+  state.renderId = (state.renderId || 0) + 1;
+  state.outBlob = null;
+  $('#downloadBtn').classList.add('hidden');
   if (state.debounceTimer) clearTimeout(state.debounceTimer);
   state.debounceTimer = setTimeout(fn, 350);
 }
+
+function reportLoadError(error) { console.error(error); setStatus('status.error'); toast(t('batch.readError'), 'err'); }
 
 /* ---------------------------------------------------------- boot */
 async function boot() {
@@ -279,15 +274,17 @@ async function boot() {
     format: 'png',
     quality: 92,
   };
+  if (state.tool) Object.assign(state.settings, store.effectiveSettings(state.tool));
 
   // renderControls(container, schema, values, opts) — the old call passed
   // (schema, container, values, callback) and threw "schema is not iterable" at boot.
-  renderControls($('#sideControls'), state.tool?.settings || [], state.settings, {
-    onChange: (key, val) => { state.settings[key] = val; scheduleRender(applyRender); },
+  const controls = renderControls($('#sideControls'), state.tool?.settings || [], state.settings, {
+    onChange: (key, val) => { state.settings[key] = val; store.setToolSetting('border', key, val); scheduleRender(applyRender); },
   });
 
   $('#fileInput').addEventListener('change', (e) => {
-    if (e.target.files.length) loadFiles(e.target.files);
+    if (e.target.files.length) void loadFiles(Array.from(e.target.files)).catch(reportLoadError);
+    e.target.value = '';
   });
 
   const dz = $('#dropzone');
@@ -298,17 +295,22 @@ async function boot() {
   dz.addEventListener('drop', (e) => {
     e.preventDefault();
     dz.classList.remove('drag');
-    if (e.dataTransfer.files[0]) loadFiles(e.dataTransfer.files);
+    if (e.dataTransfer.files[0]) void loadFiles(e.dataTransfer.files).catch(reportLoadError);
+  });
+
+  window.addEventListener('paste', (e) => {
+    if (e.target?.closest?.('input, textarea, [contenteditable="true"]')) return;
+    const files = Array.from(e.clipboardData?.items || []).filter(item => item.type.startsWith('image/')).map(item => item.getAsFile()).filter(Boolean);
+    if (files.length) void loadFiles(files).catch(reportLoadError);
   });
 
   $('#runBtn').addEventListener('click', applyRender);
   $('#downloadBtn').addEventListener('click', download);
   $('#resetBtn').addEventListener('click', () => {
-    state.settings = {
-      borderWidth: 20, borderColor: '#ffffff', rounded: 'false', radius: 0,
-      inner: 'false', innerColor: '#000000', innerWidth: 0, format: 'png', quality: 92,
-    };
-    loadSettings();
+    for (const setting of state.tool?.settings || []) {
+      controls.setValue(setting.key, setting.default);
+      store.setToolSetting('border', setting.key, setting.default);
+    }
     if (state.bitmap) applyRender();
   });
 
@@ -329,56 +331,30 @@ async function boot() {
     };
     batch.onComplete = (ok, total) => {
       document.getElementById('batchProgress').textContent = t('bd.batchDone', { ok, total });
-      $('#batchZipBtn').classList.remove('hidden');
+      $('#batchZipBtn').classList.toggle('hidden', !ok);
       renderBatchGrid($('#batchGrid'), { ext: 'png' });
     };
     await runBatch();
   });
 
   $('#batchZipBtn').addEventListener('click', () => {
-    downloadBatchZip('border-batch.zip');
+    void downloadBatchZip('border-batch.zip').catch(reportLoadError);
   });
 }
 
 async function processBatchItem(item, onProgress) {
-  const s = state.settings;
-  const w = item.bitmap.width;
-  const h = item.bitmap.height;
-
-  const borderW = s.borderWidth || 0;
-  const borderColor = s.borderColor || '#ffffff';
-  const inner = s.inner === true || s.inner === 'true';
-  const innerColor = s.innerColor || '#000000';
-  const innerWidth = s.innerWidth || 0;
-
-  const outW = w + borderW * 2;
-  const outH = h + borderW * 2;
-
-  const cv = document.createElement('canvas');
-  cv.width = outW;
-  cv.height = outH;
-  const ctx = cv.getContext('2d', { willReadFrequently: true });
-
-  ctx.fillStyle = borderColor;
-  ctx.fillRect(0, 0, outW, outH);
-
-  if (inner && innerWidth > 0) {
-    ctx.fillStyle = innerColor;
-    ctx.fillRect(innerWidth, innerWidth, outW - innerWidth * 2, outH - innerWidth * 2);
-  }
-
-  ctx.drawImage(item.bitmap, borderW + (inner ? innerWidth : 0), borderW + (inner ? innerWidth : 0));
-
+  const settings = state.settings;
+  const cv = drawBorder(document.createElement('canvas'), item.bitmap, settings);
+  const { mime, ext, quality } = borderOutput(settings);
   onProgress(90);
-
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     cv.toBlob((blob) => {
-      const blobUrl = URL.createObjectURL(blob);
+      if (!blob) return reject(new Error('Could not encode image'));
       resolve({
-        blobUrl,
-        downloadName: item.name.replace(/\.[a-z]+$/i, '') + '-bordered.png',
+        blobUrl: URL.createObjectURL(blob),
+        downloadName: item.name.replace(/\.[a-z]+$/i, '') + '-bordered.' + ext,
       });
-    }, 'image/png');
+    }, mime, quality);
   });
 }
 

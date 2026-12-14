@@ -84,10 +84,16 @@ function setProgress(pct) {
 }
 
 /* ---------------------------------------------------------- load file */
-async function loadFile(file) {
+async function loadFile(file, loadId) {
   setProgress(0);
   setStatus('cc.loading');
   const bitmap = await createImageBitmap(file);
+  if (loadId !== state.loadId) { bitmap.close?.(); return; }
+  state.bitmap?.close?.();
+  if (state.origUrl) URL.revokeObjectURL(state.origUrl);
+  if (state.outUrl) URL.revokeObjectURL(state.outUrl);
+  state.outUrl = null;
+  state.outBlob = null;
   state.bitmap = bitmap;
   state.origFile = file;
   state.origUrl = URL.createObjectURL(file);
@@ -110,17 +116,28 @@ async function loadFile(file) {
 async function loadFiles(fileList) {
   const files = Array.from(fileList || []);
   if (!files.length) return;
+  if (batch.running) { toast(t('batch.busy'), 'err'); return; }
+  const loadId = state.loadId = (state.loadId || 0) + 1;
+  state.renderId = (state.renderId || 0) + 1;
+  if (!files.length) return;
   if (files.length === 1) {
     $('#batchPanel').classList.add('hidden');
     $('#dropzone').classList.remove('hidden');
-    await loadFile(files[0]);
+    resetBatch();
+    await loadFile(files[0], loadId);
     return;
   }
   state.batchMode = true;
   resetBatch();
   const items = await loadBatchFiles(files, () => renderBatchGrid($('#batchGrid'), { ext: extFor(state.settings.format) }));
-  if (!items.length) return;
-  $('#dropzone').classList.add('hidden');
+  if (loadId !== state.loadId || !items.length) return;
+  state.bitmap?.close?.();
+  state.bitmap = null;
+  if (state.origUrl) URL.revokeObjectURL(state.origUrl);
+  if (state.outUrl) URL.revokeObjectURL(state.outUrl);
+  state.origUrl = state.outUrl = state.outBlob = null;
+  $('#batchZipBtn').classList.add('hidden');
+  $('#dropzone').classList.remove('hidden');
   $('#workspace').classList.add('hidden');
   $('#batchPanel').classList.remove('hidden');
   renderBatchGrid($('#batchGrid'), { ext: extFor(state.settings.format) });
@@ -144,6 +161,9 @@ function formatBytes(bytes, decimals = 1) {
 /* ---------------------------------------------------------- compress (client-side canvas) */
 async function compressRender() {
   if (!state.bitmap) return;
+  const renderId = state.renderId = (state.renderId || 0) + 1;
+  state.outBlob = null;
+  $('#downloadBtn').classList.add('hidden');
   state.busy = true;
   $('#runBtn').disabled = true;
   setStatus('cc.compressing');
@@ -178,6 +198,9 @@ async function compressRender() {
     const quality = s.quality / 100;
 
     cv.toBlob((blob) => {
+      if (renderId !== state.renderId) return;
+      if (!blob) { setStatus('status.error'); toast('Image encoding failed', 'err'); return; }
+      if (state.outUrl) URL.revokeObjectURL(state.outUrl);
       state.outBlob = blob;
       state.outUrl = URL.createObjectURL(blob);
       $('#resultImg').src = state.outUrl;
@@ -226,7 +249,7 @@ async function processBatchItem(item, onProgress) {
   onProgress(30);
 
   const mime = s.format === 'webp' ? 'image/webp' : 'image/jpeg';
-  const quality = s.format === 'jpeg' ? (s.quality / 100) : undefined;
+  const quality = s.quality / 100;
 
   return new Promise((resolve) => {
     cv.toBlob((blob) => {
@@ -251,7 +274,7 @@ function download() {
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
 
 /* ---------------------------------------------------------- settings */
@@ -273,9 +296,15 @@ window.addEventListener('keydown', (e) => {
 /* ---------------------------------------------------------- debounced re-render */
 function scheduleRender(fn) {
   if (!state.bitmap) return;
+  // Immediately invalidate old encodes while the new settings are debounced.
+  state.renderId = (state.renderId || 0) + 1;
+  state.outBlob = null;
+  $('#downloadBtn').classList.add('hidden');
   if (state.debounceTimer) clearTimeout(state.debounceTimer);
   state.debounceTimer = setTimeout(fn, 350);
 }
+
+function reportLoadError(error) { console.error(error); setStatus('status.error'); toast(t('batch.readError'), 'err'); }
 
 /* ---------------------------------------------------------- boot */
 async function boot() {
@@ -292,15 +321,17 @@ async function boot() {
     format: 'jpeg',
     maxDim: 'original',
   };
+  if (state.tool) Object.assign(state.settings, store.effectiveSettings(state.tool));
 
   // renderControls(container, schema, values, opts) — the old call passed
   // (schema, container, values, callback) and threw "schema is not iterable" at boot.
-  renderControls($('#sideControls'), state.tool?.settings || [], state.settings, {
-    onChange: (key, val) => { state.settings[key] = val; scheduleRender(compressRender); },
+  const controls = renderControls($('#sideControls'), state.tool?.settings || [], state.settings, {
+    onChange: (key, val) => { state.settings[key] = val; store.setToolSetting('compress', key, val); scheduleRender(compressRender); },
   });
 
   $('#fileInput').addEventListener('change', (e) => {
-    if (e.target.files.length) loadFiles(e.target.files);
+    if (e.target.files.length) void loadFiles(Array.from(e.target.files)).catch(reportLoadError);
+    e.target.value = '';
   });
 
   const dz = $('#dropzone');
@@ -311,14 +342,22 @@ async function boot() {
   dz.addEventListener('drop', (e) => {
     e.preventDefault();
     dz.classList.remove('drag');
-    if (e.dataTransfer.files.length) loadFiles(e.dataTransfer.files);
+    if (e.dataTransfer.files.length) void loadFiles(e.dataTransfer.files).catch(reportLoadError);
+  });
+
+  window.addEventListener('paste', (e) => {
+    if (e.target?.closest?.('input, textarea, [contenteditable="true"]')) return;
+    const files = Array.from(e.clipboardData?.items || []).filter(item => item.type.startsWith('image/')).map(item => item.getAsFile()).filter(Boolean);
+    if (files.length) void loadFiles(files).catch(reportLoadError);
   });
 
   $('#runBtn').addEventListener('click', compressRender);
   $('#downloadBtn').addEventListener('click', download);
   $('#resetBtn').addEventListener('click', () => {
-    state.settings = { quality: 85, format: 'jpeg', maxDim: 'original' };
-    loadSettings();
+    for (const setting of state.tool?.settings || []) {
+      controls.setValue(setting.key, setting.default);
+      store.setToolSetting('compress', setting.key, setting.default);
+    }
     if (state.bitmap) compressRender();
   });
 
@@ -336,14 +375,14 @@ async function boot() {
       batch.onComplete = (ok, total) => {
         const line = document.getElementById('batchProgress');
         if (line) line.textContent = t('cc.batchDone', { ok, total });
-        document.getElementById('batchZipBtn')?.classList.remove('hidden');
+        document.getElementById('batchZipBtn')?.classList.toggle('hidden', !ok);
         renderBatchGrid($('#batchGrid'), { ext: extFor(state.settings.format) });
       };
       await runBatch();
     });
   }
   document.getElementById('batchZipBtn')?.addEventListener('click', () => {
-    downloadBatchZip('compressed-images.zip');
+    void downloadBatchZip('compressed-images.zip').catch(reportLoadError);
   });
 }
 

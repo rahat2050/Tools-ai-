@@ -50,7 +50,7 @@ const state = {
   outBlob: null,
   outUrl: null,
   busy: false,
-  aspectLocked: false,
+  aspectPreset: null,
 };
 
 /* ---------------------------------------------------------- ui helpers */
@@ -84,10 +84,16 @@ function setProgress(pct) {
 }
 
 /* ---------------------------------------------------------- load file */
-async function loadFile(file) {
+async function loadFile(file, loadId) {
   setProgress(0);
   setStatus('cr.loading');
   const bitmap = await createImageBitmap(file);
+  if (loadId !== state.loadId) { bitmap.close?.(); return; }
+  state.bitmap?.close?.();
+  if (state.origUrl) URL.revokeObjectURL(state.origUrl);
+  if (state.outUrl) URL.revokeObjectURL(state.outUrl);
+  state.outUrl = null;
+  state.outBlob = null;
   state.bitmap = bitmap;
   state.origFile = file;
   state.origUrl = URL.createObjectURL(file);
@@ -108,24 +114,36 @@ async function loadFile(file) {
   state.settings.right = 100;
   state.settings.bottom = 100;
   hydrateControls();
-  cropRender();
+  if (state.aspectPreset) applyAspect(state.aspectPreset.name, state.aspectPreset.w, state.aspectPreset.h);
+  else cropRender();
 }
 
 async function loadFiles(fileList) {
   const files = Array.from(fileList || []);
+  if (!files.length) return;
+  if (batch.running) { toast(t('batch.busy'), 'err'); return; }
+  const loadId = state.loadId = (state.loadId || 0) + 1;
+  state.renderId = (state.renderId || 0) + 1;
   if (files.length === 1) {
     $('#batchPanel').classList.add('hidden');
     $('#dropzone').classList.remove('hidden');
-    await loadFile(files[0]);
+    resetBatch();
+    await loadFile(files[0], loadId);
     return;
   }
   // Batch mode
   const items = await loadBatchFiles(files, (item) => {
     renderBatchGrid($('#batchGrid'), { ext: 'png' });
   });
-  if (!items.length) return;
+  if (loadId !== state.loadId || !items.length) return;
+  state.bitmap?.close?.();
+  state.bitmap = null;
+  if (state.origUrl) URL.revokeObjectURL(state.origUrl);
+  if (state.outUrl) URL.revokeObjectURL(state.outUrl);
+  state.origUrl = state.outUrl = state.outBlob = null;
+  $('#batchZipBtn').classList.add('hidden');
   state.batchMode = true;
-  $('#dropzone').classList.add('hidden');
+  $('#dropzone').classList.remove('hidden');
   $('#workspace').classList.add('hidden');
   $('#batchPanel').classList.remove('hidden');
   renderBatchGrid($('#batchGrid'), { ext: 'png' });
@@ -145,6 +163,9 @@ function formatBytes(bytes, decimals = 1) {
 /* ---------------------------------------------------------- crop (canvas) */
 function cropRender() {
   if (!state.bitmap) return;
+  const renderId = state.renderId = (state.renderId || 0) + 1;
+  state.outBlob = null;
+  $('#downloadBtn').classList.add('hidden');
   state.busy = true;
   $('#runBtn').disabled = true;
   setStatus('cr.cropping');
@@ -154,32 +175,15 @@ function cropRender() {
   try {
     setProgress(30);
     const s = state.settings;
-    const w = state.bitmap.width;
-    const h = state.bitmap.height;
-
-    const left = Math.max(0, Math.min(100, s.left)) / 100;
-    const top = Math.max(0, Math.min(100, s.top)) / 100;
-    const right = Math.max(left + 0.01, Math.min(100, s.right)) / 100;
-    const bottom = Math.max(top + 0.01, Math.min(100, s.bottom)) / 100;
-
-    const outW = Math.max(1, Math.round(w * (right - left)));
-    const outH = Math.max(1, Math.round(h * (bottom - top)));
-
-    const cv = document.createElement('canvas');
-    cv.width = outW;
-    cv.height = outH;
-    const ctx = cv.getContext('2d', { willReadFrequently: true });
-    ctx.drawImage(state.bitmap,
-      left * w, top * h, outW, outH,
-      0, 0, outW, outH);
-
-    setProgress(70);
-
-    // Encode
+    const cv = renderToolCanvas(state.bitmap, s);
+    const outW = cv.width, outH = cv.height;
     const mime = s.format === 'webp' ? 'image/webp' : (s.format === 'jpeg' ? 'image/jpeg' : 'image/png');
-    const quality = s.format === 'jpeg' ? (s.quality / 100) : undefined;
+    const quality = s.format !== 'png' ? (s.quality / 100) : undefined;
 
     cv.toBlob((blob) => {
+      if (renderId !== state.renderId) return;
+      if (!blob) { setStatus('status.error'); toast('Image encoding failed', 'err'); return; }
+      if (state.outUrl) URL.revokeObjectURL(state.outUrl);
       state.outBlob = blob;
       state.outUrl = URL.createObjectURL(blob);
       $('#resultImg').src = state.outUrl;
@@ -205,40 +209,51 @@ function cropRender() {
   }
 }
 
-/* ---------------------------------------------------------- batch processing */
-async function processBatchItem(item, onProgress) {
-  const s = state.settings;
-  const w = item.bitmap.width;
-  const h = item.bitmap.height;
+function renderToolCanvas(bitmap, s) {
+  const w = bitmap.width;
+  const h = bitmap.height;
 
-  let drawW = w, drawH = h;
-  if (s.maxDim && s.maxDim !== 'original') {
-    const cap = Number(s.maxDim);
-    const scale = Math.min(1, cap / Math.max(w, h));
-    drawW = Math.max(1, Math.round(w * scale));
-    drawH = Math.max(1, Math.round(h * scale));
+  let sx, sy, outW, outH;
+  if (state.aspectPreset) {
+    const ratio = state.aspectPreset.w / state.aspectPreset.h;
+    if (w / h > ratio) { outH = h; outW = Math.max(1, Math.min(w, Math.round(h * ratio))); }
+    else { outW = w; outH = Math.max(1, Math.min(h, Math.round(w / ratio))); }
+    sx = Math.floor((w - outW) / 2); sy = Math.floor((h - outH) / 2);
+  } else {
+    const left = Math.min(1 - 1 / w, Math.max(0, Number(s.left) / 100));
+    const top = Math.min(1 - 1 / h, Math.max(0, Number(s.top) / 100));
+    const right = Math.min(1, Math.max(left + 1 / w, Number(s.right) / 100));
+    const bottom = Math.min(1, Math.max(top + 1 / h, Number(s.bottom) / 100));
+    outW = Math.max(1, Math.round(w * (right - left)));
+    outH = Math.max(1, Math.round(h * (bottom - top)));
+    sx = left * w; sy = top * h;
   }
 
   const cv = document.createElement('canvas');
-  cv.width = drawW;
-  cv.height = drawH;
+  cv.width = outW;
+  cv.height = outH;
   const ctx = cv.getContext('2d', { willReadFrequently: true });
-  ctx.drawImage(item.bitmap, 0, 0, drawW, drawH);
+  ctx.drawImage(bitmap,
+    sx, sy, outW, outH,
+    0, 0, outW, outH);
 
-  onProgress(30);
 
-  const mime = s.format === 'webp' ? 'image/webp' : 'image/png';
-  const quality = s.format === 'jpeg' ? (s.quality / 100) : undefined;
+  return cv;
+}
 
-  return new Promise((resolve) => {
+/* ---------------------------------------------------------- batch processing */
+async function processBatchItem(item, onProgress) {
+  const s = state.settings;
+  const cv = renderToolCanvas(item.bitmap, s);
+  const format = s.format === 'jpeg' ? 'jpeg' : s.format === 'webp' ? 'webp' : 'png';
+  const quality = format === 'png' ? undefined : Number(s.quality) / 100;
+  onProgress(90);
+  return new Promise((resolve, reject) => {
     cv.toBlob((blob) => {
-      const blobUrl = URL.createObjectURL(blob);
-      const ext = s.format === 'webp' ? 'webp' : 'png';
-      resolve({
-        blobUrl,
-        downloadName: item.name.replace(/\.[a-z]+$/i, '') + '-processed.' + ext,
-      });
-    }, mime, quality);
+      if (!blob) return reject(new Error('Image encoding failed'));
+      const ext = format === 'jpeg' ? 'jpg' : format;
+      resolve({ blobUrl: URL.createObjectURL(blob), downloadName: item.name.replace(/\.[a-z]+$/i, '') + '-processed.' + ext });
+    }, 'image/' + format, quality);
   });
 }
 
@@ -253,13 +268,24 @@ function download() {
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
 
 /* ---------------------------------------------------------- aspect ratio presets */
+function updatePresetButtons() {
+  for (const button of document.querySelectorAll('#presetRow button')) {
+    const active = button.dataset.ratio === state.aspectPreset?.name;
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-pressed', String(active));
+  }
+}
 function applyAspect(ratioName, ratioW, ratioH) {
-  if (!state.bitmap) return;
-  state.aspectLocked = true;
+  state.aspectPreset = { name:ratioName, w:ratioW, h:ratioH };
+  updatePresetButtons();
+  if (!state.bitmap) {
+    if (batch.items.length) document.getElementById('batchProgress').textContent = t('cr.presetBatch', { ratio:ratioName });
+    return;
+  }
   const w = state.bitmap.width;
   const h = state.bitmap.height;
   const imgRatio = w / h;
@@ -291,18 +317,8 @@ function applyAspect(ratioName, ratioW, ratioH) {
 
 /* ---------------------------------------------------------- settings */
 function hydrateControls() {
-  const s = state.settings;
-  { const _el = document.getElementById('leftSlider'); if (_el) _el.value = s.left; }
-  { const _el = document.getElementById('leftVal'); if (_el) _el.textContent = s.left + '%'; }
-  { const _el = document.getElementById('topSlider'); if (_el) _el.value = s.top; }
-  { const _el = document.getElementById('topVal'); if (_el) _el.textContent = s.top + '%'; }
-  { const _el = document.getElementById('rightSlider'); if (_el) _el.value = s.right; }
-  { const _el = document.getElementById('rightVal'); if (_el) _el.textContent = s.right + '%'; }
-  { const _el = document.getElementById('bottomSlider'); if (_el) _el.value = s.bottom; }
-  { const _el = document.getElementById('bottomVal'); if (_el) _el.textContent = s.bottom + '%'; }
-  { const _el = document.getElementById('formatSelect'); if (_el) _el.value = s.format; }
-  { const _el = document.getElementById('qualitySlider'); if (_el) _el.value = s.quality; }
-  { const _el = document.getElementById('qualityVal'); if (_el) _el.textContent = s.quality + '%'; }
+  if (!state.controls) return;
+  for (const [key, value] of Object.entries(state.settings)) state.controls.setValue(key, value);
 }
 
 /* ---------------------------------------------------------- keyboard shortcuts */
@@ -315,9 +331,15 @@ window.addEventListener('keydown', (e) => {
 /* ---------------------------------------------------------- debounced re-render */
 function scheduleRender(fn) {
   if (!state.bitmap) return;
+  // Immediately invalidate old encodes while the new settings are debounced.
+  state.renderId = (state.renderId || 0) + 1;
+  state.outBlob = null;
+  $('#downloadBtn').classList.add('hidden');
   if (state.debounceTimer) clearTimeout(state.debounceTimer);
   state.debounceTimer = setTimeout(fn, 350);
 }
+
+function reportLoadError(error) { console.error(error); setStatus('status.error'); toast(t('batch.readError'), 'err'); }
 
 /* ---------------------------------------------------------- boot */
 async function boot() {
@@ -337,15 +359,30 @@ async function boot() {
     format: 'png',
     quality: 92,
   };
+  if (state.tool) Object.assign(state.settings, store.effectiveSettings(state.tool));
 
   // renderControls(container, schema, values, opts) — the old call passed
   // (schema, container, values, callback) and threw "schema is not iterable" at boot.
-  renderControls($('#sideControls'), state.tool?.settings || [], state.settings, {
-    onChange: (key, val) => { state.settings[key] = val; scheduleRender(cropRender); },
+  state.controls = renderControls($('#sideControls'), state.tool?.settings || [], state.settings, {
+    onChange: (key, val) => {
+      state.settings[key] = val; store.setToolSetting('crop', key, val);
+      if (['left', 'top', 'right', 'bottom'].includes(key)) { state.aspectPreset = null; updatePresetButtons(); }
+      scheduleRender(cropRender);
+    },
   });
 
+
+  for (const [name, w, h] of [['1:1',1,1], ['4:3',4,3], ['3:2',3,2], ['16:9',16,9]]) {
+    const button = document.createElement('button');
+    button.className = 'iconbtn'; button.type = 'button'; button.dataset.ratio = name;
+    button.textContent = name; button.setAttribute('aria-pressed', 'false');
+    button.addEventListener('click', () => applyAspect(name, w, h));
+    document.getElementById('presetRow').appendChild(button);
+  }
+
   $('#fileInput').addEventListener('change', (e) => {
-    if (e.target.files.length) loadFiles(e.target.files);
+    if (e.target.files.length) void loadFiles(Array.from(e.target.files)).catch(reportLoadError);
+    e.target.value = '';
   });
 
   const dz = $('#dropzone');
@@ -356,14 +393,24 @@ async function boot() {
   dz.addEventListener('drop', (e) => {
     e.preventDefault();
     dz.classList.remove('drag');
-    if (e.dataTransfer.files[0]) loadFile(e.dataTransfer.files[0]);
+    if (e.dataTransfer.files.length) void loadFiles(e.dataTransfer.files).catch(reportLoadError);
+  });
+
+  window.addEventListener('paste', (e) => {
+    if (e.target?.closest?.('input, textarea, [contenteditable="true"]')) return;
+    const files = Array.from(e.clipboardData?.items || []).filter(item => item.type.startsWith('image/')).map(item => item.getAsFile()).filter(Boolean);
+    if (files.length) void loadFiles(files).catch(reportLoadError);
   });
 
   $('#runBtn').addEventListener('click', cropRender);
   $('#downloadBtn').addEventListener('click', download);
   $('#resetBtn').addEventListener('click', () => {
-    state.settings = { left: 0, top: 0, right: 100, bottom: 100, format: 'png', quality: 92 };
-    state.aspectLocked = false;
+    for (const setting of state.tool?.settings || []) {
+      state.controls.setValue(setting.key, setting.default);
+      store.setToolSetting('crop', setting.key, setting.default);
+    }
+    state.aspectPreset = null;
+    updatePresetButtons();
     hydrateControls();
     if (state.bitmap) cropRender();
   });
@@ -385,14 +432,14 @@ async function boot() {
     };
     batch.onComplete = (ok, total) => {
       document.getElementById('batchProgress').textContent = t('cr.batchDone', { ok, total });
-      $('#batchZipBtn').classList.remove('hidden');
+      $('#batchZipBtn').classList.toggle('hidden', !ok);
       renderBatchGrid($('#batchGrid'), { ext: 'png' });
     };
     await runBatch();
   });
 
   $('#batchZipBtn').addEventListener('click', () => {
-    downloadBatchZip('crop-batch.zip');
+    void downloadBatchZip('crop-batch.zip').catch(reportLoadError);
   });
 }
 

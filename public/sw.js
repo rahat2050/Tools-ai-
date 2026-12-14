@@ -1,21 +1,21 @@
 /* Tools AI service worker — offline app shell + runtime caching of heavy assets.
    The model itself lives in the Cache API bucket 'toolsai-model-v1' managed by the app;
    here we cache-first the raw runtime binaries so repeat visits are instant even offline. */
-const SHELL_VERSION = 'v3'; // bump on every shell change so old caches are dropped
+const SHELL_VERSION = 'v16'; // bump on every shell change so old caches are dropped
 const SHELL_CACHE = 'toolsai-shell-' + SHELL_VERSION;
 const RUNTIME_CACHE = 'toolsai-runtime-v1';
 const SHELL = [
   '/', '/index.html', '/roadmap.html',
   '/css/app.css', '/css/roadmap.css',
-  '/js/i18n.js', '/js/store.js', '/js/controls.js', '/js/batch.js', '/js/zip.js',
+  '/js/i18n.js', '/js/store.js', '/js/server-consent.js', '/js/image-input.js', '/js/controls.js', '/js/batch.js', '/js/zip.js',
   '/js/dashboard.js', '/js/roadmap.js', '/js/remove-bg.js',
   '/js/compress.js', '/js/grayscale.js', '/js/rotate.js', '/js/resize.js', '/js/crop.js',
-  '/js/adjust.js', '/js/filter.js', '/js/text-overlay.js', '/js/border.js', '/js/metadata.js',
+  '/js/adjust.js', '/js/border-canvas.js', '/js/filter.js', '/js/text-overlay.js', '/js/border.js', '/js/metadata.js', '/js/metadata-parser.js',
   '/js/face-blur.js', '/js/id-photo.js', '/js/upscale.js',
   '/tools/remove-bg.html', '/tools/id-photo.html', '/tools/upscale.html', '/tools/face-blur.html',
   '/tools/compress.html', '/tools/grayscale.html', '/tools/rotate.html', '/tools/resize.html',
   '/tools/crop.html', '/tools/adjust.html', '/tools/filter.html', '/tools/text-overlay.html',
-  '/tools/border.html', '/tools/metadata.html', '/tools/metadata.html',
+  '/tools/border.html', '/tools/metadata.html',
   '/vendor/ort.wasm.bundle.min.mjs',
 ];
 
@@ -34,7 +34,7 @@ self.addEventListener('activate', (event) => {
     (async () => {
       const keep = new Set([SHELL_CACHE, RUNTIME_CACHE, 'toolsai-model-v1']);
       for (const key of await caches.keys()) {
-        if (!keep.has(key)) await caches.delete(key);
+        if (key.startsWith('toolsai-') && !keep.has(key)) await caches.delete(key);
       }
       await self.clients.claim();
     })()
@@ -73,14 +73,13 @@ self.addEventListener('fetch', (event) => {
         try {
           const res = await fetch(req);
           const cache = await caches.open(SHELL_CACHE);
-          cache.put(req, res.clone());
+          if (res.ok && res.status === 200) await cache.put(req, res.clone());
           return res;
         } catch {
           const cache = await caches.open(SHELL_CACHE);
           const hit = await cache.match(req);
           if (hit) return hit;
-          const idx = await cache.match('/index.html');
-          return idx || Response.error();
+          return Response.error();
         }
       })()
     );

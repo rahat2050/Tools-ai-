@@ -84,7 +84,7 @@ function renderTools(registry) {
     icon.textContent = tool.icon || '🧰';
     const head = document.createElement('div');
     head.style.flex = '1';
-    const h3 = document.createElement('h3');
+    const h3 = document.createElement('h2');
     h3.textContent = pick(tool, 'name');
     const badge = document.createElement('span');
     badge.className = 'badge ' + (planned ? 'soon' : enabled ? 'live' : '');
@@ -181,11 +181,17 @@ let drawerController = null;
 
 function openDrawer(titleText, subText, bodyBuilder) {
   closeDrawer();
+  const previousFocus = document.activeElement;
   const backdrop = document.createElement('div');
   backdrop.className = 'drawer-backdrop open';
   const drawer = document.createElement('div');
   drawer.className = 'drawer';
+  drawer.setAttribute('role', 'dialog');
+  drawer.setAttribute('aria-modal', 'true');
+  drawer.setAttribute('aria-labelledby', 'drawer-title');
+  drawer.tabIndex = -1;
   const h2 = document.createElement('h2');
+  h2.id = 'drawer-title';
   h2.textContent = titleText;
   const sub = document.createElement('div');
   sub.className = 'sub';
@@ -203,18 +209,28 @@ function openDrawer(titleText, subText, bodyBuilder) {
     if (e.target === backdrop) closeDrawer();
   });
   const onKey = (e) => {
-    if (e.key === 'Escape') closeDrawer();
+    if (e.key === 'Escape') { e.preventDefault(); closeDrawer(); return; }
+    if (e.key !== 'Tab') return;
+    const focusable = Array.from(drawer.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')).filter(el => el.getClientRects().length);
+    if (!focusable.length) { e.preventDefault(); drawer.focus(); return; }
+    const first = focusable[0], last = focusable[focusable.length - 1];
+    if (e.shiftKey && (document.activeElement === first || !drawer.contains(document.activeElement))) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && (document.activeElement === last || !drawer.contains(document.activeElement))) { e.preventDefault(); first.focus(); }
   };
   document.addEventListener('keydown', onKey);
-  drawerController = { backdrop, onKey };
+  drawerController = { backdrop, onKey, previousFocus };
   bodyBuilder(body, foot);
+  const first = drawer.querySelector('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href]');
+  (first || drawer).focus();
   return { body, foot };
 }
 function closeDrawer() {
   if (!drawerController) return;
   document.removeEventListener('keydown', drawerController.onKey);
+  const previousFocus = drawerController.previousFocus;
   drawerController.backdrop.remove();
   drawerController = null;
+  if (previousFocus?.isConnected) previousFocus.focus();
 }
 
 function openToolDrawer(tool, registry) {
@@ -268,8 +284,10 @@ function openGlobalDrawer(registry) {
     const mkRow = (labelKey, control) => {
       const row = document.createElement('div');
       row.className = 'ctl';
-      const lbl = document.createElement('div');
+      const lbl = document.createElement('label');
       lbl.className = 'lbl';
+      control.id = `global-control-${labelKey.replace(/[^a-z0-9]/gi, '-')}`;
+      lbl.htmlFor = control.id;
       const nm = document.createElement('span');
       nm.textContent = t(labelKey);
       lbl.appendChild(nm);
@@ -325,6 +343,7 @@ function openGlobalDrawer(registry) {
     const cacheTxt = document.createElement('span');
     cacheTxt.style.fontSize = '13px';
     cacheTxt.textContent = t('global.cache');
+    cb.setAttribute('aria-label', t('global.cache'));
     cacheRow.appendChild(sw);
     cacheRow.appendChild(cacheTxt);
     body.appendChild(cacheRow);
@@ -368,6 +387,7 @@ function openGlobalDrawer(registry) {
     const telTxt = document.createElement('span');
     telTxt.style.fontSize = '13px';
     telTxt.textContent = t('telemetry.enable');
+    telCb.setAttribute('aria-label', t('telemetry.enable'));
     telRow.appendChild(telSw);
     telRow.appendChild(telTxt);
     body.appendChild(telRow);
@@ -400,133 +420,12 @@ function openGlobalDrawer(registry) {
     });
     body.appendChild(telReset);
 
-    // ------------------------------------------------------- account section
-    const acctSection = document.createElement('div');
-    acctSection.className = 'ctl';
-    const acctTitle = document.createElement('div');
-    acctTitle.className = 'lbl';
-    const acctTitleText = document.createElement('span');
-    acctTitleText.textContent = t('acct.title');
-    acctTitle.appendChild(acctTitleText);
-    body.appendChild(acctTitle);
-
-    const acctCard = document.createElement('div');
-    acctCard.className = 'panel';
-    acctCard.style.padding = '12px';
-    acctCard.style.borderRadius = 'var(--radius)';
-    acctCard.style.border = '1px solid var(--border)';
-    acctCard.style.background = 'var(--panel-2)';
-    body.appendChild(acctCard);
-
-    function renderAccountUI() {
-      acctCard.innerHTML = '';
-      const acct = store.getAccount();
-      if (!acct) {
-        const hint = document.createElement('div');
-        hint.style.fontSize = '12.5px';
-        hint.style.color = 'var(--muted)';
-        hint.textContent = t('acct.notSignedIn');
-        acctCard.appendChild(hint);
-
-        const signUpBtn = document.createElement('button');
-        signUpBtn.className = 'iconbtn primary';
-        signUpBtn.textContent = t('acct.signUp');
-        signUpBtn.addEventListener('click', () => openAccountModal('signup'));
-        acctCard.appendChild(signUpBtn);
-
-        const signInBtn = document.createElement('button');
-        signInBtn.className = 'iconbtn';
-        signInBtn.textContent = t('acct.signIn');
-        signInBtn.addEventListener('click', () => openAccountModal('signin'));
-        acctCard.appendChild(signInBtn);
-        return;
-      }
-
-      const welcome = document.createElement('div');
-      welcome.style.fontSize = '13px';
-      welcome.style.fontWeight = '600';
-      welcome.textContent = t('acct.signedInAs', { username: acct.username });
-      acctCard.appendChild(welcome);
-
-      const created = document.createElement('div');
-      created.style.fontSize = '11px';
-      created.style.color = 'var(--muted)';
-      created.textContent = new Date(acct.createdAt).toLocaleDateString();
-      acctCard.appendChild(created);
-
-      const signOutBtn = document.createElement('button');
-      signOutBtn.className = 'iconbtn danger';
-      signOutBtn.textContent = t('acct.signOut');
-      signOutBtn.addEventListener('click', async () => {
-        store.signOut();
-        renderAccountUI();
-        toast(t('acct.signedOut'), 'ok');
-      });
-      acctCard.appendChild(signOutBtn);
-
-      const changePwdBtn = document.createElement('button');
-      changePwdBtn.className = 'iconbtn';
-      changePwdBtn.textContent = t('acct.changePassword');
-      changePwdBtn.addEventListener('click', () => openAccountModal('changepwd'));
-      acctCard.appendChild(changePwdBtn);
-
-      const backupSection = document.createElement('div');
-      backupSection.style.marginTop = '10px';
-      const backupHint = document.createElement('div');
-      backupHint.style.fontSize = '12px';
-      backupHint.style.color = 'var(--muted)';
-      backupHint.textContent = t('acct.backupHint');
-      backupSection.appendChild(backupHint);
-
-      const exportBtn = document.createElement('button');
-      exportBtn.className = 'iconbtn';
-      exportBtn.textContent = t('acct.exportBackup');
-      exportBtn.addEventListener('click', async () => {
-        const pwd = prompt('Enter a backup password (8+ chars):');
-        if (!pwd) return;
-        try {
-          const blob = await store.exportEncryptedBackup(pwd);
-          const jsonStr = JSON.stringify(blob, null, 2);
-          const a = document.createElement('a');
-          a.href = URL.createObjectURL(new Blob([jsonStr], { type: 'application/json' }));
-          a.download = `tools-ai-backup-${acct.username}-${Date.now()}.json`;
-          a.click();
-          setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-          toast('Backup exported', 'ok');
-        } catch (e) {
-          toast(e.message, 'err');
-        }
-      });
-      backupSection.appendChild(exportBtn);
-
-      const importLabel = document.createElement('label');
-      importLabel.className = 'iconbtn';
-      importLabel.textContent = t('acct.importBackup');
-      const importInput = document.createElement('input');
-      importInput.type = 'file';
-      importInput.accept = 'application/json,.json';
-      importInput.className = 'hidden';
-      importInput.addEventListener('change', async () => {
-        const f = importInput.files[0];
-        if (!f) return;
-        const pwd = prompt('Enter the backup password:');
-        if (!pwd) return;
-        try {
-          const text = await f.text();
-          const blob = JSON.parse(text);
-          await store.importEncryptedBackup(blob, pwd);
-          toast(t('acct.settingsRestored'), 'ok');
-          renderAccountUI();
-        } catch (e) {
-          toast(e.message, 'err');
-        }
-      });
-      importLabel.appendChild(importInput);
-      backupSection.appendChild(importLabel);
-      acctCard.appendChild(backupSection);
-    }
-
-    renderAccountUI();
+    // Account and encrypted backups are paused until the crypto design has been
+    // independently reviewed. Existing local records are deliberately left intact.
+    const accountNotice = document.createElement('div');
+    accountNotice.className = 'ctl hint';
+    accountNotice.textContent = t('acct.temporarilyUnavailable');
+    body.appendChild(accountNotice);
 
     // export / import
     const ex = document.createElement('button');
@@ -579,144 +478,6 @@ function openGlobalDrawer(registry) {
     close.addEventListener('click', closeDrawer);
     foot.appendChild(close);
   });
-}
-
-/* ------------------------------------------------------- account modal */
-let accountModal = null;
-
-function closeAccountModal() {
-  if (accountModal) {
-    accountModal.backdrop.remove();
-    accountModal = null;
-  }
-}
-
-function openAccountModal(mode) {
-  closeAccountModal();
-  const isSignup = mode === 'signup';
-  const isSignin = mode === 'signin';
-  const isChangePwd = mode === 'changepwd';
-
-  const backdrop = document.createElement('div');
-  backdrop.className = 'drawer-backdrop open';
-  const drawer = document.createElement('div');
-  drawer.className = 'drawer';
-  const h2 = document.createElement('h2');
-  h2.textContent = isSignup ? t('acct.signUp') : isSignin ? t('acct.signIn') : t('acct.changePassword');
-  const sub = document.createElement('div');
-  sub.className = 'sub';
-  sub.textContent = isSignup
-    ? t('acct.accountCreated')
-    : isSignin
-    ? t('acct.signedIn')
-    : t('acct.changePassword');
-  drawer.appendChild(h2);
-  drawer.appendChild(sub);
-
-  const form = document.createElement('form');
-  form.style.display = 'flex';
-  form.style.flexDirection = 'column';
-  form.style.gap = '10px';
-
-  const makeInput = (labelKey, type, placeholder) => {
-    const row = document.createElement('div');
-    row.className = 'ctl';
-    const lbl = document.createElement('label');
-    lbl.textContent = t(labelKey);
-    lbl.style.display = 'block';
-    lbl.style.fontSize = '12.5px';
-    lbl.style.marginBottom = '4px';
-    const input = document.createElement('input');
-    input.type = type;
-    input.placeholder = placeholder;
-    input.className = 'sel';
-    input.style.width = '100%';
-    row.appendChild(lbl);
-    row.appendChild(input);
-    return { row, input };
-  };
-
-  const fields = {};
-  fields.username = makeInput('acct.username', 'text', 'choose a username');
-  fields.password = makeInput('acct.password', 'password', 'at least 8 characters');
-  if (isSignup) {
-    fields.confirm = makeInput('acct.confirmPassword', 'password', 'confirm your password');
-  }
-  if (isChangePwd) {
-    fields.current = makeInput('acct.currentPassword', 'password', 'current password');
-    fields.newpw = makeInput('acct.newPassword', 'password', 'new password (8+ chars)');
-  }
-
-  for (const f of Object.values(fields)) {
-    form.appendChild(f.row);
-  }
-
-  const errDiv = document.createElement('div');
-  errDiv.style.color = 'var(--danger)';
-  errDiv.style.fontSize = '12px';
-  errDiv.style.height = '16px';
-  form.appendChild(errDiv);
-
-  const btnRow = document.createElement('div');
-  btnRow.className = 'ctl-row';
-  btnRow.style.justifyContent = 'flex-end';
-  const cancelBtn = document.createElement('button');
-  cancelBtn.className = 'iconbtn';
-  cancelBtn.textContent = t('common.cancel');
-  cancelBtn.type = 'button';
-  cancelBtn.addEventListener('click', closeAccountModal);
-  const submitBtn = document.createElement('button');
-  submitBtn.className = 'iconbtn primary';
-  submitBtn.textContent = isSignup ? t('acct.signUp') : isSignin ? t('acct.signIn') : t('acct.changePassword');
-  submitBtn.type = 'submit';
-  btnRow.appendChild(cancelBtn);
-  btnRow.appendChild(submitBtn);
-  form.appendChild(btnRow);
-
-  drawer.appendChild(form);
-  backdrop.appendChild(drawer);
-  document.body.appendChild(backdrop);
-
-  backdrop.addEventListener('click', (e) => {
-    if (e.target === backdrop) closeAccountModal();
-  });
-  const onKey = (e) => { if (e.key === 'Escape') closeAccountModal(); };
-  document.addEventListener('keydown', onKey);
-
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    errDiv.textContent = '';
-    try {
-      if (isSignup) {
-        const u = fields.username.input.value.trim();
-        const p = fields.password.input.value;
-        const cp = fields.confirm.input.value;
-        if (p !== cp) throw new Error('Passwords do not match.');
-        await store.createAccount(u, p);
-        closeAccountModal();
-        renderAccountUI();
-        toast(t('acct.accountCreated'), 'ok');
-      } else if (isSignin) {
-        const u = fields.username.input.value.trim();
-        const p = fields.password.input.value;
-        await store.signIn(u, p);
-        closeAccountModal();
-        renderAccountUI();
-        toast(t('acct.signedIn'), 'ok');
-      } else {
-        const cp = fields.current.input.value;
-        const np = fields.newpw.input.value;
-        await store.changePassword(cp, np);
-        closeAccountModal();
-        renderAccountUI();
-        toast('Password changed', 'ok');
-      }
-    } catch (err) {
-      errDiv.textContent = err.message;
-    }
-  });
-
-  accountModal = { backdrop, onKey };
 }
 
 /* ---------------------------------------------------------- boot */

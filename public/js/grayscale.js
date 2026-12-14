@@ -84,10 +84,16 @@ function setProgress(pct) {
 }
 
 /* ---------------------------------------------------------- load file */
-async function loadFile(file) {
+async function loadFile(file, loadId) {
   setProgress(0);
   setStatus('gs.loading');
   const bitmap = await createImageBitmap(file);
+  if (loadId !== state.loadId) { bitmap.close?.(); return; }
+  state.bitmap?.close?.();
+  if (state.origUrl) URL.revokeObjectURL(state.origUrl);
+  if (state.outUrl) URL.revokeObjectURL(state.outUrl);
+  state.outUrl = null;
+  state.outBlob = null;
   state.bitmap = bitmap;
   state.origFile = file;
   state.origUrl = URL.createObjectURL(file);
@@ -107,19 +113,30 @@ async function loadFile(file) {
 
 async function loadFiles(fileList) {
   const files = Array.from(fileList || []);
+  if (!files.length) return;
+  if (batch.running) { toast(t('batch.busy'), 'err'); return; }
+  const loadId = state.loadId = (state.loadId || 0) + 1;
+  state.renderId = (state.renderId || 0) + 1;
   if (files.length === 1) {
     $('#batchPanel').classList.add('hidden');
     $('#dropzone').classList.remove('hidden');
-    await loadFile(files[0]);
+    resetBatch();
+    await loadFile(files[0], loadId);
     return;
   }
   // Batch mode
   const items = await loadBatchFiles(files, (item) => {
     renderBatchGrid($('#batchGrid'), { ext: 'png' });
   });
-  if (!items.length) return;
+  if (loadId !== state.loadId || !items.length) return;
+  state.bitmap?.close?.();
+  state.bitmap = null;
+  if (state.origUrl) URL.revokeObjectURL(state.origUrl);
+  if (state.outUrl) URL.revokeObjectURL(state.outUrl);
+  state.origUrl = state.outUrl = state.outBlob = null;
+  $('#batchZipBtn').classList.add('hidden');
   state.batchMode = true;
-  $('#dropzone').classList.add('hidden');
+  $('#dropzone').classList.remove('hidden');
   $('#workspace').classList.add('hidden');
   $('#batchPanel').classList.remove('hidden');
   renderBatchGrid($('#batchGrid'), { ext: 'png' });
@@ -139,6 +156,9 @@ function formatBytes(bytes, decimals = 1) {
 /* ---------------------------------------------------------- convert (canvas grayscale) */
 function convertRender() {
   if (!state.bitmap) return;
+  const renderId = state.renderId = (state.renderId || 0) + 1;
+  state.outBlob = null;
+  $('#downloadBtn').classList.add('hidden');
   state.busy = true;
   $('#runBtn').disabled = true;
   setStatus('gs.converting');
@@ -148,60 +168,14 @@ function convertRender() {
   try {
     setProgress(30);
     const s = state.settings;
-    const w = state.bitmap.width;
-    const h = state.bitmap.height;
-
-    let drawW = w, drawH = h;
-    if (s.maxDim && s.maxDim !== 'original') {
-      const cap = Number(s.maxDim);
-      const scale = Math.min(1, cap / Math.max(w, h));
-      drawW = Math.max(1, Math.round(w * scale));
-      drawH = Math.max(1, Math.round(h * scale));
-    }
-
-    const cv = document.createElement('canvas');
-    cv.width = drawW;
-    cv.height = drawH;
-    const ctx = cv.getContext('2d', { willReadFrequently: true });
-    ctx.drawImage(state.bitmap, 0, 0, drawW, drawH);
-
-    setProgress(60);
-
-    // Apply grayscale via pixel manipulation
-    const img = ctx.getImageData(0, 0, drawW, drawH);
-    const d = img.data;
-    const mode = s.mode;
-    for (let i = 0; i < d.length; i += 4) {
-      const r = d[i], g = d[i + 1], b = d[i + 2];
-      let gray;
-      if (mode === 'average') {
-        gray = (r + g + b) / 3;
-      } else if (mode === 'luminance') {
-        gray = 0.299 * r + 0.587 * g + 0.114 * b;
-      } else if (mode === 'desaturation') {
-        gray = (Math.max(r, g, b) + Math.min(r, g, b)) / 2;
-      } else if (mode === 'red') {
-        gray = r;
-      } else if (mode === 'green') {
-        gray = g;
-      } else if (mode === 'blue') {
-        gray = b;
-      } else {
-        gray = 0.299 * r + 0.587 * g + 0.114 * b;
-      }
-      const inv = s.invert ? 255 - gray : gray;
-      const v = inv < 0 ? 0 : inv > 255 ? 255 : inv;
-      d[i] = v; d[i + 1] = v; d[i + 2] = v;
-    }
-    ctx.putImageData(img, 0, 0);
-
-    setProgress(90);
-
-    // Encode
+    const cv = renderToolCanvas(state.bitmap, s);
     const mime = s.format === 'webp' ? 'image/webp' : (s.format === 'jpeg' ? 'image/jpeg' : 'image/png');
-    const quality = s.format === 'jpeg' ? (s.quality / 100) : undefined;
+    const quality = s.format !== 'png' ? (s.quality / 100) : undefined;
 
     cv.toBlob((blob) => {
+      if (renderId !== state.renderId) return;
+      if (!blob) { setStatus('status.error'); toast('Image encoding failed', 'err'); return; }
+      if (state.outUrl) URL.revokeObjectURL(state.outUrl);
       state.outBlob = blob;
       state.outUrl = URL.createObjectURL(blob);
       $('#resultImg').src = state.outUrl;
@@ -227,11 +201,9 @@ function convertRender() {
   }
 }
 
-/* ---------------------------------------------------------- batch processing */
-async function processBatchItem(item, onProgress) {
-  const s = state.settings;
-  const w = item.bitmap.width;
-  const h = item.bitmap.height;
+function renderToolCanvas(bitmap, s) {
+  const w = bitmap.width;
+  const h = bitmap.height;
 
   let drawW = w, drawH = h;
   if (s.maxDim && s.maxDim !== 'original') {
@@ -245,22 +217,54 @@ async function processBatchItem(item, onProgress) {
   cv.width = drawW;
   cv.height = drawH;
   const ctx = cv.getContext('2d', { willReadFrequently: true });
-  ctx.drawImage(item.bitmap, 0, 0, drawW, drawH);
+  ctx.drawImage(bitmap, 0, 0, drawW, drawH);
 
-  onProgress(30);
 
-  const mime = s.format === 'webp' ? 'image/webp' : (s.format === 'jpeg' ? 'image/jpeg' : 'image/png');
-  const quality = s.format === 'jpeg' ? (s.quality / 100) : undefined;
+  // Apply grayscale via pixel manipulation
+  const img = ctx.getImageData(0, 0, drawW, drawH);
+  const d = img.data;
+  const mode = s.mode;
+  for (let i = 0; i < d.length; i += 4) {
+    const r = d[i], g = d[i + 1], b = d[i + 2];
+    let gray;
+    if (mode === 'average') {
+      gray = (r + g + b) / 3;
+    } else if (mode === 'luminance') {
+      gray = 0.299 * r + 0.587 * g + 0.114 * b;
+    } else if (mode === 'desaturation') {
+      gray = (Math.max(r, g, b) + Math.min(r, g, b)) / 2;
+    } else if (mode === 'red') {
+      gray = r;
+    } else if (mode === 'green') {
+      gray = g;
+    } else if (mode === 'blue') {
+      gray = b;
+    } else {
+      gray = 0.299 * r + 0.587 * g + 0.114 * b;
+    }
+    const inv = s.invert ? 255 - gray : gray;
+    const v = inv < 0 ? 0 : inv > 255 ? 255 : inv;
+    d[i] = v; d[i + 1] = v; d[i + 2] = v;
+  }
+  ctx.putImageData(img, 0, 0);
 
-  return new Promise((resolve) => {
+
+  return cv;
+}
+
+/* ---------------------------------------------------------- batch processing */
+async function processBatchItem(item, onProgress) {
+  const s = state.settings;
+  const cv = renderToolCanvas(item.bitmap, s);
+  const format = s.format === 'jpeg' ? 'jpeg' : s.format === 'webp' ? 'webp' : 'png';
+  const quality = format === 'png' ? undefined : Number(s.quality) / 100;
+  onProgress(90);
+  return new Promise((resolve, reject) => {
     cv.toBlob((blob) => {
-      const blobUrl = URL.createObjectURL(blob);
-      const ext = s.format === 'webp' ? 'webp' : (s.format === 'jpeg' ? 'jpg' : 'png');
-      resolve({
-        blobUrl,
-        downloadName: item.name.replace(/\.[a-z]+$/i, '') + '-processed.' + ext,
-      });
-    }, mime, quality);
+      if (!blob) return reject(new Error('Image encoding failed'));
+      const ext = format === 'jpeg' ? 'jpg' : format;
+      resolve({ blobUrl: URL.createObjectURL(blob), downloadName: item.name.replace(/\.[a-z]+$/i, '') + '-processed.' + ext });
+    }, 'image/' + format, quality);
   });
 }
 
@@ -275,18 +279,13 @@ function download() {
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
 
 /* ---------------------------------------------------------- settings */
 function loadSettings() {
-  const s = state.settings;
-  { const _el = document.getElementById('modeSelect'); if (_el) _el.value = s.mode; }
-  { const _el = document.getElementById('invertToggle'); if (_el) _el.checked = s.invert; }
-  { const _el = document.getElementById('formatSelect'); if (_el) _el.value = s.format; }
-  { const _el = document.getElementById('qualitySlider'); if (_el) _el.value = s.quality; }
-  { const _el = document.getElementById('qualityVal'); if (_el) _el.textContent = s.quality + '%'; }
-  { const _el = document.getElementById('maxDimSelect'); if (_el) _el.value = s.maxDim; }
+  if (!state.controls) return;
+  for (const [key, value] of Object.entries(state.settings)) state.controls.setValue(key, value);
 }
 
 /* ---------------------------------------------------------- keyboard shortcuts */
@@ -299,9 +298,15 @@ window.addEventListener('keydown', (e) => {
 /* ---------------------------------------------------------- debounced re-render */
 function scheduleRender(fn) {
   if (!state.bitmap) return;
+  // Immediately invalidate old encodes while the new settings are debounced.
+  state.renderId = (state.renderId || 0) + 1;
+  state.outBlob = null;
+  $('#downloadBtn').classList.add('hidden');
   if (state.debounceTimer) clearTimeout(state.debounceTimer);
   state.debounceTimer = setTimeout(fn, 350);
 }
+
+function reportLoadError(error) { console.error(error); setStatus('status.error'); toast(t('batch.readError'), 'err'); }
 
 /* ---------------------------------------------------------- boot */
 async function boot() {
@@ -320,15 +325,17 @@ async function boot() {
     quality: 92,
     maxDim: 'original',
   };
+  if (state.tool) Object.assign(state.settings, store.effectiveSettings(state.tool));
 
   // renderControls(container, schema, values, opts) — the old call passed
   // (schema, container, values, callback) and threw "schema is not iterable" at boot.
-  renderControls($('#sideControls'), state.tool?.settings || [], state.settings, {
-    onChange: (key, val) => { state.settings[key] = val; scheduleRender(convertRender); },
+  state.controls = renderControls($('#sideControls'), state.tool?.settings || [], state.settings, {
+    onChange: (key, val) => { state.settings[key] = val; store.setToolSetting('grayscale', key, val); scheduleRender(convertRender); },
   });
 
   $('#fileInput').addEventListener('change', (e) => {
-    if (e.target.files.length) loadFiles(e.target.files);
+    if (e.target.files.length) void loadFiles(Array.from(e.target.files)).catch(reportLoadError);
+    e.target.value = '';
   });
 
   const dz = $('#dropzone');
@@ -339,13 +346,22 @@ async function boot() {
   dz.addEventListener('drop', (e) => {
     e.preventDefault();
     dz.classList.remove('drag');
-    if (e.dataTransfer.files[0]) loadFile(e.dataTransfer.files[0]);
+    if (e.dataTransfer.files.length) void loadFiles(e.dataTransfer.files).catch(reportLoadError);
+  });
+
+  window.addEventListener('paste', (e) => {
+    if (e.target?.closest?.('input, textarea, [contenteditable="true"]')) return;
+    const files = Array.from(e.clipboardData?.items || []).filter(item => item.type.startsWith('image/')).map(item => item.getAsFile()).filter(Boolean);
+    if (files.length) void loadFiles(files).catch(reportLoadError);
   });
 
   $('#runBtn').addEventListener('click', convertRender);
   $('#downloadBtn').addEventListener('click', download);
   $('#resetBtn').addEventListener('click', () => {
-    state.settings = { mode: 'luminance', invert: false, format: 'png', quality: 92, maxDim: 'original' };
+    for (const setting of state.tool?.settings || []) {
+      state.controls.setValue(setting.key, setting.default);
+      store.setToolSetting('grayscale', setting.key, setting.default);
+    }
     loadSettings();
     if (state.bitmap) convertRender();
   });
@@ -367,14 +383,14 @@ async function boot() {
     };
     batch.onComplete = (ok, total) => {
       document.getElementById('batchProgress').textContent = t('gs.batchDone', { ok, total });
-      $('#batchZipBtn').classList.remove('hidden');
+      $('#batchZipBtn').classList.toggle('hidden', !ok);
       renderBatchGrid($('#batchGrid'), { ext: 'png' });
     };
     await runBatch();
   });
 
   $('#batchZipBtn').addEventListener('click', () => {
-    downloadBatchZip('grayscale-batch.zip');
+    void downloadBatchZip('grayscale-batch.zip').catch(reportLoadError);
   });
 }
 

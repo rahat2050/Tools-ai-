@@ -1,7 +1,9 @@
 /* Tools AI — upscale tool page. Extracted from the page's inline <script type="module">
    so it stops being blocked by the site CSP (script-src 'self'). */
-import { loadI18n, t, setLang, setTheme } from './i18n.js';
+import { ensureServerConsent } from './server-consent.js';
+import { loadI18n, t, setLang, setTheme, pick } from './i18n.js';
 import * as store from './store.js';
+import { imageToPng } from './image-input.js';
 import { getTelemetryEnabled, recordTelemetry, recordInferMs, registerSW } from './store.js';
 const TOOL_ID = 'upscale';
 
@@ -9,6 +11,7 @@ const TOOL_ID = 'upscale';
 store.loadAll();
 await loadI18n();
 setLang(store.getGlobal('lang') || 'en');
+for (const el of document.querySelectorAll('[data-i18n]')) el.textContent = t(el.dataset.i18n);
 setTheme(store.getGlobal('theme') || 'light');
 document.getElementById('langBtn').textContent = store.getGlobal('lang') === 'bn' ? 'EN' : 'বাং';
 document.getElementById('langBtn').onclick = async () => {
@@ -25,8 +28,7 @@ document.getElementById('themeBtn').onclick = async () => {
 // Fetch tool registry for settings
 let toolDef;
 try {
-  const r = await fetch('/api/tools');
-  const registry = await r.json();
+  const registry = await store.getRegistry();
   toolDef = registry.tools.find(t => t.id === TOOL_ID);
 } catch (e) {
   console.error('tool registry load failed', e);
@@ -34,14 +36,15 @@ try {
 
 // Settings UI
 const side = document.getElementById('sideControls');
-document.getElementById('toolName').textContent = toolDef ? toolDef.name : 'Image Upscaler';
-document.getElementById('toolDesc').textContent = toolDef && toolDef.description ? toolDef.description : 'Upscale an image 4× with ESPCN super-resolution.';
+document.getElementById('toolName').textContent = toolDef ? pick(toolDef, 'name') : 'Image Upscaler';
+document.getElementById('toolDesc').textContent = toolDef ? pick(toolDef, 'description') : 'Upscale an image 4× with ESPCN super-resolution.';
 if (toolDef) {
+  const saved = store.effectiveSettings(toolDef);
   for (const s of toolDef.settings || []) {
     const wrap = document.createElement('div');
     wrap.className = 'ctl';
     const lbl = document.createElement('label');
-    lbl.textContent = s.label;
+    lbl.textContent = pick(s, 'label');
     lbl.style.display = 'block';
     lbl.style.fontSize = '12.5px';
     lbl.style.marginBottom = '4px';
@@ -54,19 +57,24 @@ if (toolDef) {
       for (const o of s.options) {
         const oe = document.createElement('option');
         oe.value = o.value;
-        oe.textContent = o.label;
+        oe.textContent = store.getGlobal('lang') === 'bn' ? (o.labelBn || o.label) : o.label;
         input.appendChild(oe);
       }
-      input.value = s.default;
+      input.value = saved[s.key];
     } else if (s.type === 'slider') {
       input = document.createElement('input');
       input.type = 'range';
       input.min = s.min;
       input.max = s.max;
       input.step = s.step;
-      input.value = s.default;
+      input.value = saved[s.key];
     }
     input.id = 'setting-' + s.key;
+    lbl.htmlFor = input.id;
+    input.addEventListener(input.type === 'range' ? 'input' : 'change', () => {
+      store.setToolSetting(TOOL_ID, s.key, input.type === 'range' ? Number(input.value) : input.value);
+      if (resultUrl) { downloadBtn.classList.add('hidden'); statusLine.textContent = t('ai.settingsChanged'); }
+    });
     wrap.appendChild(input);
     side.appendChild(wrap);
   }
@@ -85,11 +93,28 @@ function getSettings() {
 }
 
 document.getElementById('resetBtn').onclick = () => {
+  store.resetTool(TOOL_ID);
   for (const k of Object.keys(defaults)) {
     const el = document.getElementById('setting-' + k);
     if (el) el.value = defaults[k];
   }
+  if (resultUrl) { downloadBtn.classList.add('hidden'); statusLine.textContent = t('ai.settingsChanged'); }
 };
+
+function setView(view) {
+  for (const name of ['original', 'result', 'compare']) {
+    document.getElementById('view' + name[0].toUpperCase() + name.slice(1)).classList.toggle('hidden', name !== view);
+  }
+  document.querySelectorAll('#viewTabs button').forEach(button => {
+    const active = button.dataset.view === view; button.classList.toggle('active', active); button.setAttribute('aria-pressed', String(active));
+  });
+}
+document.querySelectorAll('#viewTabs button').forEach(button => {
+  button.addEventListener('click', () => {
+    if (button.dataset.view !== 'original' && downloadBtn.classList.contains('hidden')) return;
+    if (!button.disabled) setView(button.dataset.view);
+  });
+});
 
 // File handling
 const dropzone = document.getElementById('dropzone');
@@ -104,61 +129,101 @@ const progress = document.getElementById('progress');
 const progressBar = progress.querySelector('div');
 
 let originalBlob = null;
-
-function showImage(imgEl, blob) {
-  imgEl.src = URL.createObjectURL(blob);
-  imgEl.classList.remove('hidden');
+let originalUrl = null;
+let resultUrl = null;
+let uploadId = 0;
+function toast(message) {
+  const box = document.getElementById('toasts');
+  const el = document.createElement('div'); el.className = 'toast err';
+  el.setAttribute('role', 'alert'); el.textContent = message; box.appendChild(el);
+  setTimeout(() => el.remove(), 3600);
 }
+function clearUrls() {
+  if (originalUrl) URL.revokeObjectURL(originalUrl);
+  if (resultUrl) URL.revokeObjectURL(resultUrl);
+  originalUrl = resultUrl = null;
+}
+window.addEventListener('pagehide', clearUrls);
 
 dropzone.onclick = () => fileInput.click();
 dropzone.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileInput.click(); } };
-fileInput.onchange = (e) => {
-  if (e.target.files[0]) loadFile(e.target.files[0]);
-};
+fileInput.onchange = (e) => { const file = e.target.files[0]; e.target.value = ''; if (file) void loadFile(file); };
 dropzone.ondragover = (e) => { e.preventDefault(); dropzone.style.borderColor = 'var(--accent)'; };
 dropzone.ondragleave = () => { dropzone.style.borderColor = ''; };
 dropzone.ondrop = (e) => {
-  e.preventDefault();
-  dropzone.style.borderColor = '';
-  if (e.dataTransfer.files[0]) loadFile(e.dataTransfer.files[0]);
+  e.preventDefault(); dropzone.style.borderColor = '';
+  if (e.dataTransfer.files[0]) void loadFile(e.dataTransfer.files[0]);
 };
+window.addEventListener('paste', e => {
+  if (e.target?.closest?.('input, textarea, [contenteditable="true"]')) return;
+  const item = Array.from(e.clipboardData?.items || []).find(i => /^image\/(png|jpeg|webp)$/.test(i.type));
+  const file = item?.getAsFile();
+  if (file) void loadFile(file);
+});
 
 async function loadFile(file) {
+  if (runBtn.disabled) { toast(t('ai.wait')); return; }
+  const id = ++uploadId;
+  if (!/^image\/(png|jpeg|webp)$/.test(file.type)) { toast(t('batch.readError')); return; }
+  try {
+    const bitmap = await createImageBitmap(file);
+    const tooBig = bitmap.width * bitmap.height > 40_000_000;
+    bitmap.close?.();
+    if (id !== uploadId) return;
+    if (tooBig) { toast(t('rb.fileTooBig')); return; }
+  } catch { if (id === uploadId) toast(t('batch.readError')); return; }
+  clearUrls();
   originalBlob = file;
-  showImage(originalImg, file);
+  originalUrl = URL.createObjectURL(file);
+  originalImg.src = originalUrl; originalImg.classList.remove('hidden');
+  document.getElementById('compareOrig').src = originalUrl;
+  setView('original');
   workspace.classList.remove('hidden');
   document.getElementById('viewTabs').classList.remove('hidden');
   downloadBtn.classList.add('hidden');
   resultImg.classList.add('hidden');
   document.getElementById('viewResult').classList.add('hidden');
   document.getElementById('viewCompare').classList.add('hidden');
-  statusLine.textContent = 'Ready';
+  document.getElementById('viewOriginal').classList.remove('hidden');
+  progressBar.style.width = '0%';
+  progressBar.parentElement.setAttribute('aria-valuenow', '0');
+  document.querySelectorAll('#viewTabs button').forEach(button => { button.disabled = button.dataset.view !== 'original'; });
+  statusLine.textContent = t('ai.ready');
 }
 
 async function runUpscale() {
-  if (!originalBlob) return;
+  if (!originalBlob || runBtn.disabled) return;
+  if (!ensureServerConsent()) { statusLine.textContent = t('privacy.cancelled'); return; }
+  ++uploadId; // invalidate image decoding started before this run
   const settings = getSettings();
   runBtn.disabled = true;
+  document.querySelectorAll('#sideControls input, #sideControls select, #resetBtn').forEach(el => { el.disabled = true; });
   downloadBtn.classList.add('hidden');
-  statusLine.textContent = 'Upscaling…';
+  statusLine.textContent = t('ai.upscaling');
   progressBar.style.width = '0%';
   progressBar.parentElement.setAttribute('aria-valuenow', '0');
   progressBar.parentElement.setAttribute('aria-label', t('a11y.progress', { pct: 0 }));
   const t0 = Date.now();
 
   try {
-    const form = new FormData();
-    form.append('file', originalBlob);
+    const png = await imageToPng(originalBlob, Number(settings.maxIn) || 512);
     const r = await fetch('/api/infer/upscale', {
       method: 'POST',
-      body: form,
+      headers: { 'Content-Type': 'image/png' },
+      body: png,
     });
     if (!r.ok) {
       const err = await r.json().catch(() => ({}));
       throw new Error(err.error || `HTTP ${r.status}`);
     }
+    if (!(r.headers.get('content-type') || '').includes('image/png')) throw new Error('Unexpected server response');
     const blob = await r.blob();
-    showImage(resultImg, blob);
+    if (resultUrl) URL.revokeObjectURL(resultUrl);
+    resultUrl = URL.createObjectURL(blob);
+    resultImg.src = resultUrl;
+    document.getElementById('compareUp').src = resultUrl;
+    setView('result');
+    document.querySelectorAll('#viewTabs button').forEach(button => { button.disabled = false; });
     resultImg.classList.remove('hidden');
     document.getElementById('viewResult').classList.remove('hidden');
     downloadBtn.classList.remove('hidden');
@@ -167,8 +232,9 @@ async function runUpscale() {
       a.href = URL.createObjectURL(blob);
       a.download = 'upscaled-4x.png';
       a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
     };
-    statusLine.textContent = 'Done — 4× upscale complete';
+    statusLine.textContent = t('ai.upscaled');
     progressBar.style.width = '100%';
     progressBar.parentElement.setAttribute('aria-valuenow', '100');
     progressBar.parentElement.setAttribute('aria-label', t('a11y.progress', { pct: 100 }));
@@ -178,10 +244,11 @@ async function runUpscale() {
       recordInferMs(ms, 'upscale');
     }
   } catch (e) {
-    statusLine.textContent = 'Error: ' + e.message;
+    statusLine.textContent = t('ai.error', { msg: e.message });
     console.error(e);
   } finally {
     runBtn.disabled = false;
+    document.querySelectorAll('#sideControls input, #sideControls select, #resetBtn').forEach(el => { el.disabled = false; });
   }
 }
 
@@ -195,18 +262,30 @@ document.addEventListener('keydown', (e) => {
   }
 });
 
-// Simple compare slider
+// Compare supports mouse, touch/pointer and keyboard.
 const compareHandle = document.getElementById('compareHandle');
 const compareTop = document.getElementById('compareTop');
+function compareAt(pct) {
+  pct = Math.max(0, Math.min(100, pct));
+  compareHandle.style.left = pct + '%';
+  compareTop.style.width = pct + '%';
+  compareHandle.setAttribute('aria-valuenow', String(Math.round(pct)));
+}
 let dragging = false;
-compareHandle.onmousedown = () => { dragging = true; };
-window.onmouseup = () => { dragging = false; };
-window.onmousemove = (e) => {
+compareHandle.addEventListener('pointerdown', (event) => {
+  dragging = true;
+  compareHandle.setPointerCapture?.(event.pointerId);
+});
+compareHandle.addEventListener('pointerup', () => { dragging = false; });
+compareHandle.addEventListener('pointercancel', () => { dragging = false; });
+compareHandle.addEventListener('pointermove', (event) => {
   if (!dragging) return;
-  const box = document.getElementById('viewCompare');
-  const rect = box.getBoundingClientRect();
-  let x = e.clientX - rect.left;
-  x = Math.max(0, Math.min(rect.width, x));
-  compareHandle.style.left = x + 'px';
-  compareTop.style.width = x + 'px';
-};
+  const rect = document.getElementById('viewCompare').getBoundingClientRect();
+  if (rect.width) compareAt((event.clientX - rect.left) / rect.width * 100);
+});
+compareHandle.addEventListener('keydown', (event) => {
+  const current = Number(compareHandle.getAttribute('aria-valuenow')) || 0;
+  const next = event.key === 'ArrowLeft' ? current - 1 : event.key === 'ArrowRight' ? current + 1 : event.key === 'Home' ? 0 : event.key === 'End' ? 100 : null;
+  if (next !== null) { event.preventDefault(); compareAt(next); }
+});
+compareAt(50);

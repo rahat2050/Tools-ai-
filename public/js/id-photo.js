@@ -1,6 +1,7 @@
 /* Tools AI — id-photo tool page. Extracted from the page's inline <script type="module">
    so it stops being blocked by the site CSP (script-src 'self'). */
-import { loadI18n, t, setLang, setTheme } from './i18n.js';
+import { ensureServerConsent } from './server-consent.js';
+import { loadI18n, t, setLang, setTheme, pick } from './i18n.js';
 import * as store from './store.js';
 import { getTelemetryEnabled, recordTelemetry, recordInferMs, registerSW } from './store.js';
 
@@ -9,14 +10,13 @@ let toolDef = null;
 
 async function loadRegistry() {
   try {
-    const r = await fetch('/api/tools');
-    const registry = await r.json();
+    const registry = await store.getRegistry();
     toolDef = registry.tools.find(t => t.id === TOOL_ID);
     if (toolDef) {
-      document.getElementById('toolName').textContent = toolDef.name;
-      document.getElementById('toolDesc').textContent = toolDef.description;
-      renderSettings(toolDef.settings || []);
+      document.getElementById('toolName').textContent = pick(toolDef, 'name');
+      document.getElementById('toolDesc').textContent = pick(toolDef, 'description');
       hydrateDefaults(toolDef.settings || []);
+      renderSettings(toolDef.settings || []);
     }
   } catch (e) {
     console.error('registry load failed', e);
@@ -26,11 +26,12 @@ async function loadRegistry() {
 function renderSettings(settings) {
   const side = document.getElementById('sideControls');
   side.innerHTML = '';
+  const saved = store.effectiveSettings(toolDef);
   for (const s of settings) {
     const wrap = document.createElement('div');
     wrap.className = 'ctl';
     const lbl = document.createElement('label');
-    lbl.textContent = s.label;
+    lbl.textContent = pick(s, 'label');
     lbl.style.display = 'block';
     lbl.style.fontSize = '12.5px';
     lbl.style.marginBottom = '4px';
@@ -42,25 +43,31 @@ function renderSettings(settings) {
       for (const o of s.options) {
         const oe = document.createElement('option');
         oe.value = o.value;
-        oe.textContent = o.label;
+        oe.textContent = pick(o, 'label');
         input.appendChild(oe);
       }
-      input.value = s.default;
+      input.value = saved[s.key];
     } else if (s.type === 'slider') {
       input = document.createElement('input');
       input.type = 'range';
       input.min = s.min;
       input.max = s.max;
       input.step = s.step;
-      input.value = s.default;
+      input.value = saved[s.key];
     } else if (s.type === 'toggle') {
       input = document.createElement('input');
       input.type = 'checkbox';
-      input.checked = s.default;
+      input.checked = saved[s.key] === true || saved[s.key] === 'true';
       input.style.width = 'unset';
       input.style.marginLeft = '0';
     }
     input.id = 'setting-' + s.key;
+    lbl.htmlFor = input.id;
+    input.addEventListener(input.type === 'range' ? 'input' : 'change', () => {
+      const value = input.type === 'checkbox' ? input.checked : input.type === 'range' ? Number(input.value) : input.value;
+      store.setToolSetting(TOOL_ID, s.key, value);
+      if (resultBlob) { downloadBtn.classList.add('hidden'); statusLine.textContent = t('ai.settingsChanged'); }
+    });
     wrap.appendChild(input);
     side.appendChild(wrap);
   }
@@ -125,7 +132,7 @@ const progressBar = progress.querySelector('div');
 
 dropzone.onclick = () => fileInput.click();
 dropzone.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileInput.click(); } };
-fileInput.onchange = (e) => { if (e.target.files[0]) loadFile(e.target.files[0]); };
+fileInput.onchange = (e) => { const file = e.target.files[0]; e.target.value = ''; if (file) void loadFile(file); };
 dropzone.ondragover = (e) => { e.preventDefault(); dropzone.style.borderColor = 'var(--accent)'; };
 dropzone.ondragleave = () => { dropzone.style.borderColor = ''; };
 dropzone.ondrop = (e) => {
@@ -134,22 +141,48 @@ dropzone.ondrop = (e) => {
   if (e.dataTransfer.files[0]) loadFile(e.dataTransfer.files[0]);
 };
 
+window.addEventListener('paste', e => {
+  if (e.target?.closest?.('input, textarea, [contenteditable="true"]')) return;
+  const item = Array.from(e.clipboardData?.items || []).find(i => /^image\/(png|jpeg|webp)$/.test(i.type));
+  const file = item?.getAsFile();
+  if (file) void loadFile(file);
+});
+let uploadId = 0;
+const previewUrls = [];
+function clearPreviews() {
+  for (const url of previewUrls.splice(0)) URL.revokeObjectURL(url);
+  for (const id of ['cutoutPreview', 'resultPreview', 'sheetPreview']) document.getElementById(id).replaceChildren();
+}
+function showPreview(id, blob, altKey) {
+  const container = document.getElementById(id);
+  container.replaceChildren();
+  const image = document.createElement('img');
+  const url = URL.createObjectURL(blob); previewUrls.push(url);
+  image.src = url; image.alt = t(altKey); image.style.maxWidth = '100%';
+  container.appendChild(image);
+}
+window.addEventListener('pagehide', clearPreviews);
+
 async function loadFile(file) {
-  if (!file.type.startsWith('image/')) {
-    toast('That file is not a supported image.', 'err');
-    return;
-  }
+  if (runBtn.disabled) { toast(t('ai.wait'), 'err'); return; }
+  const id = ++uploadId;
+  if (!/^image\/(png|jpeg|webp)$/.test(file.type)) { toast(t('batch.readError'), 'err'); return; }
+  try {
+    const bitmap = await createImageBitmap(file);
+    const tooBig = bitmap.width * bitmap.height > 40_000_000;
+    bitmap.close?.();
+    if (id !== uploadId) return;
+    if (tooBig) { toast(t('rb.fileTooBig'), 'err'); return; }
+  } catch { if (id === uploadId) toast(t('batch.readError'), 'err'); return; }
   originalBlob = file;
   workspace.classList.remove('hidden');
-  document.getElementById('viewTabs').classList.remove('hidden');
+  document.getElementById('viewTabs').classList.add('hidden');
   downloadBtn.classList.add('hidden');
-  cutoutBlob = null;
-  resultBlob = null;
-  sheetBlob = null;
-  document.getElementById('cutoutPreview').innerHTML = '';
-  document.getElementById('resultPreview').innerHTML = '';
-  document.getElementById('sheetPreview').innerHTML = '';
-  statusLine.textContent = 'Ready — click "Make ID photo" to remove background';
+  cutoutBlob = resultBlob = sheetBlob = null;
+  clearPreviews();
+  progressBar.style.width = '0%';
+  progressBar.parentElement.setAttribute('aria-valuenow', '0');
+  statusLine.textContent = t('ai.readyId');
 }
 
 async function toast(msg, kind) {
@@ -163,11 +196,16 @@ async function toast(msg, kind) {
   setTimeout(() => el.remove(), 3200);
 }
 
+let currentView = 'result';
 function setView(v) {
+  currentView = v;
   document.getElementById('viewCutout').classList.add('hidden');
   document.getElementById('viewResult').classList.add('hidden');
   document.getElementById('viewSheet').classList.add('hidden');
-  for (const b of document.querySelectorAll('#viewTabs button')) b.classList.toggle('active', b.dataset.view === v);
+  for (const b of document.querySelectorAll('#viewTabs button')) {
+    const active = b.dataset.view === v; b.classList.toggle('active', active); b.setAttribute('aria-pressed', String(active));
+  }
+  downloadBtn.textContent = t(v === 'sheet' ? 'ai.downloadSheet' : 'ai.downloadPhoto');
   document.getElementById('view' + v.charAt(0).toUpperCase() + v.slice(1)).classList.remove('hidden');
 }
 
@@ -177,7 +215,7 @@ async function removeBackground(bitmap) {
   const maxDim = 1024;
   let { width: w, height: h } = bitmap;
   const scale = Math.min(1, maxDim / Math.max(w, h));
-  if (scale < 1) { w = Math.round(w * scale); h = Math.round(h * scale); }
+  if (scale < 1) { w = Math.max(1, Math.round(w * scale)); h = Math.max(1, Math.round(h * scale)); }
   const cv = document.createElement('canvas');
   cv.width = w; cv.height = h;
   const ctx = cv.getContext('2d', { willReadFrequently: true });
@@ -186,7 +224,7 @@ async function removeBackground(bitmap) {
 
   const s = getSettings();
   const qs = new URLSearchParams({
-    w: '1024', h: '1024',
+    w: String(w), h: String(h),
     threshold: s.threshold ?? 0.5,
     feather: s.feather ?? 0.08,
     gamma: s.gamma ?? 1,
@@ -203,6 +241,7 @@ async function removeBackground(bitmap) {
     const err = await res.json().catch(() => ({}));
     throw new Error(err.error || `HTTP ${res.status}`);
   }
+  if (!(res.headers.get('content-type') || '').includes('image/png')) throw new Error('Unexpected server response');
   const blob = await res.blob();
   cutoutBlob = blob;
   return blob;
@@ -222,7 +261,10 @@ function composeIdPhoto(cutoutBlob, idType, bgColor) {
 
     // Draw cutout centered, covering the frame with slight padding
     const img = new Image();
+    const objectUrl = URL.createObjectURL(cutoutBlob);
+    img.onerror = () => { URL.revokeObjectURL(objectUrl); resolve(null); };
     img.onload = () => {
+      URL.revokeObjectURL(objectUrl);
       const pad = 0.08; // 8% padding on each side
       const drawW = size.w * (1 - 2 * pad);
       const drawH = size.h * (1 - 2 * pad);
@@ -232,53 +274,46 @@ function composeIdPhoto(cutoutBlob, idType, bgColor) {
       const dx = (size.w - dw) / 2;
       const dy = (size.h - dh) / 2;
       ctx.drawImage(img, dx, dy, dw, dh);
-      resolve(cv.toDataURL('image/png'));
+      resolve(cv);
     };
-    img.src = URL.createObjectURL(cutoutBlob);
+    img.src = objectUrl;
   });
 }
 
 // --- Print sheet (A4 at 300 DPI = 2480×3508 px) ---
-function composePrintSheet(resultDataUrl, idType, printSheet) {
-  return new Promise((resolve) => {
-    const sheetW = 2480; // A4 at 300 DPI
-    const sheetH = 3508;
-    const cv = document.createElement('canvas');
-    cv.width = sheetW; cv.height = sheetH;
-    const ctx = cv.getContext('2d');
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, sheetW, sheetH);
-
-    const img = new Image();
-    img.onload = () => {
-      const size = ID_SIZES[idType] || ID_SIZES['passport-us'];
-      const margin = 60;
-      const gap = 40;
-      const cols = Math.floor((sheetW - margin * 2 + gap) / (size.w + gap));
-      const rows = Math.floor((sheetH - margin * 2 + gap) / (size.h + gap));
-      const count = cols * rows;
-      let placed = 0;
-      for (let r = 0; r < rows && placed < count; r++) {
-        for (let c = 0; c < cols && placed < count; c++) {
-          const x = margin + c * (size.w + gap);
-          const y = margin + r * (size.h + gap);
-          ctx.drawImage(img, x, y, size.w, size.h);
-          placed++;
-        }
-      }
-      resolve({ blob: null, count, dataUrl: cv.toDataURL('image/png'), w: sheetW, h: sheetH });
-    };
-    img.src = resultDataUrl;
-  });
+function composePrintSheet(photoCanvas, idType) {
+  const sheetW = 2480, sheetH = 3508;
+  const cv = document.createElement('canvas');
+  cv.width = sheetW; cv.height = sheetH;
+  const ctx = cv.getContext('2d');
+  ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, sheetW, sheetH);
+  const size = ID_SIZES[idType] || ID_SIZES['passport-us'];
+  const margin = 60, gap = 40;
+  const cols = Math.floor((sheetW - margin * 2 + gap) / (size.w + gap));
+  const rows = Math.floor((sheetH - margin * 2 + gap) / (size.h + gap));
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+    ctx.drawImage(photoCanvas, margin + c * (size.w + gap), margin + r * (size.h + gap), size.w, size.h);
+  }
+  return { canvas: cv, count: cols * rows, w: sheetW, h: sheetH };
+}
+function encodeCanvas(canvas, settings) {
+  const mime = settings.format === 'jpeg' ? 'image/jpeg' : 'image/png';
+  return new Promise((resolve, reject) => canvas.toBlob(
+    blob => blob ? resolve(blob) : reject(new Error('Unable to encode photo')),
+    mime, Number(settings.quality) / 100,
+  ));
 }
 
 async function runIdPhoto() {
-  if (!originalBlob) { toast('Load an image first.', 'err'); return; }
+  if (!originalBlob) { toast(t('ai.loadFirst'), 'err'); return; }
   if (runBtn.disabled) return;
+  if (!ensureServerConsent()) { statusLine.textContent = t('privacy.cancelled'); return; }
+  ++uploadId; // invalidate image decoding started before this run
   const s = getSettings();
   runBtn.disabled = true;
+  document.querySelectorAll('#sideControls input, #sideControls select, #resetBtn').forEach(el => { el.disabled = true; });
   downloadBtn.classList.add('hidden');
-  statusLine.textContent = 'Removing background…';
+  statusLine.textContent = t('ai.removing');
   progressBar.style.width = '20%';
   progressBar.parentElement.setAttribute('aria-valuenow', '20');
   progressBar.parentElement.setAttribute('aria-label', t('a11y.progress', { pct: 20 }));
@@ -287,71 +322,46 @@ async function runIdPhoto() {
   try {
     // Step 1: background removal
     const bitmap = await createImageBitmap(originalBlob);
-    const cutout = await removeBackground(bitmap);
+    let cutout;
+    try { cutout = await removeBackground(bitmap); } finally { bitmap.close?.(); }
     progressBar.style.width = '60%';
     progressBar.parentElement.setAttribute('aria-valuenow', '60');
     progressBar.parentElement.setAttribute('aria-label', t('a11y.progress', { pct: 60 }));
-    statusLine.textContent = 'Compositing ID photo…';
+    statusLine.textContent = t('ai.composing');
 
-    // Show cutout
-    const cutoutPrev = document.getElementById('cutoutPreview');
-    cutoutPrev.innerHTML = '';
-    const ci = document.createElement('img');
-    ci.src = URL.createObjectURL(cutout);
-    ci.style.maxWidth = '100%';
-    cutoutPrev.appendChild(ci);
-    document.getElementById('cutoutDims').textContent = 'Cutout ready';
-    setView('cutout');
+    clearPreviews();
+    showPreview('cutoutPreview', cutout, 'idp.alt.cutout');
+    document.getElementById('cutoutDims').textContent = t('ai.cutoutReady');
 
-    // Step 2: compose onto background
-    const resultDataUrl = await composeIdPhoto(cutout, s.idType, s.bgColor);
-    const resultImg = new Image();
-    resultImg.onload = () => {
-      const cv = document.createElement('canvas');
-      cv.width = resultImg.width; cv.height = resultImg.height;
-      const ctx = cv.getContext('2d');
-      ctx.drawImage(resultImg, 0, 0);
-      resultBlob = null;
-      cv.toBlob((b) => {
-        resultBlob = b;
-        const rPrev = document.getElementById('resultPreview');
-        rPrev.innerHTML = '';
-        const ri = document.createElement('img');
-        ri.src = URL.createObjectURL(b);
-        ri.style.maxWidth = '100%';
-        rPrev.appendChild(ri);
-        document.getElementById('resultDims').textContent = `${resultImg.width}×${resultImg.height} px`;
-        progressBar.style.width = '85%';
-        progressBar.parentElement.setAttribute('aria-valuenow', '85');
-        progressBar.parentElement.setAttribute('aria-label', t('a11y.progress', { pct: 85 }));
-      }, 'image/png', ((Number(s.quality) || 92) / 100));
-    };
-    resultImg.src = resultDataUrl;
+    const resultCanvas = await composeIdPhoto(cutout, s.idType, s.bgColor);
+    if (!resultCanvas) throw new Error('Unable to decode cutout image');
+    resultBlob = await encodeCanvas(resultCanvas, s);
+    showPreview('resultPreview', resultBlob, 'idp.alt.result');
+    const resultSize = ID_SIZES[s.idType] || ID_SIZES['passport-us'];
+    document.getElementById('resultDims').textContent = `${resultSize.w}×${resultSize.h} px`;
 
-    // Step 3: print sheet if requested
+    sheetBlob = null;
     if (s.printSheet) {
-      const sheet = await composePrintSheet(resultDataUrl, s.idType, true);
-      const sPrev = document.getElementById('sheetPreview');
-      sPrev.innerHTML = '';
-      const si = document.createElement('img');
-      si.src = sheet.dataUrl;
-      si.style.maxWidth = '100%';
-      sPrev.appendChild(si);
-      document.getElementById('sheetDims').textContent = `${sheet.count} photos per sheet (${sheet.w}×${sheet.h} px)`;
-      sheetBlob = null;
-      fetch(sheet.dataUrl).then(r => r.blob()).then(b => { sheetBlob = b; });
+      const sheet = composePrintSheet(resultCanvas, s.idType);
+      sheetBlob = await encodeCanvas(sheet.canvas, s);
+      showPreview('sheetPreview', sheetBlob, 'idp.alt.sheet');
+      document.getElementById('sheetDims').textContent = t('ai.sheetDims', { count: sheet.count, w: sheet.w, h: sheet.h });
     }
+    document.querySelector('#viewTabs [data-view="sheet"]').disabled = !s.printSheet;
 
+    document.getElementById('viewTabs').classList.remove('hidden');
     setView('result');
     downloadBtn.classList.remove('hidden');
     downloadBtn.onclick = () => {
-      const blob = s.printSheet && sheetBlob ? sheetBlob : resultBlob;
+      const sheetSelected = currentView === 'sheet' && !!sheetBlob;
+      const blob = sheetSelected ? sheetBlob : resultBlob;
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
-      a.download = `id-photo-${s.idType}.${s.format === 'jpeg' ? 'jpg' : 'png'}`;
+      a.download = `id-photo-${s.idType}${sheetSelected ? '-sheet' : ''}.${s.format === 'jpeg' ? 'jpg' : 'png'}`;
       a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
     };
-    statusLine.textContent = 'ID photo ready';
+    statusLine.textContent = t('ai.idReady');
     progressBar.style.width = '100%';
     progressBar.parentElement.setAttribute('aria-valuenow', '100');
     progressBar.parentElement.setAttribute('aria-label', t('a11y.progress', { pct: 100 }));
@@ -362,18 +372,28 @@ async function runIdPhoto() {
       recordInferMs(ms, 'id-photo');
     }
   } catch (e) {
-    statusLine.textContent = 'Error: ' + e.message;
+    statusLine.textContent = t('ai.error', { msg: e.message });
     console.error(e);
-    toast('ID photo failed: ' + e.message, 'err');
+    toast(t('ai.error', { msg: e.message }), 'err');
   } finally {
     runBtn.disabled = false;
+    document.querySelectorAll('#sideControls input, #sideControls select, #resetBtn').forEach(el => { el.disabled = false; });
   }
 }
 
 runBtn.onclick = runIdPhoto;
 document.getElementById('resetBtn').onclick = () => {
-  // reset handled by reloading defaults on next open
+  store.resetTool(TOOL_ID);
+  for (const [key, value] of Object.entries(defaults)) {
+    const el = document.getElementById('setting-' + key);
+    if (!el) continue;
+    if (el.type === 'checkbox') el.checked = value; else el.value = value;
+  }
+  if (resultBlob) { downloadBtn.classList.add('hidden'); statusLine.textContent = t('ai.settingsChanged'); }
 };
+document.querySelectorAll('#viewTabs button').forEach(button => button.addEventListener('click', () => {
+  if (!button.disabled) setView(button.dataset.view);
+}));
 
 // Keyboard shortcuts
 document.addEventListener('keydown', (e) => {
@@ -385,16 +405,20 @@ document.addEventListener('keydown', (e) => {
 });
 
 // --- Boot ---
+store.loadAll();
 await loadI18n();
+setTheme(store.getGlobal('theme'));
 document.getElementById('langBtn').textContent = document.documentElement.lang === 'bn' ? 'EN' : 'বাং';
 document.getElementById('langBtn').onclick = async () => {
   const next = document.documentElement.lang === 'bn' ? 'en' : 'bn';
-  await setLang(next);
+  store.setGlobal('lang', next);
+  setLang(next);
   location.reload();
 };
 document.getElementById('themeBtn').onclick = async () => {
   const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
-  document.documentElement.dataset.theme = next;
+  setTheme(next);
+  store.setGlobal('theme', next);
 };
 
 await loadRegistry();

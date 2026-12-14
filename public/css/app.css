@@ -10,8 +10,8 @@
   --accent-2: #14b8a6;
   --accent-soft: #0f766e1a;
   --danger: #b42318;
-  --ok: #157f3d;
-  --warn: #b45309;
+  --ok: #126c34;
+  --warn: #974506;
   --radius: 12px;
   --shadow: 0 1px 2px rgb(16 24 40 / 6%), 0 4px 16px rgb(16 24 40 / 6%);
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -35,6 +35,9 @@ html[data-theme='dark'] {
   --accent-soft: #2dd4bf1f;
   --shadow: 0 1px 2px rgb(0 0 0 / 40%), 0 8px 24px rgb(0 0 0 / 30%);
   --warn-bg: #3a2a0c;
+  --ok: #4ade80;
+  --warn: #fbbf24;
+  --danger: #fca5a5;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; }
@@ -55,14 +58,14 @@ header.site {
   backdrop-filter: blur(8px);
   border-bottom: 1px solid var(--border);
 }
-header.site .bar { display: flex; align-items: center; gap: 14px; padding: 12px 0; }
+header.site .bar { display: flex; align-items: center; gap: 14px; padding: 12px 20px; flex-wrap: wrap; }
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 17px; color: var(--text); }
 .brand:hover { text-decoration: none; }
 .brand .logo {
   width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center;
   background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: #fff; font-size: 15px;
 }
-header.site nav { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+header.site nav { margin-left: auto; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 header.site nav a.navlink { padding: 7px 11px; border-radius: 8px; color: var(--muted); font-weight: 500; }
 header.site nav a.navlink:hover { background: var(--panel-2); color: var(--text); text-decoration: none; }
 header.site nav a.navlink.active { color: var(--accent); background: var(--accent-soft); }
@@ -110,6 +113,7 @@ header.site nav a.navlink.active { color: var(--accent); background: var(--accen
   border: 0;
 }
 .iconbtn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+html[data-theme='dark'] .iconbtn.primary { color: #0e1116; }
 .iconbtn.primary:hover { filter: brightness(1.08); }
 .iconbtn.danger { color: var(--danger); }
 
@@ -125,16 +129,16 @@ header.site nav a.navlink.active { color: var(--accent); background: var(--accen
 .pill.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, var(--border)); }
 
 /* tool cards */
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; padding: 26px 0 40px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 16px; padding: 26px 0 40px; }
 .card {
   background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius);
   box-shadow: var(--shadow); padding: 18px; display: flex; flex-direction: column; gap: 10px;
   position: relative;
 }
-.card.disabled { opacity: 0.55; }
+.card.disabled { border-style: dashed; }
 .card .top { display: flex; align-items: flex-start; gap: 12px; }
 .card .icon { font-size: 26px; line-height: 1.1; }
-.card h3 { margin: 0; font-size: 16.5px; }
+.card h2 { margin: 0; font-size: 16.5px; }
 .card .desc { color: var(--muted); font-size: 13.5px; flex: 1; }
 .badge {
   font-size: 11px; font-weight: 600; letter-spacing: .3px; text-transform: uppercase;

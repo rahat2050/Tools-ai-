@@ -29,7 +29,7 @@ console.log(`ok  model assembled + verified (${model.length} bytes)`);
 /* 2 — engine */
 const ort = await import(path.join(ROOT, 'vendor', 'ort.node.min.mjs'));
 ort.env.wasm.wasmPaths = path.join(ROOT, 'v1') + path.sep;
-ort.env.wasm.numThreads = Math.min(4, navigator?.hardwareConcurrency ?? 2);
+ort.env.wasm.numThreads = Math.min(4, globalThis.navigator?.hardwareConcurrency ?? 2);
 const session = await ort.InferenceSession.create(new Uint8Array(model));
 if (session.inputNames[0] !== 'input' || !session.outputNames.includes('output')) {
   console.error('FAIL unexpected model IO names', session.inputNames, session.outputNames);
