@@ -92,7 +92,7 @@ Full findings: `docs/AUDIT.md`. This section is the prioritised work list that c
 | 49 | features | Add a **Convert** tool (PNG ↔ JPEG ↔ WebP ↔ AVIF) and **PDF ↔ image** | Highest search demand in an image toolkit; both are pure canvas work |
 | 50 | quality | Real-browser pixel-test rounded corners + inner border in `border.js` | Settings that silently do nothing |
 | 51 | quality | Use `INFER_TIMEOUT_MS` with `AbortSignal` on request + inference | Hung requests currently hold the WASM queue |
-| 52 | quality | EXIF auto-orient on upload (`createImageBitmap(..., { imageOrientation: 'from-image' })`) | Phone photos come in rotated today |
+| 52 | quality | ✅ EXIF auto-orient on upload (`createImageBitmap(..., { imageOrientation: 'from-image' })`) with a compatibility fallback | Phone photos now preserve their intended orientation when decoded |
 | 53 | arch | Extract the ~12 copy-pasted `toast/setStatus/setProgress/formatBytes/download/loadFile` helpers into one `ui.js` (~13 KB duplicated now) | Every fix currently has to be applied 12 times |
 | 54 | arch | Turn the 12 copy-pasted tool pages into one shell + `tool-page.js` driven by `config/tools.json` | Pages drift (that is how the audit bugs appeared) |
 | 55 | perf | Serve pre-compressed static assets (brotli/gzip) and lazy-load per-tool modules | ~40 % smaller JS on first visit |

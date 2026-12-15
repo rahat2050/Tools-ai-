@@ -3,6 +3,7 @@
 import { ensureServerConsent } from './server-consent.js';
 import { loadI18n, t, setLang, setTheme, pick } from './i18n.js';
 import * as store from './store.js';
+import { decodeImage } from './image-input.js';
 import { getTelemetryEnabled, recordTelemetry, recordInferMs, registerSW } from './store.js';
 
 const TOOL_ID = 'id-photo';
@@ -168,7 +169,7 @@ async function loadFile(file) {
   const id = ++uploadId;
   if (!/^image\/(png|jpeg|webp)$/.test(file.type)) { toast(t('batch.readError'), 'err'); return; }
   try {
-    const bitmap = await createImageBitmap(file);
+    const bitmap = await decodeImage(file);
     const tooBig = bitmap.width * bitmap.height > 40_000_000;
     bitmap.close?.();
     if (id !== uploadId) return;
@@ -321,7 +322,7 @@ async function runIdPhoto() {
 
   try {
     // Step 1: background removal
-    const bitmap = await createImageBitmap(originalBlob);
+    const bitmap = await decodeImage(originalBlob);
     let cutout;
     try { cutout = await removeBackground(bitmap); } finally { bitmap.close?.(); }
     progressBar.style.width = '60%';

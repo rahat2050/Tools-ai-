@@ -3,6 +3,7 @@ import { t, pick, setLang, getLang } from './i18n.js';
 import * as store from './store.js';
 import { renderControls } from './controls.js';
 
+import { decodeImage } from './image-input.js';
 const $ = (sel, root = document) => root.querySelector(sel);
 
 /* Translate the static markup and restore the saved theme. Until now every tool page
@@ -95,7 +96,7 @@ function currentRGBA(bitmap, w, h) {
 }
 
 async function loadFile(file) {
-  const bitmap = await createImageBitmap(file);
+  const bitmap = await decodeImage(file);
   state.bitmap = bitmap;
   const w = bitmap.width;
   const h = bitmap.height;
