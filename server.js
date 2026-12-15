@@ -8,7 +8,9 @@
  *   GET  /api/health              service + engine status
  *   GET  /api/tools               tool registry (server-side config)
  *   GET  /v1/isnet-small.onnx     3-part model assembled + sha256-verified
+ *   GET  /v1/yunet.onnx, /v1/lpd_yunet.onnx  checksum-verified privacy detector models
  *   POST /api/infer/remove-bg     raw RGBA bytes -> uint16 saliency mask (see X-Mask-* headers)
+ *   POST /api/infer/face-blur     raw RGBA or PNG -> bounded, blurred PNG with X-Blur-* counts
  *                                 also: image/png body, or JSON {"url": "https://…"}
  *   POST /api/infer/remove-bg/batch  JSON {"items":[{"url"|"png"}]} -> ZIP of cutouts
  *   POST /api/fetch-image         JSON {"url": "https://…"} -> image bytes (SSRF-guarded)
@@ -141,6 +143,10 @@ let modelBuffer = null;
 let modelMeta = null;
 let upscaleBuffer = null;
 let upscaleMeta = null;
+let faceBuffer = null;
+let faceMeta = null;
+let plateBuffer = null;
+let plateMeta = null;
 
 async function getModel() {
   if (modelBuffer) return modelBuffer;
@@ -189,11 +195,49 @@ async function getUpscaleModel() {
   return upscaleBuffer;
 }
 
+/** Load a checked-in privacy detector model and verify it before use. */
+async function getPrivacyModel(id, label) {
+  const meta = manifest.models[id];
+  if (!meta || !meta.file || !Number.isInteger(meta.size) || !/^[a-f0-9]{64}$/.test(meta.sha256)) {
+    throw Object.assign(new Error(`${label} model manifest is invalid`), { code: 500 });
+  }
+  const buf = await readFile(path.join(V1_DIR, meta.file));
+  const hash = crypto.createHash('sha256').update(buf).digest('hex');
+  if (hash !== meta.sha256 || buf.length !== meta.size) {
+    throw Object.assign(new Error(`${label} model checksum mismatch`), { code: 500 });
+  }
+  return { buf, meta: { source: 'file', bytes: buf.length, sha256: hash } };
+}
+
+async function getFaceModel() {
+  if (!faceBuffer) {
+    const loaded = await getPrivacyModel('yunet', 'face');
+    faceBuffer = loaded.buf;
+    faceMeta = loaded.meta;
+    console.log(`[tools-ai] face model loaded (${faceBuffer.length} bytes, sha256=${faceMeta.sha256.slice(0, 16)})`);
+  }
+  return faceBuffer;
+}
+
+async function getPlateModel() {
+  if (!plateBuffer) {
+    const loaded = await getPrivacyModel('lpd-yunet', 'plate');
+    plateBuffer = loaded.buf;
+    plateMeta = loaded.meta;
+    console.log(`[tools-ai] plate model loaded (${plateBuffer.length} bytes, sha256=${plateMeta.sha256.slice(0, 16)})`);
+  }
+  return plateBuffer;
+}
+
 /* ------------------------------------------------------- ORT node engine */
 let ortSessionPromise = null;
 let ortUpscaleSessionPromise = null;
+let ortFaceSessionPromise = null;
+let ortPlateSessionPromise = null;
 let engineInfo = { loaded: false };
 let upscaleEngineInfo = { loaded: false };
+let faceEngineInfo = { loaded: false };
+let plateEngineInfo = { loaded: false };
 
 async function getEngine() {
   if (!ortSessionPromise) {
@@ -251,6 +295,38 @@ async function getUpscaleEngine() {
     });
   }
   return ortUpscaleSessionPromise;
+}
+
+async function getPrivacyEngine(kind) {
+  const isFace = kind === 'face';
+  const promise = isFace ? ortFaceSessionPromise : ortPlateSessionPromise;
+  if (promise) return promise;
+  const next = (async () => {
+    const t0 = Date.now();
+    const ort = await import('./vendor/ort.node.min.mjs');
+    const threads = Number(process.env.THREADS || Math.min(4, os.cpus().length));
+    ort.env.wasm.wasmPaths = V1_DIR + path.sep;
+    ort.env.wasm.numThreads = Math.max(1, threads);
+    const bytes = await (isFace ? getFaceModel() : getPlateModel());
+    const session = await ort.InferenceSession.create(new Uint8Array(bytes));
+    const info = {
+      loaded: true,
+      ort: '1.31.1',
+      backend: 'wasm',
+      threads: Math.max(1, threads),
+      inputNames: session.inputNames,
+      outputNames: session.outputNames,
+      loadMs: Date.now() - t0,
+    };
+    if (isFace) faceEngineInfo = info; else plateEngineInfo = info;
+    console.log(`[tools-ai] ${kind} ORT engine ready in ${info.loadMs}ms (threads=${info.threads})`);
+    return { ort, session };
+  })().catch((err) => {
+    if (isFace) ortFaceSessionPromise = null; else ortPlateSessionPromise = null;
+    throw err;
+  });
+  if (isFace) ortFaceSessionPromise = next; else ortPlateSessionPromise = next;
+  return next;
 }
 
 /* serialize inferences so concurrent requests cannot OOM the WASM heap */
@@ -368,6 +444,282 @@ function rgbaToInput(rgba, w, h) {
     }
   }
   return data;
+}
+
+/** Convert RGBA pixels to the BGR, 0..255 planar input expected by YuNet. */
+function rgbaToBgrInput(rgba, w, h, targetW, targetH, fit) {
+  const data = new Float32Array(3 * targetW * targetH);
+  const scale = fit ? Math.min(1, targetW / w, targetH / h) : 1;
+  const drawW = fit ? Math.max(1, Math.round(w * scale)) : targetW;
+  const drawH = fit ? Math.max(1, Math.round(h * scale)) : targetH;
+  for (let y = 0; y < drawH; y++) {
+    const sy = Math.min(h - 1, Math.max(0, ((y + 0.5) * h) / drawH - 0.5));
+    const y0 = Math.floor(sy);
+    const y1 = Math.min(h - 1, y0 + 1);
+    const fy = sy - y0;
+    for (let x = 0; x < drawW; x++) {
+      const sx = Math.min(w - 1, Math.max(0, ((x + 0.5) * w) / drawW - 0.5));
+      const x0 = Math.floor(sx);
+      const x1 = Math.min(w - 1, x0 + 1);
+      const fx = sx - x0;
+      const i00 = (y0 * w + x0) * 4;
+      const i10 = (y0 * w + x1) * 4;
+      const i01 = (y1 * w + x0) * 4;
+      const i11 = (y1 * w + x1) * 4;
+      const di = y * targetW + x;
+      const r = ((rgba[i00] * (1 - fx) + rgba[i10] * fx) * (1 - fy)) + ((rgba[i01] * (1 - fx) + rgba[i11] * fx) * fy);
+      const g = ((rgba[i00 + 1] * (1 - fx) + rgba[i10 + 1] * fx) * (1 - fy)) + ((rgba[i01 + 1] * (1 - fx) + rgba[i11 + 1] * fx) * fy);
+      const b = ((rgba[i00 + 2] * (1 - fx) + rgba[i10 + 2] * fx) * (1 - fy)) + ((rgba[i01 + 2] * (1 - fx) + rgba[i11 + 2] * fx) * fy);
+      data[di] = b;
+      data[targetW * targetH + di] = g;
+      data[2 * targetW * targetH + di] = r;
+    }
+  }
+  return { data, scale, drawW, drawH };
+}
+
+function clamp01(value) {
+  return Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 0;
+}
+
+function regionIoU(a, b) {
+  const x1 = Math.max(a.x, b.x);
+  const y1 = Math.max(a.y, b.y);
+  const x2 = Math.min(a.x + a.w, b.x + b.w);
+  const y2 = Math.min(a.y + a.h, b.y + b.h);
+  const intersection = Math.max(0, x2 - x1) * Math.max(0, y2 - y1);
+  const union = a.w * a.h + b.w * b.h - intersection;
+  return union > 0 ? intersection / union : 0;
+}
+
+function suppressRegions(regions, threshold, limit = 100) {
+  const order = regions.map((_, index) => index).sort((a, b) => regions[b].score - regions[a].score);
+  const kept = [];
+  for (const index of order) {
+    if (kept.some(other => regionIoU(regions[index], regions[other]) > threshold)) continue;
+    kept.push(index);
+    if (kept.length >= limit) break;
+  }
+  return kept.map(index => regions[index]);
+}
+
+function faceRegionsFromOutputs(outputs, inputW, inputH, drawW, drawH, scale, threshold = 0.6) {
+  const regions = [];
+  for (const stride of [8, 16, 32]) {
+    const cols = inputW / stride;
+    const rows = inputH / stride;
+    const cls = outputs[`cls_${stride}`]?.data;
+    const obj = outputs[`obj_${stride}`]?.data;
+    const bbox = outputs[`bbox_${stride}`]?.data;
+    if (!cls || !obj || !bbox) continue;
+    for (let index = 0; index < rows * cols; index++) {
+      const score = Math.sqrt(clamp01(cls[index]) * clamp01(obj[index]));
+      if (score < threshold) continue;
+      const col = index % cols;
+      const row = Math.floor(index / cols);
+      const cx = (col + bbox[index * 4]) * stride;
+      const cy = (row + bbox[index * 4 + 1]) * stride;
+      const bw = Math.exp(bbox[index * 4 + 2]) * stride;
+      const bh = Math.exp(bbox[index * 4 + 3]) * stride;
+      const x1 = Math.max(0, Math.min(drawW, cx - bw / 2));
+      const y1 = Math.max(0, Math.min(drawH, cy - bh / 2));
+      const x2 = Math.max(0, Math.min(drawW, cx + bw / 2));
+      const y2 = Math.max(0, Math.min(drawH, cy + bh / 2));
+      if (x2 - x1 <= 2 || y2 - y1 <= 2) continue;
+      regions.push({ type: 'face', x: x1 / scale, y: y1 / scale, w: (x2 - x1) / scale, h: (y2 - y1) / scale, score });
+    }
+  }
+  return suppressRegions(regions, 0.3);
+}
+
+const platePriors = (() => {
+  const width = 320;
+  const height = 240;
+  const minSizes = [[10, 16, 24], [32, 48], [64, 96], [128, 192, 256]];
+  const steps = [8, 16, 32, 64];
+  const featureMaps = [[30, 40], [15, 20], [7, 10], [3, 5]];
+  const priors = [];
+  for (let k = 0; k < featureMaps.length; k++) {
+    const [rows, cols] = featureMaps[k];
+    for (let row = 0; row < rows; row++) {
+      for (let col = 0; col < cols; col++) {
+        for (const minSize of minSizes[k]) {
+          priors.push({
+            cx: (col + 0.5) * steps[k] / width,
+            cy: (row + 0.5) * steps[k] / height,
+            sx: minSize / width,
+            sy: minSize / height,
+          });
+        }
+      }
+    }
+  }
+  return priors;
+})();
+
+function plateRegionsFromOutputs(outputs, originalW, originalH, threshold = 0.8) {
+  const loc = outputs.loc?.data;
+  const conf = outputs.conf?.data;
+  const iou = outputs.iou?.data;
+  if (!loc || !conf || !iou || loc.length < platePriors.length * 14) return [];
+  const regions = [];
+  for (let index = 0; index < platePriors.length; index++) {
+    const score = Math.sqrt(clamp01(conf[index * 2 + 1]) * clamp01(iou[index]));
+    if (score < threshold) continue;
+    const prior = platePriors[index];
+    const base = index * 14;
+    const points = [];
+    for (const offset of [4, 6, 10, 12]) {
+      points.push({
+        x: (prior.cx + loc[base + offset] * 0.1 * prior.sx) * originalW,
+        y: (prior.cy + loc[base + offset + 1] * 0.1 * prior.sy) * originalH,
+      });
+    }
+    const xs = points.map(point => point.x);
+    const ys = points.map(point => point.y);
+    const x = Math.max(0, Math.min(originalW, Math.min(...xs)));
+    const y = Math.max(0, Math.min(originalH, Math.min(...ys)));
+    const x2 = Math.max(0, Math.min(originalW, Math.max(...xs)));
+    const y2 = Math.max(0, Math.min(originalH, Math.max(...ys)));
+    if (x2 - x <= 2 || y2 - y <= 2) continue;
+    regions.push({ type: 'plate', x, y, w: x2 - x, h: y2 - y, score });
+  }
+  return suppressRegions(regions, 0.3, 750);
+}
+
+/** Plan a bounded overlapping grid so small plates are not resized below detector scale. */
+function plateTilePlan(w, h) {
+  const columns = Math.min(4, Math.max(1, Math.ceil(w / 640)));
+  const rows = Math.min(4, Math.max(1, Math.ceil(h / 480)));
+  const baseW = Math.ceil(w / columns);
+  const baseH = Math.ceil(h / rows);
+  const overlapX = Math.max(8, Math.round(baseW * 0.2));
+  const overlapY = Math.max(8, Math.round(baseH * 0.2));
+  const tiles = [];
+  for (let row = 0; row < rows; row++) {
+    for (let column = 0; column < columns; column++) {
+      const x = Math.max(0, column * baseW - (column ? overlapX : 0));
+      const y = Math.max(0, row * baseH - (row ? overlapY : 0));
+      const x2 = Math.min(w, (column + 1) * baseW + (column + 1 < columns ? overlapX : 0));
+      const y2 = Math.min(h, (row + 1) * baseH + (row + 1 < rows ? overlapY : 0));
+      tiles.push({ x, y, w: x2 - x, h: y2 - y });
+    }
+  }
+  return tiles;
+}
+
+function cropRGBA(rgba, w, h, tile) {
+  const output = Buffer.alloc(tile.w * tile.h * 4);
+  for (let row = 0; row < tile.h; row++) {
+    const sourceStart = ((tile.y + row) * w + tile.x) * 4;
+    const targetStart = row * tile.w * 4;
+    rgba.copy(output, targetStart, sourceStart, sourceStart + tile.w * 4);
+  }
+  return output;
+}
+
+async function runPrivacyDetector(kind, rgba, w, h, threshold, signal) {
+  return queueInfer(async () => {
+    signal?.throwIfAborted();
+    const { ort, session } = await getPrivacyEngine(kind);
+    signal?.throwIfAborted();
+    if (kind === 'face') {
+      const input = rgbaToBgrInput(rgba, w, h, 640, 640, true);
+      const tensor = new ort.Tensor('float32', input.data, [1, 3, 640, 640]);
+      try {
+        const output = await session.run({ input: tensor });
+        signal?.throwIfAborted();
+        return faceRegionsFromOutputs(output, 640, 640, input.drawW, input.drawH, input.scale, threshold);
+      } finally {
+        tensor.dispose?.();
+      }
+    }
+
+    const regions = [];
+    for (const tile of plateTilePlan(w, h)) {
+      signal?.throwIfAborted();
+      const tileRGBA = cropRGBA(rgba, w, h, tile);
+      const input = rgbaToBgrInput(tileRGBA, tile.w, tile.h, 320, 240, false);
+      const tensor = new ort.Tensor('float32', input.data, [1, 3, 240, 320]);
+      try {
+        const output = await session.run({ input: tensor });
+        for (const region of plateRegionsFromOutputs(output, tile.w, tile.h, threshold)) {
+          regions.push({ ...region, x: region.x + tile.x, y: region.y + tile.y });
+        }
+      } finally {
+        tensor.dispose?.();
+      }
+    }
+    return suppressRegions(regions, 0.3, 750);
+  });
+}
+
+/** Detect privacy regions using the checked-in YuNet face and plate models. */
+async function detectPrivacyRegions(rgba, w, h, settings, signal) {
+  const regions = [];
+  if (settings.faces) regions.push(...await runPrivacyDetector('face', rgba, w, h, settings.faceThreshold, signal));
+  if (settings.plates) regions.push(...await runPrivacyDetector('plate', rgba, w, h, settings.plateThreshold, signal));
+  return regions;
+}
+
+/** Blur each detector rectangle with a separable box blur while preserving alpha. */
+function blurPrivacyRegions(rgba, w, h, regions, strength) {
+  const output = Buffer.from(rgba);
+  const radius = Math.max(2, Math.min(48, Math.round(strength * 0.65)));
+  for (const region of regions) {
+    const marginX = Math.round(region.w * (region.type === 'face' ? 0.14 : 0.08));
+    const marginY = Math.round(region.h * (region.type === 'face' ? 0.16 : 0.12));
+    const x0 = Math.max(0, Math.floor(region.x - marginX));
+    const y0 = Math.max(0, Math.floor(region.y - marginY));
+    const x1 = Math.min(w, Math.ceil(region.x + region.w + marginX));
+    const y1 = Math.min(h, Math.ceil(region.y + region.h + marginY));
+    if (x1 - x0 < 2 || y1 - y0 < 2) continue;
+    const rw = x1 - x0;
+    const rh = y1 - y0;
+    const source = Buffer.from(output);
+    const horizontal = new Uint8Array(rw * rh * 4);
+    const vertical = new Uint8Array(rw * rh * 4);
+    for (let y = y0; y < y1; y++) {
+      const sums = [0, 0, 0, 0];
+      for (let x = x0 - radius; x <= x0 + radius; x++) {
+        const sx = Math.max(x0, Math.min(x1 - 1, x));
+        const index = (y * w + sx) * 4;
+        for (let c = 0; c < 4; c++) sums[c] += source[index + c];
+      }
+      for (let x = x0; x < x1; x++) {
+        const di = ((y - y0) * rw + x - x0) * 4;
+        for (let c = 0; c < 4; c++) horizontal[di + c] = Math.round(sums[c] / (radius * 2 + 1));
+        const removeX = Math.max(x0, Math.min(x1 - 1, x - radius));
+        const addX = Math.max(x0, Math.min(x1 - 1, x + radius + 1));
+        const removeIndex = (y * w + removeX) * 4;
+        const addIndex = (y * w + addX) * 4;
+        for (let c = 0; c < 4; c++) sums[c] += source[addIndex + c] - source[removeIndex + c];
+      }
+    }
+    for (let x = x0; x < x1; x++) {
+      const sums = [0, 0, 0, 0];
+      for (let y = y0 - radius; y <= y0 + radius; y++) {
+        const sy = Math.max(y0, Math.min(y1 - 1, y));
+        const index = ((sy - y0) * rw + x - x0) * 4;
+        for (let c = 0; c < 4; c++) sums[c] += horizontal[index + c];
+      }
+      for (let y = y0; y < y1; y++) {
+        const di = ((y - y0) * rw + x - x0) * 4;
+        const outIndex = (y * w + x) * 4;
+        for (let c = 0; c < 4; c++) vertical[di + c] = Math.round(sums[c] / (radius * 2 + 1));
+        for (let c = 0; c < 3; c++) output[outIndex + c] = vertical[di + c];
+        // Privacy blur must not change transparency semantics. Blur colour only;
+        // restore the exact source alpha for every affected pixel.
+        output[outIndex + 3] = rgba[outIndex + 3];
+        const removeY = Math.max(y0, Math.min(y1 - 1, y - radius));
+        const addY = Math.max(y0, Math.min(y1 - 1, y + radius + 1));
+        const removeIndex = ((removeY - y0) * rw + x - x0) * 4;
+        const addIndex = ((addY - y0) * rw + x - x0) * 4;
+        for (let c = 0; c < 4; c++) sums[c] += horizontal[addIndex + c] - horizontal[removeIndex + c];
+      }
+    }
+  }
+  return output;
 }
 
 /* ------------------------------------------------------- pure-JS PNG decode */
@@ -2019,12 +2371,67 @@ async function handleUpscale(req, res, url, work) {
 }
 
 /**
- * POST /api/infer/face-blur — planned, not yet implemented.
+ * POST /api/infer/face-blur — detect and blur faces and, when requested, plates.
+ * Accepts image/png or raw RGBA bytes with ?w=&h=. Models stay on the server;
+ * callers must explicitly opt in before sending a private image.
  */
-async function handleFaceBlur(req, res) {
-  return sendJSON(res, 501, {
-    error: 'Face and plate detection is not implemented yet. Adding a model file alone will not enable this tool.',
+async function handleFaceBlur(req, res, url, work) {
+  const ctype = String(req.headers['content-type'] || '').split(';')[0].trim();
+  let w;
+  let h;
+  let rgba;
+  if (ctype === 'image/png') {
+    const body = await readBody(req, ABSOLUTE_LIMIT * 4 + 1024 * 1024);
+    const decoded = decodePNG(body);
+    w = decoded.w;
+    h = decoded.h;
+    rgba = decoded.rgba;
+  } else if (ctype === 'application/octet-stream') {
+    w = Number(url.searchParams.get('w'));
+    h = Number(url.searchParams.get('h'));
+    if (!Number.isInteger(w) || !Number.isInteger(h) || w <= 0 || h <= 0 || w * h > ABSOLUTE_LIMIT) {
+      return sendJSON(res, 400, { error: `valid ?w=&h= required (max ${ABSOLUTE_LIMIT} px)` });
+    }
+    rgba = await readBody(req, w * h * 4 + 1024);
+    if (rgba.length !== w * h * 4) return sendJSON(res, 400, { error: `expected ${w * h * 4} bytes of RGBA, got ${rgba.length}` });
+  } else {
+    return sendJSON(res, 400, { error: 'POST image/png or raw RGBA application/octet-stream with ?w=&h=' });
+  }
+
+  const num = (value, fallback, low, high) => {
+    const n = Number(value);
+    return Number.isFinite(n) ? Math.min(high, Math.max(low, n)) : fallback;
+  };
+  const settings = {
+    faces: url.searchParams.get('faces') !== '0',
+    plates: url.searchParams.get('plates') === '1',
+    blurStrength: num(url.searchParams.get('blur'), 25, 5, 100),
+    faceThreshold: num(url.searchParams.get('faceThreshold'), 0.6, 0.3, 0.95),
+    plateThreshold: num(url.searchParams.get('plateThreshold'), 0.8, 0.5, 0.99),
+  };
+  if (!settings.faces && !settings.plates) return sendJSON(res, 400, { error: 'enable face or plate detection' });
+
+  const t0 = Date.now();
+  work.signal.throwIfAborted();
+  const regions = await work.run(detectPrivacyRegions(rgba, w, h, settings, work.signal));
+  work.signal.throwIfAborted();
+  const output = blurPrivacyRegions(rgba, w, h, regions, settings.blurStrength);
+  const png = encodePNG(w, h, output);
+  const ms = Date.now() - t0;
+  stats.inferRequests += 1;
+  stats.inferMsTotal += ms;
+  console.log(`[tools-ai] face-blur ${w}x${h}: ${regions.length} region(s) in ${ms}ms`);
+  securityHeaders(res);
+  res.writeHead(200, {
+    'Content-Type': 'image/png',
+    'Content-Length': png.length,
+    'X-Blur-Regions': String(regions.length),
+    'X-Blur-Faces': String(regions.filter(region => region.type === 'face').length),
+    'X-Blur-Plates': String(regions.filter(region => region.type === 'plate').length),
+    'X-Infer-Ms': String(ms),
+    'Cache-Control': 'no-store',
   });
+  res.end(png);
 }
 
 /**
@@ -2243,8 +2650,12 @@ const server = http.createServer(async (req, res) => {
           isolation: { crossOriginIsolatedHint: true },
           engine: engineInfo,
           upscaleEngine: upscaleEngineInfo,
+          faceEngine: faceEngineInfo,
+          plateEngine: plateEngineInfo,
           model: modelMeta ? { ...modelMeta, cached: true } : { cached: false },
           upscaleModel: upscaleMeta ? { ...upscaleMeta, cached: true } : { cached: false },
+          faceModel: faceMeta ? { ...faceMeta, cached: true } : { cached: false },
+          plateModel: plateMeta ? { ...plateMeta, cached: true } : { cached: false },
           stats,
         });
       }
@@ -2285,6 +2696,21 @@ const server = http.createServer(async (req, res) => {
         if (req.method === 'HEAD') return res.end();
         return res.end(buf);
       }
+      if (pathname === '/v1/yunet.onnx' || pathname === '/v1/lpd_yunet.onnx') {
+        const isFace = pathname === '/v1/yunet.onnx';
+        const id = isFace ? 'yunet' : 'lpd-yunet';
+        const buf = isFace ? await getFaceModel() : await getPlateModel();
+        stats.modelServed += 1;
+        securityHeaders(res);
+        res.writeHead(200, {
+          'Content-Type': 'application/octet-stream',
+          'Content-Length': buf.length,
+          'Cache-Control': 'public, max-age=604800, immutable',
+          ETag: `W/\"${manifest.models[id].sha256.slice(0, 16)}\"`,
+        });
+        if (req.method === 'HEAD') return res.end();
+        return res.end(buf);
+      }
     }
     if (req.method === 'POST' && pathname === '/api/infer/remove-bg') {
       return await withInferenceSlot(req, res, work => handleInfer(req, res, url, work));
@@ -2293,7 +2719,7 @@ const server = http.createServer(async (req, res) => {
       return await withInferenceSlot(req, res, work => handleUpscale(req, res, url, work));
     }
     if (req.method === 'POST' && pathname === '/api/infer/face-blur') {
-      return await handleFaceBlur(req, res, url);
+      return await withInferenceSlot(req, res, work => handleFaceBlur(req, res, url, work));
     }
     if (req.method === 'POST' && pathname === '/api/infer/remove-bg/batch') {
       return await withInferenceSlot(req, res, work => handleBatch(req, res, work));
@@ -2392,7 +2818,21 @@ const server = http.createServer(async (req, res) => {
 });
 
 /* pure helpers exported for tests (importing this module does not start the server) */
-export { decodePNG, decodeJPEG, encodePNG, decodeImageByMagic, compositeRGBA, maskDimensions, tileInfer, isPrivateIP, fetchImageBytes };
+export {
+  decodePNG,
+  decodeJPEG,
+  encodePNG,
+  decodeImageByMagic,
+  compositeRGBA,
+  maskDimensions,
+  tileInfer,
+  isPrivateIP,
+  fetchImageBytes,
+  faceRegionsFromOutputs,
+  plateRegionsFromOutputs,
+  suppressRegions,
+  blurPrivacyRegions,
+};
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {

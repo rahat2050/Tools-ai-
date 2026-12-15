@@ -43,7 +43,7 @@ Status legend: ✅ shipped · 🚧 in progress / next · ⏳ later. Historical e
 | # | Area | Improvement | Why it matters |
 |---|------|-------------|----------------|
 | 21 | features | ✅ ID Photo Maker (uses Background Remover cutout + plain background compositing) | Passport/ID ratios on plain background, print-sheet layout. |
-| 21b | features | ⏳ Face / Plate Blur | Planned, disabled; requires implementation and validation of face and plate detectors, not just a model file. |
+| 21b | features | 🚧 Face / Plate Blur (quality-gated) | YuNet face/plate inference, consent-gated raw-RGBA upload, bounded blur output, model checksums, and API regression coverage exist, but the UI remains disabled: the plate model missed representative non-Chinese fixtures and is not safe to present as general privacy protection. |
 | 27 | features | ✅ Image Compressor (100% client-side, no model needed) | Canvas-based JPEG/WebP compression with quality slider, max-dimension resize, before/after size comparison. Works immediately without any model. |
 | 28 | features | ✅ Grayscale Converter (100% client-side, no model needed) | Canvas-based grayscale conversion with luminance/average/desaturation/channel modes, invert toggle, format/quality/max-dim settings. |
 | 29 | features | ✅ Rotate / Flip (100% client-side, no model needed) | Canvas-based rotation (0°/90°/180°/270°) and horizontal/vertical flipping with format/quality settings. |
@@ -88,8 +88,8 @@ Full findings: `docs/AUDIT.md`. This section is the prioritised work list that c
 
 | # | Area | Idea | Why |
 |---|------|------|-----|
-| 48 | features | Finish Face / Plate Blur (ship `yunet.onnx` + wire `handleFaceBlur`) and validate detection; the tool is disabled until then | A product promise that cannot work today |
-| 49 | features | Add a **Convert** tool (PNG ↔ JPEG ↔ WebP ↔ AVIF) and **PDF ↔ image** | Highest search demand in an image toolkit; both are pure canvas work |
+| 48 | quality | 🚧 Complete Face / Plate Blur quality gate before enabling the page | The server path is implemented and tested, but the checked-in LPD-YuNet model missed German fixtures in validation; a broader detector or explicitly scoped deployment plus independent review is required before advertising privacy coverage. |
+| 49 | scope | ⛔ Intentionally excluded: Convert/tool-15 and PDF ↔ image | The original 14-tool product scope is preserved; do not restore a converter or PDF conversion. |
 | 50 | quality | Real-browser pixel-test rounded corners + inner border in `border.js` | Settings that silently do nothing |
 | 51 | quality | Use `INFER_TIMEOUT_MS` with `AbortSignal` on request + inference | Hung requests currently hold the WASM queue |
 | 52 | quality | ✅ EXIF auto-orient on upload (`createImageBitmap(..., { imageOrientation: 'from-image' })`) with a compatibility fallback | Phone photos now preserve their intended orientation when decoded |

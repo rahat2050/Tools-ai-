@@ -84,3 +84,37 @@ for (const tool of ['id-photo', 'upscale']) {
     }
   });
 }
+
+test('face-blur stays fail-closed while detector quality review is pending', async () => {
+  const html = readFileSync(new NodeURL('../public/tools/face-blur.html', import.meta.url), 'utf8');
+  const dom = new JSDOM(html, { url: 'http://localhost/tools/face-blur.html' });
+  const win = dom.window;
+  const originals = new Map();
+  const set = (key, value) => {
+    if (!originals.has(key)) originals.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
+    Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
+  };
+  try {
+    for (const key of ['window', 'document', 'location', 'localStorage', 'navigator', 'HTMLElement', 'Element', 'Event', 'CustomEvent', 'MutationObserver']) set(key, key === 'window' ? win : win[key]);
+    const requests = [];
+    set('fetch', async (url, options = {}) => {
+      if (url === '/api/tools') return { ok: true, json: async () => registry };
+      requests.push({ url: String(url), ...options });
+      throw new Error('unexpected request from a planned tool');
+    });
+    await import(new NodeURL('../public/js/face-blur.js?aiwork-planned', import.meta.url));
+    await delay(25);
+    assert.equal(document.getElementById('fileInput').disabled, true);
+    assert.equal(document.getElementById('runBtn').disabled, true);
+    assert.equal(document.getElementById('dropzone').getAttribute('aria-disabled'), 'true');
+    assert.equal(document.getElementById('modelNotice').classList.contains('hidden'), false);
+    document.getElementById('runBtn').click();
+    await delay(25);
+    assert.equal(requests.length, 0, 'planned privacy tool must not upload');
+  } finally {
+    dom.window.close();
+    for (const [key, descriptor] of originals) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor); else delete globalThis[key];
+    }
+  }
+});

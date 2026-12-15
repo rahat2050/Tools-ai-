@@ -3,7 +3,7 @@
 Private-first image tools served by a **zero-dependency Node server**. Fourteen tools — background
 removal (quantized **ISNet-small**), ID photos, **ESPCN 4× upscaling**, compressor, grayscale,
 rotate/flip, resize, crop, colour adjust, filters, text overlay, border/frame, metadata reader and a
-Face/Plate Blur page (planned and disabled; detector implementation and validation are incomplete) — plus ten of them run **entirely in the browser**.
+Face/Plate Blur page with a server-side YuNet prototype kept **quality-gated and disabled** — plus ten of them run **entirely in the browser**.
 
 Inference runs **in your browser** when the environment allows it (cross-origin isolated), and **on
 the server** through the same verified model when it does not. For background removal you can choose the mode; Auto may fall back to the server. Before the first server image upload in a tab, the app asks for consent. Alpha matting requires explicit Server mode; it is not implemented in local WASM mode.
@@ -24,7 +24,7 @@ Requires Node ≥ 18. No npm install — the server has zero dependencies. Test 
 | Batch | queue up to 12 images, sequential processing, per-item status, one-click ZIP download (browser) or one ZIP from the API |
 | API | see the endpoint table below |
 
-Settings live in `localStorage` only. ID Photo and Upscaler send images to the server; Background Remover sends an image when server mode or server fallback is used. Client-side tools process images in the browser.
+Settings live in `localStorage` only. ID Photo and Upscaler send images to the server and ask for explicit consent before upload. The Face/Plate Blur prototype is quality-gated, so its page does not accept or upload images. Background Remover sends an image when server mode or server fallback is used. Client-side tools process images in the browser.
 
 ## Layout
 
@@ -47,16 +47,18 @@ private, browser-only Recent work cards with small thumbnails (never the origina
 The shared Job Center also keeps active progress, batch item counts, completed runs,
 partial failures, interrupted work, and dismiss/reopen state in a local status list;
 only job metadata is stored in `localStorage`, never image files or output blobs.
+The registry intentionally remains the original 14 tools; no temporary converter/tool-15 or PDF conversion is included.
 Mobile tool actions use touch-sized controls, compact upload areas, responsive view tabs,
 and a single-column fallback on narrow screens without changing tool processing behavior.
 Image decoding requests embedded EXIF orientation through one shared helper, with a
 compatibility fallback for older browsers.
 
-v1/                      versioned assets: isnet-small.onnx split in 3 parts, espcn_x4.onnx, ORT WASM, manifest.json
+v1/                      versioned assets: ISNet parts, ESPCN, YuNet face/plate detectors, ORT WASM, manifest and model licenses
 vendor/                  onnxruntime-web node entry + ort-common used by the server-side engine
 scripts/                 smoke test, registry invariants, page-boot harness
-docs/AUDIT.md            2026-12 full site audit (every duplicate, gap and bug found)
+docs/AUDIT.md            2026-12 historical full site audit (every duplicate, gap and bug found)
 docs/IMPROVEMENTS.md     the service improvement roadmap
+docs/PRIVACY-MODEL-VALIDATION.md  Face / Plate Blur provenance, fixture results and release gate
 ```
 
 ## API
@@ -67,8 +69,10 @@ docs/IMPROVEMENTS.md     the service improvement roadmap
 | GET | `/api/tools` | — | tool registry (config/tools.json + registered plugins) |
 | GET | `/v1/isnet-small.onnx` | — | 3-part model assembled + sha256-verified (42 MB) |
 | GET | `/v1/espcn_x4.onnx` | — | ESPCN ×4 super-resolution model (274 KB) |
+| GET | `/v1/yunet.onnx`, `/v1/lpd_yunet.onnx` | — | checksum-verified prototype detector assets; provenance/licensing and validation notes in `v1/MODEL-LICENSES.md` and `docs/PRIVACY-MODEL-VALIDATION.md` |
 | POST | `/api/infer/remove-bg?w=&h=` | raw RGBA bytes, `image/png`, or JSON `{"url"}` | uint16 mask (dimensions in `X-Mask-Width/Height`; normally 1024×1024, native dimensions for tiled images), or PNG with matting/decontamination |
 | POST | `/api/infer/upscale` | `image/png` or JSON `{"url"}` | PNG upscaled 4× (`X-Upscale-Width/Height` headers) |
+| POST | `/api/infer/face-blur?w=&h=&faces=&plates=&blur=` | raw RGBA bytes or `image/png`; validation route only while the registry page is quality-gated | PNG with detector counts in `X-Blur-*` headers; no-store response |
 | POST | `/api/infer/remove-bg/batch` | JSON `{"items":[{"url"\|"png"}]}` | ZIP of RGBA PNG cutouts + `errors.json` |
 | POST | `/api/fetch-image` | JSON `{"url"}` | image bytes (SSRF-guarded) |
 | GET/POST/DELETE | `/api/plugins`, `/api/plugins/register`, `/api/plugins/<id>` | plugin definition | plugin registry (persisted in `.cache/plugins.json`) |

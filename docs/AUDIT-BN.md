@@ -1,6 +1,6 @@
-# Tools AI — সম্পূর্ণ অডিট রিপোর্ট (১১ ডিসেম্বর ২০২৬)
+# Tools AI — সম্পূর্ণ অডিট রিপোর্ট (ঐতিহাসিক snapshot, ১১ ডিসেম্বর ২০২৬)
 
-> ঐতিহাসিক প্রতিবেদন: নিচের অবস্থা ও দাবি বর্তমান বাস্তবতা নাও বোঝাতে পারে। সর্বশেষ যাচাই ও সীমাবদ্ধতা দেখুন `IMPLEMENTATION-PROGRESS-BN.md` এবং `WEBSITE-REVIEW-BN-2026-12-12.md`। বিশেষত Face/Plate Blur শুধু মডেল ফাইল যোগ করলেই চালু হয় না।
+> **বর্তমান অবস্থা (১৪ ডিসেম্বর ২০২৬):** Face/Plate Blur-এর checksum-verified server prototype ও API/UI regression test আছে, কিন্তু registry-তে `planned` এবং public UI বন্ধ। LPD-YuNet representative German plate fixture-এ ৩টির ৩টিই miss করেছে; তাই এটি সাধারণ privacy protection হিসেবে প্রকাশ করা হচ্ছে না। বিস্তারিত `docs/PRIVACY-MODEL-VALIDATION.md`। নিচের রিপোর্টটি পুরোনো commit-এর findings।
 
 **কী আউট হয়েছে:** পুরো সাইট (১৬টি পেজ, ২১টি JS মডিউল, সার্ভার, API, PWA, ডকুমেন্টেশন) স্ক্যান করা হয়েছে।
 সার্ভার চালু করে প্রতিটি পেজ jsdom দিয়ে বুট করানো হয়েছে, প্রতিটি endpoint-এ লাইভ HTTP কল করা হয়েছে,
@@ -41,7 +41,7 @@
 | 1 | Background Remover (remove-bg) | AI সেগমেন্টেশন | ১২ | ব্রাউজার WASM / সার্ভার API | চালু |
 | 2 | ID Photo Maker | cutout + কম্পোজিট | ৫ | ব্রাউজার | চালু |
 | 3 | Image Upscaler | ESPCN ×4 | ১ | সার্ভার | চালু |
-| 4 | Face / Plate Blur | ডিটেকশন + ব্লার | ৩ | সার্ভার | **অসম্পূর্ণ** (মডেল নেই) |
+| 4 | Face / Plate Blur | ডিটেকশন + ব্লার | ৩ | সার্ভার | **planned / quality-gated** (বর্তমান prototype public নয়) |
 | 5 | Image Compressor | canvas এনকোড | ৩ | ব্রাউজার | চালু |
 | 6 | Grayscale Converter | luminance/চ্যানেল | ৫ | ব্রাউজার | চালু |
 | 7 | Rotate / Flip | ট্রান্সফর্ম | ৫ | ব্রাউজার | চালু |
@@ -83,7 +83,7 @@
 | 9 | `crop.html`-এ `<div …>Aspect ratio presets</h2>` — ট্যাগ মিসম্যাচ | DOM ট্রি ভেঙে ব্যাচ প্যানেল রি-প্যারেন্ট হয়ে যেত | ✅ ঠিক |
 | 10 | `controls.js`-এর toggle-এ `refs[s.key]` — `s` সেই স্কোপে নেই | প্রতিটি toggle কন্ট্রোল TypeError | ✅ ঠিক |
 | 11 | `compress.js` ও `metadata.js` `loadFiles()` ডাকে, যা ওই ফাইলে **ছিলই না** | ফাইল ড্রপ করলেই crash | ✅ ঠিক |
-| 12 | `face-blur.js` এমন id খুঁজত যা পেজে নেই | boot-এ exception | ✅ ঠিক (এখন “মডেল নেই” ব্যাজ দেখায়) |
+| 12 | `face-blur.js` এমন id খুঁজত যা পেজে নেই | boot-এ exception | ✅ ঠিক (এখন quality-gate ব্যাজ দেখায়) |
 
 **এর মানে:** আগের অবস্থায় ১৪টি টুলের মধ্যে মাত্র ৩টি (`remove-bg` + ওই দুটি inline পেজ, যা আবার CSP-তে ব্লকড) আসলে ব্যবহারযোগ্য ছিল। বাকি ১১টি পেজ খুললে ফাঁকা সাইডবার আর নীরব ব্যর্থতা।
 
@@ -153,7 +153,7 @@
 
 ## ৬. যা নেই (missing)
 
-1. **Face/Plate Blur-এর ডিটেকশন মডেল** `yunet.onnx` — টুল, UI, endpoint সব তৈরি, শুধু মডেল ফাইল নেই।
+1. **Face/Plate Blur-এর বিস্তৃত detector coverage** — বর্তমান YuNet prototype ও endpoint আছে, কিন্তু representative German plate fixture-এ miss হওয়ায় public upload এখনো quality-gated।
 2. **Border টুলে রেডিয়াস/রাউন্ডেড কর্নার** — সেটিং আছে, আঁকা হয় না (কোডে `// FEATURE GAP`)।
 3. **সেটিংস ড্রয়ারের মান সব টুলে কাজ করছে না** — এখনো `remove-bg`-ই একমাত্র পূর্ণ।
 4. **`/api/docs` বা OpenAPI** — API শুধু README টেবিলে।
@@ -161,7 +161,7 @@
 6. **`/api/metrics`** (Prometheus) — নেই।
 7. **সার্ভার-সাইড ক্যাশ বাস্টিং/asset fingerprinting** — `?v=` ছাড়া।
 8. **EXIF auto-orient** — ফোনের ঘোরানো ছবি উল্টো আসে।
-9. **Convert / PDF↔image** টুল — সবচেয়ে চাহিদার দুটি অনুপস্থিত।
+9. **Convert / PDF↔image** টুল — ইচ্ছাকৃতভাবে scope-এর বাইরে; original 14-tool registry-তে restore করা যাবে না।
 10. **WebGPU** execution provider — বড় ছবিতে ৫–১০× গতি।
 11. **i18n ফাইল বিভাজন** — ৯৮৪ লাইন এক ফাইলে, ১৫৮টি অব্যবহৃত key।
 12. **`<html lang>` ব্যাজ/`dir`** — RTL ভবিষ্যতের জন্য প্রস্তুতি নেই (বাংলার জন্য দরকার নেই, তবে আরবি যোগ করলে লাগবে)।
@@ -176,7 +176,7 @@
 | `public/js/app.js` রেফারেন্স (এখন 404, কেউ লোড করে না) | মৃত রেফারেন্স |
 | `i18n.js`-এ ১৫৮টি ব্যবহৃত-না-হওয়া key | ফাইল ভারী করে, রক্ষণাবেক্ষণ কঠিন |
 | `border.js`-এ `radius` (কাজ করে না) | ব্যবহারকারীকে ঠকায় — লুকানো বা বাস্তবায়ন দরকার |
-| `face-blur`-এর `detectPlates` (কোনো plate ডিটেক্টর নেই) | মিথ্যা প্রতিশ্রুতি |
+| `face-blur`-এর `detectPlates` prototype | detector আছে, কিন্তু regional coverage প্রমাণিত নয়; তাই public UI quality-gated |
 | দুই জায়গায় onnxruntime বান্ডল (`public/vendor` + `vendor/`) | ~২০ MB পুনরাবৃত্তি (একটা ব্রাউজার, একটা নোড — তবে ডকুমেন্ট করা দরকার) |
 | `docs/IMPROVEMENTS.md`-এ ডুপ্লিকেট রো ও ভুল নম্বর | আস্থা নষ্ট করে |
 | রোডম্যাপে “Later” সেকশনে ১৫টি shipped আইটেম | বাস্তবতার সাথে মেলে না |
@@ -203,8 +203,8 @@
 5. **Border রেডিয়াস + ইনার বর্ডার বাস্তবায়ন**, নয়তো সেটিং লুকানো।
 
 ### ধাপ ২ — ক্ষমতা (২–৪ সপ্তাহ) — “যা দরকার তাই আছে”
-6. **yunet.onnx** যোগ করে Face/Plate Blur সম্পূর্ণ করা (রোডম্যাপে এটিই প্রথম)।
-7. **Convert টুল** (PNG/JPEG/WebP/AVIF) + **PDF↔image** — canvas/শূন্য-নির্ভরতায় সম্ভব।
+6. **Face/Plate Blur-এর regional detector coverage** মাপা, অনুমোদিত replacement/scoped model এবং independent privacy review সম্পন্ন করা।
+7. **Convert/tool-15 বা PDF↔image যোগ করা হবে না** — original 14-tool scope ইচ্ছাকৃতভাবে বজায় আছে।
 8. **EXIF auto-orient** (`createImageBitmap(f, {imageOrientation:'from-image'})`)।
 9. **সব টুলে ব্যাচ** (এখন ৯টিতে) + একাধিক ফাইল → এক ZIP।
 10. **“সাম্প্রতিক ফাইল”** ড্যাশবোর্ডে (IndexedDB, কেবল থাম্বনেইল, কখনো আপলোড নয়)।

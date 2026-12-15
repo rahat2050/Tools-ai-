@@ -2,6 +2,7 @@
 import { t, pick, setLang, getLang } from './i18n.js';
 import * as store from './store.js';
 import { renderControls } from './controls.js';
+import { ensureServerConsent } from './server-consent.js';
 
 import { decodeImage } from './image-input.js';
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -53,6 +54,7 @@ const state = {
   busy: false,
   view: 'result',
   cmpPct: 50,
+  controls: null,
 };
 
 /* ---------------------------------------------------------- ui helpers */
@@ -96,43 +98,48 @@ function currentRGBA(bitmap, w, h) {
 }
 
 async function loadFile(file) {
-  const bitmap = await decodeImage(file);
-  state.bitmap = bitmap;
-  const w = bitmap.width;
-  const h = bitmap.height;
-  showImage($('#originalImg'), file);
-  state.origUrl = URL.createObjectURL(file);
-  $('#originalImg').src = state.origUrl;
-  $('#resultImg').src = state.origUrl;
-  $('#compareOrig').src = state.origUrl;
-  $('#compareCut').src = state.origUrl;
-  document.getElementById('viewTabs').classList.remove('hidden');
-  document.getElementById('workspace').classList.remove('hidden');
-  document.getElementById('downloadBtn').classList.add('hidden');
-  document.getElementById('modelNotice').classList.add('hidden');
-  setStatus('status.idle');
-  setProgress(0);
-  checkModelAvailable();
-}
-
-function showImage(imgEl, file) {
-  const url = URL.createObjectURL(file);
-  imgEl.src = url;
-  imgEl.onload = () => URL.revokeObjectURL(url);
+  if (!file || !/^image\/(png|jpeg|webp)$/.test(file.type)) {
+    toast(t('batch.readError'), 'err');
+    return;
+  }
+  try {
+    const bitmap = await decodeImage(file);
+    state.bitmap?.close?.();
+    if (state.origUrl) URL.revokeObjectURL(state.origUrl);
+    if (state.outUrl) URL.revokeObjectURL(state.outUrl);
+    state.bitmap = bitmap;
+    state.outBlob = null;
+    state.outUrl = null;
+    state.origUrl = URL.createObjectURL(file);
+    $('#originalImg').src = state.origUrl;
+    $('#resultImg').src = state.origUrl;
+    $('#compareOrig').src = state.origUrl;
+    $('#compareCut').src = state.origUrl;
+    document.getElementById('viewTabs').classList.remove('hidden');
+    document.getElementById('workspace').classList.remove('hidden');
+    document.getElementById('downloadBtn').classList.add('hidden');
+    document.getElementById('viewResult').classList.add('hidden');
+    document.getElementById('viewCompare').classList.add('hidden');
+    document.getElementById('viewOriginal').classList.remove('hidden');
+    state.view = 'original';
+    setStatus('status.idle');
+    setProgress(0);
+    checkModelAvailable();
+  } catch (error) {
+    console.error(error);
+    toast(t('batch.readError'), 'err');
+  }
 }
 
 /* ---------------------------------------------------------- model check */
 function checkModelAvailable() {
-  const notice = $('#modelNotice');
-  // The model notice is hidden by default in HTML; server will tell us if model exists
-  // For now, show it since we don't have yunet.onnx
-  notice.classList.remove('hidden');
-  $('#runBtn').disabled = true;
-  setStatus('fb.modelNeeded');
+  $('#modelNotice').classList.add('hidden');
+  $('#runBtn').disabled = !state.bitmap || state.busy;
 }
 
 /* ---------------------------------------------------------- server inference */
 async function runServer() {
+  if (!ensureServerConsent()) throw Object.assign(new Error(t('privacy.cancelled')), { code: 'CONSENT_DECLINED' });
   const rgba = currentRGBA(state.bitmap, state.bitmap.width, state.bitmap.height);
   const s = state.settings;
   const qs = new URLSearchParams({
@@ -162,7 +169,7 @@ async function runServer() {
 
 /* ---------------------------------------------------------- run */
 async function runBlur() {
-  if (!state.bitmap) return;
+  if (!state.bitmap || state.busy) return;
   state.busy = true;
   $('#runBtn').disabled = true;
   $('#downloadBtn').classList.add('hidden');
@@ -175,22 +182,27 @@ async function runBlur() {
     const result = await runServer();
     setProgress(90);
 
+    if (state.outUrl) URL.revokeObjectURL(state.outUrl);
     state.outBlob = result.blob;
     state.outUrl = URL.createObjectURL(result.blob);
     $('#resultImg').src = state.outUrl;
     $('#compareCut').src = state.outUrl;
     document.getElementById('viewResult').classList.remove('hidden');
+    document.getElementById('viewOriginal').classList.add('hidden');
+    document.getElementById('viewCompare').classList.add('hidden');
+    state.view = 'result';
     document.getElementById('downloadBtn').classList.remove('hidden');
     const ms = Math.round(performance.now() - t0);
     setStatus('fb.done', { ms });
     setProgress(100);
   } catch (err) {
     console.error(err);
-    setStatus('status.error');
-    toast(err.message || 'Blur failed', 'err');
+    setStatus(err.code === 'CONSENT_DECLINED' ? 'privacy.cancelled' : 'status.error');
+    toast(err.code === 'CONSENT_DECLINED' ? err.message : (err.message || t('fb.error')), 'err');
+    setProgress(0);
   } finally {
     state.busy = false;
-    $('#runBtn').disabled = false;
+    $('#runBtn').disabled = !state.bitmap;
   }
 }
 
@@ -272,63 +284,103 @@ function download() {
 async function boot() {
   bootChrome();
   state.registry = await store.getRegistry();
-  const tool = state.registry.tools.find(t => t.id === 'face-blur');
-  state.tool = tool || null;
-  document.getElementById('toolName').textContent = tool?.name || 'Face / Plate Blur';
-  document.getElementById('toolDesc').textContent = tool?.description || '';
-  document.title = `${tool?.name || 'Face / Plate Blur'} — ${t('nav.tools')}`;
+  const cachedTool = state.registry.tools.find(t => t.id === 'face-blur');
+  // Do not trust a stale local registry for a privacy upload. If the live
+  // registry cannot be read, force the page into its planned/disabled state.
+  let liveTool = null;
+  try {
+    const live = await fetch('/api/tools', { cache: 'no-store' });
+    if (live.ok) liveTool = (await live.json()).tools?.find(t => t.id === 'face-blur') || null;
+  } catch {}
+  const tool = liveTool || (cachedTool ? { ...cachedTool, status: 'planned' } : null);
+  state.tool = tool || { id: 'face-blur', status: 'planned', settings: [] };
+  document.getElementById('toolName').textContent = pick(state.tool, 'name') || 'Face / Plate Blur';
+  document.getElementById('toolDesc').textContent = pick(state.tool, 'description') || '';
+  document.title = `${pick(state.tool, 'name') || 'Face / Plate Blur'} — ${t('nav.tools')}`;
 
-  // The tool is registered as `planned` because the detector model is not shipped yet.
-  // Say so on the page instead of letting the user upload and wait for a 400.
-  if (state.tool && state.tool.status !== 'available') {
-    const notice = document.getElementById('toolDesc');
-    if (notice) {
-      const warn = document.createElement('span');
-      warn.className = 'badge soon';
-      warn.style.marginLeft = '8px';
-      warn.textContent = t('tools.soon');
-      notice.appendChild(warn);
-    }
-    const dz = $('#dropzone');
-    if (dz) {
-      dz.setAttribute('aria-disabled', 'true');
-      dz.insertAdjacentHTML('beforeend',
-        '<p class="sub" style="margin-top:8px">' + t('fb.notReady') + '</p>');
-    }
-  }
-
-  // Default settings
-  state.settings = {
-    detectFaces: true,
-    detectPlates: false,
-    blurStrength: 25,
-  };
-
-  // renderControls(container, schema, values, opts)
-  renderControls($('#sideControls'), state.tool?.settings || [], state.settings, {
-    onChange: (key, val) => { state.settings[key] = val; },
+  state.settings = store.effectiveSettings(state.tool);
+  state.controls = renderControls($('#sideControls'), state.tool.settings || [], state.settings, {
+    onChange: (key, value) => {
+      state.settings[key] = value;
+      store.setToolSetting('face-blur', key, value);
+      if (state.outBlob) {
+        state.outBlob = null;
+        if (state.outUrl) URL.revokeObjectURL(state.outUrl);
+        state.outUrl = null;
+        $('#downloadBtn').classList.add('hidden');
+        setStatus('fb.settingsChanged');
+      }
+    },
   });
 
-  document.querySelectorAll('#sideControls input, #sideControls select').forEach((input) => { input.disabled = true; });
-  $('#resetBtn').disabled = true;
+  // Keep this page fail-closed while the detector quality gate is open. The
+  // server route remains available for validation, but a planned privacy tool
+  // must not accept a private image from the public UI.
+  if (state.tool.status !== 'available') {
+    const notice = $('#modelNotice');
+    notice.classList.remove('hidden');
+    $('#runBtn').disabled = true;
+    $('#fileInput').disabled = true;
+    $('#resetBtn').disabled = true;
+    $('#sideControls').querySelectorAll('input, select').forEach(control => { control.disabled = true; });
+    const dz = $('#dropzone');
+    dz.setAttribute('aria-disabled', 'true');
+    dz.tabIndex = -1;
+    setStatus('fb.modelNeeded');
+    return;
+  }
 
-  // No uploads or processing until detection is genuinely implemented.
-  $('#fileInput').disabled = true;
+  const input = $('#fileInput');
   const dz = $('#dropzone');
-  dz.setAttribute('aria-disabled', 'true');
-  dz.tabIndex = -1;
-  dz.addEventListener('dragover', (e) => e.preventDefault());
-  dz.addEventListener('drop', (e) => e.preventDefault());
-  $('#runBtn').disabled = true;
+  input.disabled = false;
+  dz.removeAttribute('aria-disabled');
+  dz.addEventListener('click', () => input.click());
+  dz.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); input.click(); }
+  });
+  input.addEventListener('change', () => {
+    const file = input.files?.[0];
+    input.value = '';
+    if (file) void loadFile(file);
+  });
+  dz.addEventListener('dragover', (event) => { event.preventDefault(); dz.style.borderColor = 'var(--accent)'; });
+  dz.addEventListener('dragleave', () => { dz.style.borderColor = ''; });
+  dz.addEventListener('drop', (event) => {
+    event.preventDefault();
+    dz.style.borderColor = '';
+    const file = event.dataTransfer?.files?.[0];
+    if (file) void loadFile(file);
+  });
+  window.addEventListener('paste', (event) => {
+    if (event.target?.closest?.('input, textarea, [contenteditable="true"]')) return;
+    const item = Array.from(event.clipboardData?.items || []).find(entry => /^image\/(png|jpeg|webp)$/.test(entry.type));
+    const file = item?.getAsFile();
+    if (file) void loadFile(file);
+  });
+
+  $('#resetBtn').disabled = false;
+  $('#resetBtn').addEventListener('click', () => {
+    store.resetTool('face-blur');
+    state.settings = store.effectiveSettings(state.tool);
+    for (const [key, value] of Object.entries(state.settings)) state.controls?.setValue(key, value);
+    if (state.outUrl) URL.revokeObjectURL(state.outUrl);
+    state.outBlob = null;
+    state.outUrl = null;
+    $('#downloadBtn').classList.add('hidden');
+    setStatus('status.idle');
+  });
 
   $('#runBtn').addEventListener('click', runBlur);
   $('#downloadBtn').addEventListener('click', download);
-
-
+  checkModelAvailable();
   initViewTabs();
   initCompare();
-
-
 }
+
+window.addEventListener('pagehide', () => {
+  state.bitmap?.close?.();
+  if (state.origUrl) URL.revokeObjectURL(state.origUrl);
+  if (state.outUrl) URL.revokeObjectURL(state.outUrl);
+});
 
 boot().catch((e) => { console.error(e); toast('Failed to load tool', 'err'); });

@@ -30,12 +30,19 @@ async function stop(child) {
   }
 }
 
-test('planned blur is unavailable and plugin writes are disabled without a key', async () => {
+test('face-blur validation route returns a bounded no-store PNG and plugin writes stay disabled without a key', async () => {
   const { child, url } = await runServer('');
   try {
-    const blur = await fetch(`${url}/api/infer/face-blur`, { method: 'POST' });
-    assert.equal(blur.status, 501);
-    assert.match((await blur.json()).error, /not implemented/);
+    const blur = await fetch(`${url}/api/infer/face-blur?w=2&h=2&faces=1&plates=0`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/octet-stream' },
+      body: new Uint8Array(16),
+    });
+    assert.equal(blur.status, 200, await blur.clone().text());
+    assert.match(blur.headers.get('content-type'), /image\/png/);
+    assert.equal(blur.headers.get('cache-control'), 'no-store');
+    assert.equal(blur.headers.get('x-blur-regions'), '0');
+    assert.ok((await blur.arrayBuffer()).byteLength > 8);
     const plugin = await fetch(`${url}/api/plugins/register`, { method: 'POST', body: '{}' });
     assert.equal(plugin.status, 403);
   } finally { await stop(child); }
@@ -62,18 +69,27 @@ test('routes distinguish missing resources and methods, serve WASM and use a con
     assert.equal((await fetch(`${url}/api/health`, { headers: { host: '[' } })).status, 200);
     assert.equal((await fetch(`${url}/%zz`)).status, 400);
     assert.equal((await fetch(`${url}/api/health`)).status, 200);
+    const tools = await (await fetch(`${url}/api/tools`)).json();
+    assert.equal(tools.tools.find(tool => tool.id === 'face-blur')?.status, 'planned');
     const wrongMethod = await fetch(`${url}/api/health`, { method: 'POST' });
     assert.equal(wrongMethod.status, 405);
     assert.match(wrongMethod.headers.get('allow'), /GET/);
     const wasm = await fetch(`${url}/v1/ort-wasm-simd-threaded.wasm`, { method: 'HEAD' });
     assert.equal(wasm.status, 200);
     assert.equal(wasm.headers.get('content-type'), 'application/wasm');
+    const faceModel = await fetch(`${url}/v1/yunet.onnx`, { method: 'HEAD' });
+    assert.equal(faceModel.status, 200);
+    assert.equal(Number(faceModel.headers.get('content-length')), 232589);
+    const plateModel = await fetch(`${url}/v1/lpd_yunet.onnx`, { method: 'HEAD' });
+    assert.equal(plateModel.status, 200);
+    assert.equal(Number(plateModel.headers.get('content-length')), 4146213);
     assert.equal((await fetch(`${url}/v1/does-not-exist.wasm`)).status, 404);
     const robots = await (await fetch(`${url}/robots.txt`)).text();
     assert.match(robots, /https:\/\/tools\.example\.org\/sitemap\.xml/);
     const sitemap = await (await fetch(`${url}/sitemap.xml`, { headers: { host: 'attacker.invalid' } })).text();
     assert.match(sitemap, /https:\/\/tools\.example\.org\/tools\/crop\.html/);
-    assert.doesNotMatch(sitemap, /attacker\.invalid|face-blur/);
+    assert.doesNotMatch(sitemap, /https:\/\/tools\.example\.org\/tools\/face-blur\.html/);
+    assert.doesNotMatch(sitemap, /attacker\.invalid/);
   } finally { await stop(child); }
 });
 
@@ -141,6 +157,43 @@ test('remote image fetching blocks local addresses unless explicitly enabled for
     else process.env.TOOLS_AI_ALLOW_PRIVATE_FETCH = old;
     await new Promise(resolve => fixture.close(resolve));
   }
+});
+
+test('privacy detector post-processing and blur preserve bounds and alpha', async () => {
+  const { faceRegionsFromOutputs, plateRegionsFromOutputs, blurPrivacyRegions } = await import('../server.js');
+  const faceOutputs = {};
+  for (const stride of [8, 16, 32]) {
+    const count = (640 / stride) ** 2;
+    faceOutputs[`cls_${stride}`] = { data: new Float32Array(count) };
+    faceOutputs[`obj_${stride}`] = { data: new Float32Array(count) };
+    faceOutputs[`bbox_${stride}`] = { data: new Float32Array(count * 4) };
+  }
+  faceOutputs.cls_8.data[0] = 1;
+  faceOutputs.obj_8.data[0] = 1;
+  faceOutputs.bbox_8.data.set([4, 4, 3, 3]);
+  const faces = faceRegionsFromOutputs(faceOutputs, 640, 640, 640, 640, 1, 0.6);
+  assert.equal(faces.length, 1);
+  assert.equal(faces[0].type, 'face');
+  assert.ok(faces[0].w > 100 && faces[0].h > 100);
+
+  const n = 4385;
+  const loc = { data: new Float32Array(n * 14) };
+  const conf = { data: new Float32Array(n * 2) };
+  const iou = { data: new Float32Array(n) };
+  conf.data[1] = 1; iou.data[0] = 1;
+  loc.data.set([0, 0, 0, 0, 0, 0, 4, 4, 0, 0, 0, 4, 4, 0]);
+  const plates = plateRegionsFromOutputs({ loc, conf, iou }, 640, 480, 0.8);
+  assert.equal(plates.length, 1);
+  assert.equal(plates[0].type, 'plate');
+
+  const rgba = Buffer.alloc(9 * 9 * 4);
+  for (let y = 0; y < 9; y++) for (let x = 0; x < 9; x++) {
+    const i = (y * 9 + x) * 4;
+    rgba[i] = x * 28; rgba[i + 1] = y * 28; rgba[i + 2] = 20; rgba[i + 3] = (x + y) % 2 ? 64 : 192;
+  }
+  const blurred = blurPrivacyRegions(rgba, 9, 9, [{ type: 'face', x: 2, y: 2, w: 5, h: 5, score: 1 }], 20);
+  assert.notDeepEqual(blurred, rgba);
+  for (let i = 3; i < blurred.length; i += 4) assert.equal(blurred[i], rgba[i]);
 });
 
 test('compositing preserves original alpha and correctly samples native tiled masks', async () => {
