@@ -10,7 +10,7 @@
     "smoke": "node scripts/smoke.mjs",
     "check": "node scripts/check-registry.mjs",
     "check:pages": "node scripts/check-pages.mjs",
-    "test": "node --test tests/priority-fixes.mjs tests/server-priority.mjs tests/tool-workflows.mjs tests/ai-ui-workflows.mjs tests/remove-bg-workflow.mjs tests/metadata.mjs tests/tile-utils.mjs tests/service-worker.mjs tests/png-decoder.mjs tests/jpeg-decoder.mjs tests/inference-admission.mjs tests/batch-lifecycle.mjs",
+    "test": "node --test tests/priority-fixes.mjs tests/server-priority.mjs tests/tool-workflows.mjs tests/ai-ui-workflows.mjs tests/remove-bg-workflow.mjs tests/metadata.mjs tests/tile-utils.mjs tests/service-worker.mjs tests/png-decoder.mjs tests/jpeg-decoder.mjs tests/inference-admission.mjs tests/batch-lifecycle.mjs tests/job-center.mjs",
     "test:browser": "node scripts/check-browser.mjs"
   },
   "engines": {

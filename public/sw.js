@@ -1,14 +1,14 @@
 /* Tools AI service worker — offline app shell + runtime caching of heavy assets.
    The model itself lives in the Cache API bucket 'toolsai-model-v1' managed by the app;
    here we cache-first the raw runtime binaries so repeat visits are instant even offline. */
-const SHELL_VERSION = 'v16'; // bump on every shell change so old caches are dropped
+const SHELL_VERSION = 'v21'; // bump on every shell change so old caches are dropped
 const SHELL_CACHE = 'toolsai-shell-' + SHELL_VERSION;
 const RUNTIME_CACHE = 'toolsai-runtime-v1';
 const SHELL = [
   '/', '/index.html', '/roadmap.html',
-  '/css/app.css', '/css/roadmap.css',
-  '/js/i18n.js', '/js/store.js', '/js/server-consent.js', '/js/image-input.js', '/js/controls.js', '/js/batch.js', '/js/zip.js',
-  '/js/dashboard.js', '/js/roadmap.js', '/js/remove-bg.js',
+  '/css/app.css', '/css/roadmap.css', '/css/result-focus.css',
+  '/js/i18n.js', '/js/store.js', '/js/history.js', '/js/server-consent.js', '/js/image-input.js', '/js/controls.js', '/js/batch.js', '/js/zip.js',
+  '/js/dashboard.js', '/js/job-center.js', '/js/roadmap.js', '/js/result-focus.js', '/js/remove-bg.js',
   '/js/compress.js', '/js/grayscale.js', '/js/rotate.js', '/js/resize.js', '/js/crop.js',
   '/js/adjust.js', '/js/border-canvas.js', '/js/filter.js', '/js/text-overlay.js', '/js/border.js', '/js/metadata.js', '/js/metadata-parser.js',
   '/js/face-blur.js', '/js/id-photo.js', '/js/upscale.js',

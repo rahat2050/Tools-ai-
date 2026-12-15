@@ -33,9 +33,21 @@ server.js                zero-dependency HTTP server: static app, model assembly
 inference-admission.js    request admission, timeout and cancellation lifecycle
 config/tools.json        tool registry + settings schema + presets (single source of truth)
 public/                  static web app (dashboard, 14 tool pages, roadmap, manifest, service worker)
-public/js/*.js           one module per tool + shared i18n / store / controls / batch / zip
+public/js/*.js           one module per tool + shared i18n / store / controls / batch / zip / result handoff / history / job center
 public/vendor/           onnxruntime-web 1.31.1 browser bundle (wasm EP)
 public/sw.js             PWA service worker: offline shell + runtime-binary cache
+
+Every tool page also uses the shared result handoff UI. After a Run/Apply action,
+processing is shown in a compact status dock; when output is ready the page smoothly
+reveals and scrolls to the result, highlights it briefly, and offers View result and
+Download actions. The dock is keyboard-accessible, localized (EN/বাংলা), and honours
+prefers-reduced-motion. Batch and metadata completion use the same handoff. A compact
+Upload → Customize → Result strip keeps the next step obvious, and the dashboard shows
+private, browser-only Recent work cards with small thumbnails (never the original files).
+The shared Job Center also keeps active progress, batch item counts, completed runs,
+partial failures, interrupted work, and dismiss/reopen state in a local status list;
+only job metadata is stored in `localStorage`, never image files or output blobs.
+
 v1/                      versioned assets: isnet-small.onnx split in 3 parts, espcn_x4.onnx, ORT WASM, manifest.json
 vendor/                  onnxruntime-web node entry + ort-common used by the server-side engine
 scripts/                 smoke test, registry invariants, page-boot harness

@@ -99,8 +99,8 @@ Full findings: `docs/AUDIT.md`. This section is the prioritised work list that c
 | 56 | perf | WebGPU execution provider when available, WASM fallback | 5–10× faster masks on capable hardware |
 | 57 | perf | Keep the 42 MB model as parts + stream, or `fs.sendFile`, instead of a permanent `Buffer` + disk copy | Halves resident memory per instance |
 | 58 | platform | Harden and independently review plugin execution sandbox | Plugin writes now require an admin key |
-| 59 | ux | Batch mode for the remaining tools, and a persistent job list across pages | Batch exists on 9 of 14 tools |
-| 60 | ux | Upload multiple files → one ZIP, and “recent files” thumbnails in the dashboard | Repeat-work loop |
+| 59 | ux | ✅ Shared browser-local Job Center: cross-tool progress, batch counts, completion/failure, interrupted and dismiss/reopen state | Processing remains findable across tool pages without storing source files or output blobs |
+| 60 | ux | ✅ Recent Work history cards with local metadata and optional thumbnails; ⏳ broader multi-file/ZIP workflow | Repeat-work loop without uploading or retaining original files |
 | 61 | ux | Skeleton/loading states + error boundary per page instead of a single toast | “Failed to load tool” was invisible before |
 | 62 | i18n | Move to per-locale JSON files and a CI completeness gate | `i18n.js` is one 914-line file with 170 unused keys |
 | 63 | docs | Generate `/api/docs` from the route table and publish a real OpenAPI file | The README table is manual today |

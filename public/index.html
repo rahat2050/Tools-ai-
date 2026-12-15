@@ -46,6 +46,17 @@
     <button class="iconbtn danger" id="clearSearchBtn" style="display:none">Clear</button>
   </div>
 
+  <section class="recent-panel hidden" id="recentPanel" aria-labelledby="recentTitle">
+    <div class="section-head">
+      <div>
+        <h2 id="recentTitle"></h2>
+        <p id="recentSub"></p>
+      </div>
+      <button class="iconbtn danger" id="clearHistoryBtn" type="button"></button>
+    </div>
+    <div class="recent-grid" id="recentGrid"></div>
+  </section>
+
   <section class="grid" id="toolGrid" aria-live="polite"></section>
 </main>
 
@@ -59,5 +70,6 @@
 
 <div id="toasts" role="region" aria-label="Notifications" aria-live="polite"></div>
 <script type="module" src="/js/dashboard.js"></script>
+<script type="module" src="/js/job-center.js"></script>
 </body>
 </html>
