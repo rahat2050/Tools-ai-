@@ -59,7 +59,7 @@
       <input type="file" id="fileInput" accept="image/png,image/jpeg,image/webp" multiple class="hidden" aria-labelledby="fileInputLabel">
 
       <div id="workspace" class="hidden" style="display:flex;flex-direction:column;gap:14px">
-        <div class="ctl-row" style="flex-wrap:wrap">
+        <div class="ctl-row tool-actions" style="flex-wrap:wrap">
           <button class="iconbtn primary" id="runBtn" data-i18n="adj.apply">Apply</button>
           <button class="iconbtn" id="downloadBtn" data-i18n="rb.download">Download result</button>
           <span class="spacer"></span>
@@ -81,7 +81,7 @@
         </div>
       </div>
             <div id="batchPanel" class="hidden">
-        <div class="ctl-row" style="flex-wrap:wrap;margin:6px 0 10px">
+        <div class="ctl-row batch-actions" style="flex-wrap:wrap;margin:6px 0 10px">
           <strong data-i18n="adj.batch.title">Batch queue</strong>
           <span class="statusline" id="batchProgress" style="min-width:0"></span>
           <span class="spacer"></span>

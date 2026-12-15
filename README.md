@@ -47,6 +47,8 @@ private, browser-only Recent work cards with small thumbnails (never the origina
 The shared Job Center also keeps active progress, batch item counts, completed runs,
 partial failures, interrupted work, and dismiss/reopen state in a local status list;
 only job metadata is stored in `localStorage`, never image files or output blobs.
+Mobile tool actions use touch-sized controls, compact upload areas, responsive view tabs,
+and a single-column fallback on narrow screens without changing tool processing behavior.
 
 v1/                      versioned assets: isnet-small.onnx split in 3 parts, espcn_x4.onnx, ORT WASM, manifest.json
 vendor/                  onnxruntime-web node entry + ort-common used by the server-side engine

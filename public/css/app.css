@@ -180,6 +180,10 @@ html[data-theme='dark'] .iconbtn.primary { color: #0e1116; }
 .ctl input[type='color'] { width: 100%; height: 32px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); padding: 2px; }
 .ctl.group-title { margin: 18px 0 8px; font-size: 11.5px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); font-weight: 700; }
 .ctl-row { display: flex; gap: 8px; align-items: center; }
+/* Named action rows keep the mobile layout predictable without changing the
+   tool scripts or their click/keyboard behavior. */
+.tool-actions, .batch-actions { flex-wrap: wrap; }
+.tool-actions > button, .batch-actions > button { min-height: 40px; }
 
 /* drawer / modal */
 .drawer-backdrop {
@@ -461,6 +465,51 @@ html[data-theme='dark'] .workflow-step.active .workflow-dot { color: #0e1116; }
   .recent-thumb { width: 50px; height: 44px; }
   .recent-actions { grid-column: 2; }
   .recent-actions .primary { flex: 1; }
+}
+
+/* ---------------------------------------------------------- mobile tool actions */
+@media (max-width: 720px) {
+  .tool-layout { gap: 14px; padding-top: 16px; padding-bottom: 34px; }
+  .side { position: static; max-height: none; overflow: visible; padding: 14px; }
+  .stage { gap: 12px; }
+  .dropzone { min-height: 240px; padding: 20px 14px; }
+  .tool-actions, .batch-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: stretch;
+    gap: 8px;
+  }
+  .tool-actions > button, .batch-actions > button {
+    width: 100%;
+    min-height: 44px;
+    padding-inline: 9px;
+  }
+  .tool-actions > button:only-of-type, .batch-actions > button:only-of-type { grid-column: 1 / -1; }
+  .tool-actions > .spacer, .batch-actions > .spacer { display: none; }
+  .tool-actions > span:last-child {
+    grid-column: 1 / -1;
+    text-align: center;
+    font-size: 11px !important;
+    line-height: 1.4;
+    padding-top: 1px;
+  }
+  .batch-actions > strong, .batch-actions > .statusline {
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
+  .batch-actions > .statusline { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .viewtabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .viewtabs button { min-height: 40px; padding-inline: 7px; }
+}
+
+@media (max-width: 420px) {
+  .wrap { padding-inline: 14px; }
+  .hero { padding-top: 28px; }
+  .hero h1 { font-size: 26px; }
+  .tool-actions, .batch-actions { grid-template-columns: 1fr; }
+  .tool-actions > button, .batch-actions > button,
+  .tool-actions > button:only-of-type, .batch-actions > button:only-of-type { grid-column: 1; }
+  .batch-actions > strong, .batch-actions > .statusline, .tool-actions > span:last-child { grid-column: 1; }
 }
 
 /* ---------------------------------------------------------- global job center */
