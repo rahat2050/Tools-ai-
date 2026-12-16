@@ -13,6 +13,7 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="theme-color" content="#0f766e">
 <link rel="stylesheet" href="/css/app.css">
+<link rel="stylesheet" href="/css/result-focus.css">
 </head>
 <body>
 <a class="skip-link" href="#main" data-i18n="a11y.skip">Skip to main content</a>
@@ -61,7 +62,7 @@
       <input type="file" id="fileInput" accept="image/png,image/jpeg,image/webp" multiple class="hidden" aria-labelledby="fileInputLabel">
 
       <div id="workspace" class="hidden" style="display:flex;flex-direction:column;gap:14px">
-        <div class="ctl-row" style="flex-wrap:wrap">
+        <div class="ctl-row tool-actions" style="flex-wrap:wrap">
           <button class="iconbtn primary" id="runBtn" data-i18n="cr.crop">Crop</button>
           <button class="iconbtn" id="downloadBtn" data-i18n="rb.download">Download result</button>
           <span class="spacer"></span>
@@ -83,7 +84,7 @@
         </div>
       </div>
             <div id="batchPanel" class="hidden">
-        <div class="ctl-row" style="flex-wrap:wrap;margin:6px 0 10px">
+        <div class="ctl-row batch-actions" style="flex-wrap:wrap;margin:6px 0 10px">
           <strong data-i18n="cr.batch.title">Batch queue</strong>
           <span class="statusline" id="batchProgress" style="min-width:0"></span>
           <span class="spacer"></span>
@@ -101,6 +102,7 @@
 </footer>
 
 <div id="toasts" role="region" aria-label="Notifications" aria-live="polite"></div>
+<script type="module" src="/js/result-focus.js"></script>
 <script type="module" src="/js/crop.js"></script>
 </body>
 </html>

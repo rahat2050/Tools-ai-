@@ -1,6 +1,24 @@
-/* Prepare a browser-decoded image for APIs that accept PNG only. */
+/* Shared browser image decoding helpers. */
+
+/**
+ * Decode an image with its EXIF orientation applied when the browser supports
+ * the ImageBitmap option. Older engines fall back to their normal decoder.
+ */
+export async function decodeImage(file) {
+  try {
+    return await createImageBitmap(file, { imageOrientation: 'from-image' });
+  } catch (firstError) {
+    try {
+      return await createImageBitmap(file);
+    } catch {
+      throw firstError;
+    }
+  }
+}
+
+/** Prepare a browser-decoded image for APIs that accept PNG only. */
 export async function imageToPng(file, maxDimension) {
-  const bitmap = await createImageBitmap(file);
+  const bitmap = await decodeImage(file);
   try {
     const scale = Math.min(1, maxDimension / Math.max(bitmap.width, bitmap.height));
     const canvas = document.createElement('canvas');

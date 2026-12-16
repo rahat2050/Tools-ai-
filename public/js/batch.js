@@ -2,6 +2,7 @@
 import { makeZip } from './zip.js';
 import { t } from './i18n.js';
 
+import { decodeImage } from './image-input.js';
 const MAX_BATCH = 12;
 let loadGeneration = 0;
 const batchDocuments = new WeakMap();
@@ -165,7 +166,7 @@ export async function runBatch() {
       if (batch.onProgress) batch.onProgress(item, 0);
       try {
         // Decode only the current file; holding all full-size bitmaps can exhaust memory.
-        if (item.file) item.bitmap = await createImageBitmap(item.file);
+        if (item.file) item.bitmap = await decodeImage(item.file);
         const result = await batch.processFn(item, (p) => {
           if (batch.onProgress) batch.onProgress(item, p);
         });
@@ -250,7 +251,7 @@ export async function loadBatchFiles(fileList, onThumbReady) {
     let bmp;
     try {
       if (!/^image\/(png|jpeg|jpg|webp)$/.test(f.type)) throw new Error(t('batch.readError'));
-      bmp = await createImageBitmap(f);
+      bmp = await decodeImage(f);
       if (generation !== loadGeneration) return [];
       const tc = document.createElement('canvas');
       tc.width = 96;

@@ -5,6 +5,7 @@ import * as store from './store.js';
 import { renderControls } from './controls.js';
 import { makeZip } from './zip.js';
 
+import { decodeImage } from './image-input.js';
 const $ = (sel, root = document) => root.querySelector(sel);
 
 /* Translate the static markup and restore the saved theme. Until now every tool page
@@ -555,7 +556,7 @@ async function runBatch() {
       item.status = t('rb.batch.pending');
       let bitmap;
       try {
-        bitmap = await createImageBitmap(item.file);
+        bitmap = await decodeImage(item.file);
         const { mask, compositedBlob } = await inferMask(bitmap, (m, p) => {
           item.status = m === 'local' ? `local ${p || 0}%` : t('rb.batch.serverPct');
           renderBatch();
@@ -623,7 +624,7 @@ async function loadFiles(fileList) {
   if (files.length === 1) {
     try {
       if (!/^image\/(png|jpeg|jpg|webp)$/.test(files[0].type)) throw new Error(t('rb.notImage'));
-      const bmp = await createImageBitmap(files[0]);
+      const bmp = await decodeImage(files[0]);
       if (id !== uploadId) { bmp.close?.(); return; }
       if (bmp.width * bmp.height > 40_000_000) { bmp.close?.(); throw new Error(t('rb.fileTooBig')); }
       clearBatch();
@@ -636,7 +637,7 @@ async function loadFiles(fileList) {
     let bmp;
     try {
       if (!/^image\/(png|jpeg|jpg|webp)$/.test(f.type)) throw new Error(t('rb.notImage'));
-      bmp = await createImageBitmap(f);
+      bmp = await decodeImage(f);
       if (id !== uploadId) return;
       if (bmp.width * bmp.height > 40_000_000) throw new Error(t('rb.fileTooBig'));
       const tc = document.createElement('canvas');
@@ -835,7 +836,7 @@ function reRenderBatch() {
         if (!item.file || (!item.mask && !item.compositedBlob)) continue;
         let bitmap;
         try {
-          bitmap = await createImageBitmap(item.file);
+          bitmap = await decodeImage(item.file);
           if (id !== batchRenderId || state.batch.running || !state.batch.items.includes(item)) break;
           const blob = await blobFor(bitmap, item.mask, item.compositedBlob);
           if (id !== batchRenderId || state.batch.running || !state.batch.items.includes(item)) break;

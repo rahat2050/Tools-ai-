@@ -3,7 +3,7 @@
 import { ensureServerConsent } from './server-consent.js';
 import { loadI18n, t, setLang, setTheme, pick } from './i18n.js';
 import * as store from './store.js';
-import { imageToPng } from './image-input.js';
+import { decodeImage, imageToPng } from './image-input.js';
 import { getTelemetryEnabled, recordTelemetry, recordInferMs, registerSW } from './store.js';
 const TOOL_ID = 'upscale';
 
@@ -166,7 +166,7 @@ async function loadFile(file) {
   const id = ++uploadId;
   if (!/^image\/(png|jpeg|webp)$/.test(file.type)) { toast(t('batch.readError')); return; }
   try {
-    const bitmap = await createImageBitmap(file);
+    const bitmap = await decodeImage(file);
     const tooBig = bitmap.width * bitmap.height > 40_000_000;
     bitmap.close?.();
     if (id !== uploadId) return;

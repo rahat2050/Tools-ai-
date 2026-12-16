@@ -43,7 +43,7 @@ Status legend: ✅ shipped · 🚧 in progress / next · ⏳ later. Historical e
 | # | Area | Improvement | Why it matters |
 |---|------|-------------|----------------|
 | 21 | features | ✅ ID Photo Maker (uses Background Remover cutout + plain background compositing) | Passport/ID ratios on plain background, print-sheet layout. |
-| 21b | features | ⏳ Face / Plate Blur | Planned, disabled; requires implementation and validation of face and plate detectors, not just a model file. |
+| 21b | features | 🚧 Face / Plate Blur (quality-gated) | YuNet face/plate inference, consent-gated raw-RGBA upload, bounded blur output, model checksums, and API regression coverage exist, but the UI remains disabled: the plate model missed representative non-Chinese fixtures and is not safe to present as general privacy protection. |
 | 27 | features | ✅ Image Compressor (100% client-side, no model needed) | Canvas-based JPEG/WebP compression with quality slider, max-dimension resize, before/after size comparison. Works immediately without any model. |
 | 28 | features | ✅ Grayscale Converter (100% client-side, no model needed) | Canvas-based grayscale conversion with luminance/average/desaturation/channel modes, invert toggle, format/quality/max-dim settings. |
 | 29 | features | ✅ Rotate / Flip (100% client-side, no model needed) | Canvas-based rotation (0°/90°/180°/270°) and horizontal/vertical flipping with format/quality settings. |
@@ -88,19 +88,19 @@ Full findings: `docs/AUDIT.md`. This section is the prioritised work list that c
 
 | # | Area | Idea | Why |
 |---|------|------|-----|
-| 48 | features | Finish Face / Plate Blur (ship `yunet.onnx` + wire `handleFaceBlur`) and validate detection; the tool is disabled until then | A product promise that cannot work today |
-| 49 | features | Add a **Convert** tool (PNG ↔ JPEG ↔ WebP ↔ AVIF) and **PDF ↔ image** | Highest search demand in an image toolkit; both are pure canvas work |
+| 48 | quality | 🚧 Complete Face / Plate Blur quality gate before enabling the page | The server path is implemented and tested, but the checked-in LPD-YuNet model missed German fixtures in validation; a broader detector or explicitly scoped deployment plus independent review is required before advertising privacy coverage. |
+| 49 | scope | ⛔ Intentionally excluded: Convert/tool-15 and PDF ↔ image | The original 14-tool product scope is preserved; do not restore a converter or PDF conversion. |
 | 50 | quality | Real-browser pixel-test rounded corners + inner border in `border.js` | Settings that silently do nothing |
 | 51 | quality | Use `INFER_TIMEOUT_MS` with `AbortSignal` on request + inference | Hung requests currently hold the WASM queue |
-| 52 | quality | EXIF auto-orient on upload (`createImageBitmap(..., { imageOrientation: 'from-image' })`) | Phone photos come in rotated today |
+| 52 | quality | ✅ EXIF auto-orient on upload (`createImageBitmap(..., { imageOrientation: 'from-image' })`) with a compatibility fallback | Phone photos now preserve their intended orientation when decoded |
 | 53 | arch | Extract the ~12 copy-pasted `toast/setStatus/setProgress/formatBytes/download/loadFile` helpers into one `ui.js` (~13 KB duplicated now) | Every fix currently has to be applied 12 times |
 | 54 | arch | Turn the 12 copy-pasted tool pages into one shell + `tool-page.js` driven by `config/tools.json` | Pages drift (that is how the audit bugs appeared) |
 | 55 | perf | Serve pre-compressed static assets (brotli/gzip) and lazy-load per-tool modules | ~40 % smaller JS on first visit |
 | 56 | perf | WebGPU execution provider when available, WASM fallback | 5–10× faster masks on capable hardware |
 | 57 | perf | Keep the 42 MB model as parts + stream, or `fs.sendFile`, instead of a permanent `Buffer` + disk copy | Halves resident memory per instance |
 | 58 | platform | Harden and independently review plugin execution sandbox | Plugin writes now require an admin key |
-| 59 | ux | Batch mode for the remaining tools, and a persistent job list across pages | Batch exists on 9 of 14 tools |
-| 60 | ux | Upload multiple files → one ZIP, and “recent files” thumbnails in the dashboard | Repeat-work loop |
+| 59 | ux | ✅ Shared browser-local Job Center: cross-tool progress, batch counts, completion/failure, interrupted and dismiss/reopen state | Processing remains findable across tool pages without storing source files or output blobs |
+| 60 | ux | ✅ Recent Work history cards with local metadata and optional thumbnails; ⏳ broader multi-file/ZIP workflow | Repeat-work loop without uploading or retaining original files |
 | 61 | ux | Skeleton/loading states + error boundary per page instead of a single toast | “Failed to load tool” was invisible before |
 | 62 | i18n | Move to per-locale JSON files and a CI completeness gate | `i18n.js` is one 914-line file with 170 unused keys |
 | 63 | docs | Generate `/api/docs` from the route table and publish a real OpenAPI file | The README table is manual today |
