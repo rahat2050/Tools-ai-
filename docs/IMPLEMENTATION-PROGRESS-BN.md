@@ -118,3 +118,14 @@
 
 এই যাচাই বাস্তব Firefox/Safari, screen reader, ফোন/মোবাইল ডিভাইস, passport-photo-এর সরকারি compliance বা স্বাধীন security review-এর বিকল্প নয়।
 ধীন security review-এর বিকল্প নয়।
+
+## ফেজ ৩.১ — Face/Plate Blur validation harness (প্রস্তুতিমূলক, অসম্পূর্ণ)
+
+ব্যবহারকারী ফেজ ৩ চালিয়ে যেতে বলেছেন এবং প্রথম অগ্রাধিকার face/plate detector assets সরবরাহ করার বিকল্প বেছে নিয়েছেন; এই মুহূর্তে model বা dataset attachment workspace-এ নেই। তাই production detector যোগ/চালু করা হয়নি। `config/tools.json`-এ tool `planned`, UI upload disabled এবং `/api/infer/face-blur` HTTP 501-ই থাকে।
+
+- `scripts/benchmark-detector.mjs` যোগ: externally supplied JSON annotation ও adapter দিয়ে face/plate-এর class-wise TP/FP/FN, precision, recall, F1; IoU threshold-এ one-to-one maximum matching; negative image-এ false positive গণনা; ঐচ্ছিক minimum recall release gate। কোনো image/model data repo-তে যোগ হয়নি।
+- Synthetic geometry/adapter unit test যোগ হয়েছে (`tests/face-blur-benchmark.mjs`): matching, duplicate/negative false positive, false negative এবং malformed labels/boxes। এগুলো benchmark গণনা যাচাই করে—বাস্তব detector accuracy নয়।
+- `docs/FACE-BLUR-VALIDATION.md`-এ benchmark format, privacy/release gate এবং model provenance লেখা হয়েছে। OpenCV Zoo-র YuNet README + directory MIT license দেখা হয়েছে; YuNet face-only। 2023 ONNX ফাইলটি Git LFS pointer (SHA-256 `8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4`, 232,589 bytes); sandbox redirect করা media host পৌঁছাতে পারে না, তাই model binary load/test হয়নি। প্লেট ডিটেক্টর ও licensed/approved benchmark dataset এখনো দরকার।
+- বর্তমান test command: `npm test` ৪৪/৪৪ PASS। Browser smoke-এ planned tool-এর file input disabled থাকা assert করা হয়েছে। বাস্তব detection/false-positive benchmark, privacy review এবং activation এখনও বাকি।
+
+পরবর্তী বাস্তব ধাপ: ব্যবহারকারী-approved, ONNX Runtime-compatible face ও plate model binaries, model licenses/attribution, adapter I/O contract এবং consent/license-সহ labeled benchmark dataset workspace-এ সরবরাহ করা। কোনো sensitive test image Git-এ commit করা হবে না।

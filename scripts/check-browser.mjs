@@ -32,6 +32,7 @@ try {
     const response = await page.goto(base + route, { waitUntil: 'networkidle' });
     if (route === '/404.html') assert.equal(response.status(), 200, 'the 404 template is independently reachable for testing');
     if (route.startsWith('/tools/') && await page.locator('#sideControls').count()) assert.equal(await page.locator('#sideControls .skeleton').count(), 0, `${route}: settings skeleton should clear after boot`);
+    if (route === '/tools/face-blur.html') assert.equal(await page.locator('#fileInput').isDisabled(), true, 'face/plate upload stays disabled until both detectors are validated');
     assert.equal(await page.locator('#langBtn').getAttribute('aria-label'), 'Change language', `${route}: language button label`);
     for (const theme of ['light', 'dark']) {
       if (theme === 'dark') await page.locator('#themeBtn').click();

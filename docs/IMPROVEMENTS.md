@@ -43,7 +43,7 @@ Status legend: ✅ shipped · 🚧 in progress / next · ⏳ later. Historical e
 | # | Area | Improvement | Why it matters |
 |---|------|-------------|----------------|
 | 21 | features | ✅ ID Photo Maker (uses Background Remover cutout + plain background compositing) | Passport/ID ratios on plain background, print-sheet layout. |
-| 21b | features | ⏳ Face / Plate Blur | Planned, disabled; requires implementation and validation of face and plate detectors, not just a model file. |
+| 21b | features | ⏳ Face / Plate Blur | Planned, disabled; a generic detector benchmark harness is ready, but approved face + plate models and a licensed, labeled evaluation set are still required before implementation can be measured or enabled. |
 | 27 | features | ✅ Image Compressor (100% client-side, no model needed) | Canvas-based JPEG/WebP compression with quality slider, max-dimension resize, before/after size comparison. Works immediately without any model. |
 | 28 | features | ✅ Grayscale Converter (100% client-side, no model needed) | Canvas-based grayscale conversion with luminance/average/desaturation/channel modes, invert toggle, format/quality/max-dim settings. |
 | 29 | features | ✅ Rotate / Flip (100% client-side, no model needed) | Canvas-based rotation (0°/90°/180°/270°) and horizontal/vertical flipping with format/quality settings. |
