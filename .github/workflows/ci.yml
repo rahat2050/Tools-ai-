@@ -27,6 +27,9 @@ jobs:
       - name: Registry + module invariants
         run: node scripts/check-registry.mjs
 
+      - name: Shell + bilingual roadmap invariants
+        run: npm run check:shell
+
       - name: Model + inference smoke test
         run: node scripts/smoke.mjs
 

@@ -2,6 +2,7 @@
 import { t, pick, setLang, getLang } from './i18n.js';
 import * as store from './store.js';
 import { renderControls } from './controls.js';
+import { installErrorBoundary, showPageError } from './ui.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 
@@ -486,6 +487,8 @@ async function boot() {
   const g = store.getGlobal('theme');
   applyTheme(g === 'dark' ? 'dark' : 'light');
   setLang(store.getGlobal('lang') || 'en');
+  installErrorBoundary();
+  for (const el of document.querySelectorAll('[data-i18n]')) { const value = t(el.dataset.i18n); if (value !== el.dataset.i18n) el.textContent = value; }
   document.documentElement.lang = getLang();
   $('#langBtn').textContent = getLang() === 'bn' ? 'EN' : 'বাং';
   $('#langBtn').addEventListener('click', () => {
@@ -539,5 +542,6 @@ async function boot() {
 
 boot().catch((e) => {
   console.error(e);
+  showPageError('err.registry', { msg: e.message });
   toast(t('err.registry', { msg: e.message }), 'err');
 });

@@ -40,7 +40,7 @@
   <div class="tool-layout">
     <aside class="side">
       <h2 data-i18n="tool.settings">Tool settings</h2>
-      <div id="sideControls"></div>
+      <div id="sideControls"><div class="skeleton-stack" aria-hidden="true"><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line short"></span><span class="skeleton skeleton-control"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-control"></span></div><span class="sr-only" role="status" data-i18n="ui.loadingSettings">Loading settings…</span></div>
       <div class="foot" style="position:static;padding:12px 0 0">
         <button class="iconbtn danger" id="resetBtn" data-i18n="settings.resetTool">Reset to defaults</button>
       </div>
@@ -59,7 +59,7 @@
 
       <div id="workspace" class="hidden" style="display:flex;flex-direction:column;gap:14px">
         <div class="ctl-row" style="flex-wrap:wrap">
-          <button class="iconbtn primary" id="runBtn" data-i18n="to.apply">Apply</button>
+          <button class="iconbtn primary" id="runBtn" data-i18n="to.apply">Apply text</button>
           <button class="iconbtn" id="downloadBtn" data-i18n="rb.download">Download result</button>
           <span class="spacer"></span>
           <span style="font-size:12px;color:var(--muted)"><span class="kbd">Ctrl</span>+<span class="kbd">Enter</span> apply · <span class="kbd">Ctrl</span>+<span class="kbd">S</span> save</span>
@@ -94,7 +94,7 @@
 </main>
 
 <footer class="site">
-  <div class="wrap"><span data-i18n="footer.model">Tool: Text Overlay · Client-side canvas · No server round-trip.</span></div>
+  <div class="wrap"><span data-i18n="footer.tool.text-overlay">Tool: Text Overlay · Client-side canvas · No server round-trip.</span></div>
 </footer>
 
 <div id="toasts" role="region" aria-label="Notifications" aria-live="polite"></div>

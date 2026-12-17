@@ -3,43 +3,13 @@ import { t, pick, setLang, getLang } from './i18n.js';
 import * as store from './store.js';
 import { makeZip } from './zip.js';
 import { parseMetadata } from './metadata-parser.js';
+import { toast, setStatus, setProgress, sweepI18n, bootChrome, formatBytes } from './ui.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const MAX_METADATA_FILE_BYTES = 64 * 1024 * 1024;
 
 /* Translate the static markup and restore the saved theme. Until now every tool page
    fetched Bengali strings but only the dynamic controls were ever translated. */
-function sweepI18n() {
-  for (const el of document.querySelectorAll('[data-i18n]')) {
-    const key = el.dataset.i18n;
-    const text = t(key);
-    if (text !== key) el.textContent = text;
-  }
-  for (const el of document.querySelectorAll('[data-i18n-aria]')) el.setAttribute('aria-label', t(el.dataset.i18nAria));
-}
-function bootChrome() {
-  store.loadAll();
-  setLang(store.getGlobal('lang') || 'en');
-  document.documentElement.dataset.theme = store.getGlobal('theme') === 'dark' ? 'dark' : 'light';
-  sweepI18n();
-  const langBtn = $('#langBtn');
-  if (langBtn) {
-    langBtn.textContent = getLang() === 'bn' ? 'EN' : 'বাং';
-    langBtn.addEventListener('click', () => {
-      store.setGlobal('lang', getLang() === 'bn' ? 'en' : 'bn');
-      location.reload();
-    });
-  }
-  const themeBtn = $('#themeBtn');
-  if (themeBtn) {
-    themeBtn.addEventListener('click', () => {
-      const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
-      store.setGlobal('theme', next);
-      document.documentElement.dataset.theme = next;
-    });
-  }
-  store.registerSW();
-}
 
 const state = {
   registry: null,
@@ -55,41 +25,11 @@ const state = {
 };
 
 /* ---------------------------------------------------------- ui helpers */
-function toast(msg, kind) {
-  const box = $('#toasts');
-  const el = document.createElement('div');
-  el.className = 'toast' + (kind ? ' ' : '');
-  if (kind) el.classList.add(kind);
-  el.textContent = msg;
-  el.setAttribute('role', 'alert');
-  el.setAttribute('aria-live', 'polite');
-  box.appendChild(el);
-  setTimeout(() => el.remove(), 3600);
-}
-function setStatus(key, vars) {
-  const msg = t(key, vars);
-  const el = document.getElementById('statusLine');
-  if (el) el.textContent = msg;
-  return msg;
-}
 /** Status line + a toast, so a change is never silent. */
 function notifyStatus(key, vars) {
   toast(setStatus(key, vars), 'ok');
 }
-function setProgress(pct) {
-  const bar = $('#progress > div');
-  bar.style.width = Math.max(0, Math.min(100, pct)) + '%';
-  const prog = $('#progress');
-  prog.setAttribute('aria-valuenow', Math.round(Math.max(0, Math.min(100, pct))));
-  prog.setAttribute('aria-label', t('a11y.progress', { pct: Math.round(pct) }));
-}
 
-function formatBytes(bytes, decimals = 1) {
-  if (bytes === 0) return '0 B';
-  const k = 1024; const dm = decimals < 0 ? 0 : decimals;
-  const sizes = ['B', 'KB', 'MB', 'GB']; const i = Math.floor(Math.log(bytes) / Math.log(k));
-  return parseFloat((bytes / Math.pow(k, i)).toFixed(dm)) + ' ' + sizes[i];
-}
 
 function formatGPS(val, ref) {
   if (!Array.isArray(val) || val.length !== 3 || !val.every(Number.isFinite) || !['N', 'S', 'E', 'W'].includes(ref)) return null;

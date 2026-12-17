@@ -51,7 +51,11 @@
     <button class="iconbtn danger" id="clearSearchBtn" style="display:none">Clear</button>
   </div>
 
-  <section class="grid" id="toolGrid" aria-live="polite"></section>
+  <section class="grid" id="toolGrid" aria-live="polite">
+    <div class="card skeleton-card" aria-hidden="true"><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line short"></span><span class="skeleton skeleton-control"></span></div>
+    <div class="card skeleton-card" aria-hidden="true"><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line short"></span><span class="skeleton skeleton-control"></span></div>
+    <p class="sr-only" role="status" data-i18n="ui.loadingTools">Loading tools…</p>
+  </section>
 </main>
 
 <footer class="site">

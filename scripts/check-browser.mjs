@@ -27,9 +27,11 @@ try {
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  const routes = ['/', '/roadmap.html', ...readdirSync('public/tools').filter(f => f.endsWith('.html')).map(f => `/tools/${f}`)];
+  const routes = ['/', '/roadmap.html', '/404.html', ...readdirSync('public/tools').filter(f => f.endsWith('.html')).map(f => `/tools/${f}`)];
   for (const route of routes) {
-    await page.goto(base + route, { waitUntil: 'networkidle' });
+    const response = await page.goto(base + route, { waitUntil: 'networkidle' });
+    if (route === '/404.html') assert.equal(response.status(), 200, 'the 404 template is independently reachable for testing');
+    if (route.startsWith('/tools/') && await page.locator('#sideControls').count()) assert.equal(await page.locator('#sideControls .skeleton').count(), 0, `${route}: settings skeleton should clear after boot`);
     assert.equal(await page.locator('#langBtn').getAttribute('aria-label'), 'Change language', `${route}: language button label`);
     for (const theme of ['light', 'dark']) {
       if (theme === 'dark') await page.locator('#themeBtn').click();
@@ -43,7 +45,26 @@ try {
     await page.locator('#themeBtn').click();
   }
   assert.deepEqual(errors, [], 'page errors');
-  console.log(`PASS ${routes.length} pages: real Chromium, 320px light/dark axe + overflow`);
+  const missingResponse = await page.goto(base + '/this-page-does-not-exist', { waitUntil:'networkidle' });
+  assert.equal(missingResponse.status(), 404);
+  assert.equal(await page.locator('h1').innerText(), 'Page not found');
+  assert.deepEqual((await new AxeBuilder({page}).analyze()).violations.map(v => v.id), [], 'branded 404 accessibility');
+  console.log(`PASS ${routes.length} pages: real Chromium, 320px light/dark axe + overflow; branded 404`);
+
+  await page.goto(base + '/tools/resize.html', { waitUntil:'networkidle' });
+  await page.evaluate(() => window.dispatchEvent(new ErrorEvent('error', { message:'synthetic boundary probe' })));
+  assert.match(await page.locator('#pageError').innerText(), /unexpected error/i);
+  assert.deepEqual((await new AxeBuilder({page}).analyze()).violations.map(v => v.id), [], 'runtime error boundary accessibility');
+  console.log('PASS settings skeleton completion and accessible runtime error boundary');
+  await page.goto(base + '/roadmap.html', { waitUntil:'networkidle' });
+  assert.equal(await page.locator('#roadmapContent .rm-item').count(), 53);
+  assert.match(await page.locator('#roadmapContent .what').first().innerText(), /Per-locale English/);
+  await page.locator('#langBtn').click(); await page.waitForLoadState('networkidle');
+  assert.equal(await page.locator('#roadmapContent .rm-item').count(), 53);
+  assert.match(await page.locator('#roadmapContent .what').first().innerText(), /ইংরেজি ও বাংলা/);
+  assert.deepEqual((await new AxeBuilder({page}).analyze()).violations.map(v => v.id), [], 'Bengali data-driven roadmap accessibility');
+  await page.locator('#langBtn').click(); await page.waitForLoadState('networkidle');
+  console.log('PASS data-driven roadmap renders aligned EN/BN content and remains accessible');
 
   await page.goto(base + '/');
   await page.locator('#settingsBtn').click();
@@ -384,6 +405,18 @@ try {
   await page.locator('#fileInput').setInputFiles(differentFile);
   await page.waitForSelector('#downloadBtn.hidden', { state:'attached' });
   console.log('PASS explicit server consent, real upscale and delayed-request replacement guard');
+  // Multi-select uses the same consent-protected server path and creates one ZIP-able result per image.
+  const batchUpscaleHandler = route => route.fulfill({ status:200, contentType:'image/png', body:Buffer.from(png, 'base64') });
+  await page.route('**/api/infer/upscale', batchUpscaleHandler);
+  await page.locator('#fileInput').setInputFiles([file, differentFile]);
+  await page.waitForSelector('#batchPanel:not(.hidden)');
+  await page.locator('#batchRunBtn').click();
+  await page.waitForSelector('#batchZipBtn:not(.hidden)', { timeout:60000 });
+  assert.equal(await page.locator('#batchGrid a[download]').count(), 2);
+  assert.match(await page.locator('#batchProgress').innerText(), /Done: 2 \/ 2/);
+  assert.deepEqual((await new AxeBuilder({page}).analyze()).violations.map(v => v.id), [], 'upscale batch accessibility');
+  await page.unroute('**/api/infer/upscale', batchUpscaleHandler);
+  console.log('PASS upscale multi-file batch queue, server response handling and accessible ZIP results');
 
   // Real server inference, canvas output and downloads under the production CSP.
   await page.goto(base + '/tools/id-photo.html', { waitUntil:'networkidle' });
@@ -430,6 +463,17 @@ try {
   assert.match(photo.name, /\.png$/);
   assert.deepEqual(Array.from(photo.bytes.subarray(0,8)), [137,80,78,71,13,10,26,10]);
   assert.deepEqual([photo.width,photo.height], [600,600]);
+  const idBatchHandler = route => route.fulfill({ status:200, contentType:'image/png', body:Buffer.from(png, 'base64') });
+  await page.route('**/api/infer/remove-bg?*', idBatchHandler);
+  await page.locator('#fileInput').setInputFiles([file, differentFile]);
+  await page.waitForSelector('#batchPanel:not(.hidden)');
+  await page.locator('#batchRunBtn').click();
+  await page.waitForSelector('#batchZipBtn:not(.hidden)', { timeout:60000 });
+  assert.equal(await page.locator('#batchGrid a[download]').count(), 2);
+  assert.match(await page.locator('#batchProgress').innerText(), /Done: 2 \/ 2/);
+  assert.deepEqual((await new AxeBuilder({page}).analyze()).violations.map(v => v.id), [], 'ID photo batch accessibility');
+  await page.unroute('**/api/infer/remove-bg?*', idBatchHandler);
+  console.log('PASS ID photo multi-file batch queue, server response handling and accessible ZIP results');
   assert.deepEqual(errors, [], 'page errors throughout browser workflows');
   console.log('PASS real ID photo inference, JPEG and sheet downloads, accessibility, settings and delayed-request replacement guard');
   await context.close();

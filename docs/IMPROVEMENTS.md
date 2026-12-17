@@ -83,7 +83,7 @@ Full findings: `docs/AUDIT.md`. This section is the prioritised work list that c
 | 45 | ui | Undefined CSS tokens (`--ok-fg`, `--err-fg`, `--warn-bg`, `--warn-fg`, `--muted-bg`, `--fg`) are defined; all schema groups have EN/BN labels; malformed `crop.html` markup fixed; roadmap styles are a real stylesheet instead of an inline block. |
 | 46 | pwa/SEO | Web app manifest, icon, robots.txt, per-page description/OG tags, and a service worker that precaches all 14 tools, version-busts its cache and never caches an error page. |
 | 47 | infra | `.gitignore`/`.dockerignore` repaired, one version string sourced from `package.json`, and CI split into syntax + invariants + model smoke + real page-boot. |
-| 48b | i18n | **Per-locale i18n gate + toast hygiene (2026-12-16 phase 1):** `check-registry.mjs` now requires every used key in **both** `en` and `bn`, rejects BN values with no Bengali text, bans hardcoded `toast('…')`/fallback/inline-locale strings, and rejects unsupported `data-i18n-*` attributes. The five keys that were missing in BN (`cc.batch.title/runAll/zip`, `status.idle/error`), 35 hardcoded English toast call sites, six Bengali typos (`টেক্সত`, `নিখিল`, `বন ডান প্রান্ত`, `মোড়ে`) and the Bengali `telemetry.title` in the EN locale were fixed; `index.html` gained OG/Twitter tags and the service-worker shell cache was bumped. | Untranslated UI can no longer reach CI green |
+| 48b | i18n | **Per-locale i18n gate + toast hygiene (2026-12-16 phase 1):** `check-registry.mjs` requires every used key in **both** `en` and `bn`, rejects BN values with no Bengali text, bans hardcoded toast/fallback/inline-locale strings and unsupported `data-i18n-*` attributes. Phase 2 adds indirect dotted-literal coverage and a dead-key ban. The five keys missing in BN, 35 hardcoded English toasts, Bengali typos and misplaced `telemetry.title` were fixed. | Untranslated UI can no longer reach CI green |
 
 ## Next (recommended, highest value first)
 
@@ -94,15 +94,18 @@ Full findings: `docs/AUDIT.md`. This section is the prioritised work list that c
 | 50 | quality | ✅ Real-browser pixel-test rounded corners + inner border in `border.js` — covered by `scripts/check-browser.mjs` ("border corners/inner frame", light/dark, 320 px) | Settings that silently do nothing |
 | 51 | quality | Use `INFER_TIMEOUT_MS` with `AbortSignal` on request + inference | Hung requests currently hold the WASM queue |
 | 52 | quality | EXIF auto-orient on upload (`createImageBitmap(..., { imageOrientation: 'from-image' })`) | Phone photos come in rotated today |
-| 53 | arch | Extract the ~12 copy-pasted `toast/setStatus/setProgress/formatBytes/download/loadFile` helpers into one `ui.js` (~13 KB duplicated now) | Every fix currently has to be applied 12 times |
-| 54 | arch | Turn the 12 copy-pasted tool pages into one shell + `tool-page.js` driven by `config/tools.json` | Pages drift (that is how the audit bugs appeared) |
+| 53 | arch | ✅ Extract `toast/setStatus/setProgress/formatBytes/sweepI18n/bootChrome` into `public/js/ui.js`; 11 editor modules import the shared functions. Per-tool `download`, `loadFile` validation and `boot` wiring intentionally remain local. | Common UI fixes now have one source; browser/regression suites pass |
+| 54 | arch | Consolidate the 14 tool-page templates into a shared shell + registry-driven `tool-page.js` (still open; the new shell checker catches drift but does not yet remove per-page markup) | Page drift remains possible until template unification |
 | 55 | perf | Serve pre-compressed static assets (brotli/gzip) and lazy-load per-tool modules | ~40 % smaller JS on first visit |
 | 56 | perf | WebGPU execution provider when available, WASM fallback | 5–10× faster masks on capable hardware |
 | 57 | perf | Keep the 42 MB model as parts + stream, or `fs.sendFile`, instead of a permanent `Buffer` + disk copy | Halves resident memory per instance |
 | 58 | platform | Harden and independently review plugin execution sandbox | Plugin writes now require an admin key |
-| 59 | ux | Batch mode for the remaining tools, and a persistent job list across pages | Batch exists on 9 of 14 tools |
-| 60 | ux | Upload multiple files → one ZIP, and “recent files” thumbnails in the dashboard | Repeat-work loop |
-| 61 | ux | Skeleton/loading states + error boundary per page instead of a single toast | “Failed to load tool” was invisible before |
-| 62 | i18n | Move to per-locale JSON files and a CI completeness gate | `i18n.js` is one 914-line file with 170 unused keys |
+| 59 | ux | Batch mode for the remaining enabled tools, and a persistent job list across pages | Batch now works on 13 of 14 pages; Face / Plate Blur remains disabled/planned |
+| 60 | ux | ✅ Multi-select-to-ZIP batch now includes ID Photo Maker and Image Upscaler; persistent “recent files” thumbnails remain open | Repeat-work loop |
+| 61 | ux | ✅ Localized settings/card skeletons plus a page-level runtime error alert; registry boot failures are visible | Loading and unexpected runtime failures are announced visibly |
+| 62 | i18n | ✅ Split locale dictionaries into `i18n.en.js` and `i18n.bn.js`; remove 180/248 unused entries and enforce matching 317-key sets in CI | Smaller i18n facade; dead or untranslated keys fail the gate |
 | 63 | docs | Generate `/api/docs` from the route table and publish a real OpenAPI file | The README table is manual today |
 | 64 | observability | `/api/metrics` (Prometheus text) + request-id logs | Health JSON is the only signal |
+| 65 | quality | ✅ `check-shell.mjs` validates shared landmarks, navigation, footer, translated fallbacks and EN/BN roadmap parity across 17 pages | Shell drift, fallback mismatches and roadmap locale skew fail CI |
+| 66 | reliability | ✅ Branded, bilingual `404.html` served with HTTP 404 for missing static routes; API errors remain JSON | A missing URL keeps the site shell without changing API semantics |
+| 67 | performance | ✅ Include `.mjs` modules in existing on-demand gzip compression; verified the lazy ORT bundle over HTTP | Small module assets avoid uncompressed transfer |

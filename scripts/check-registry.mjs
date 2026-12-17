@@ -6,13 +6,15 @@
  *  - a schema setting without default / min / max / options
  *  - duplicate tool ids or duplicate setting keys
  *  - i18n keys used by the UI but missing from a language (checked PER LOCALE:
- *    every used key must exist in both `en` and `bn`, and the bn value must
- *    actually contain Bengali text)
+ *    every used key — including keys passed indirectly, e.g. mkRow('global.x')
+ *    — must exist in both `en` and `bn`, and the bn value must actually
+ *    contain Bengali text)
+ *  - i18n keys defined but never referenced anywhere (dead weight)
  *  - hardcoded user-facing toast strings (they bypass i18n; use t('…'))
  *  - data-i18n-* attributes the sweep does not apply
  *  - ES module imports that name a symbol the target module does not export
  */
-import { readFileSync, readdirSync, existsSync } from 'node:fs';
+import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { STRINGS } from '../public/js/i18n.js';
@@ -71,6 +73,20 @@ for (const dir of [path.join(ROOT, 'public'), path.join(ROOT, 'public', 'tools')
     }
   }
 }
+// Keys passed indirectly (mkRow('global.language'), ['dark', 'global.theme.dark'],
+// …) never show up in t('…') scans. Any dotted literal that matches an existing
+// key counts as a reference and must therefore exist in BOTH locales.
+const dotted = new Set();
+for (const dir of [path.join(ROOT, 'public', 'js'), path.join(ROOT, 'public'), path.join(ROOT, 'public', 'tools')]) {
+  for (const file of readdirSync(dir)) {
+    if (!/\.(js|html)$/.test(file) || /^i18n\./.test(file)) continue;
+    const src = readFileSync(path.join(dir, file), 'utf8');
+    for (const m of src.matchAll(/'([a-z][a-z0-9]*(?:\.[a-z0-9]+)+)'/g)) dotted.add(m[1]);
+    for (const m of src.matchAll(/"([a-z][a-z0-9]*(?:\.[a-z0-9]+)+)"/g)) dotted.add(m[1]);
+  }
+}
+for (const k of dotted) if (k in en || k in bn) used.add(k);
+
 const missingEn = [...used].filter((k) => !(k in en));
 if (missingEn.length) errors.push('i18n keys used but missing from the EN locale: ' + missingEn.join(', '));
 const missingBn = [...used].filter((k) => !(k in bn));
@@ -85,6 +101,38 @@ const untranslated = [...used].filter(
 if (untranslated.length) {
   errors.push('i18n keys whose BN value contains no Bengali text (likely untranslated): ' + untranslated.join(', '));
 }
+
+/* ---- dead i18n keys: defined but never referenced outside the locale files ---- */
+const corpusParts = [];
+const collectCorpus = (dir) => {
+  for (const name of readdirSync(dir)) {
+    const p = path.join(dir, name);
+    if (statSync(p).isDirectory()) {
+      if (/vendor$/.test(p)) continue;
+      collectCorpus(p);
+    } else if (/\.(js|html|mjs|css|webmanifest)$/.test(name) && !/^i18n\./.test(name)) {
+      let s = readFileSync(p, 'utf8');
+      if (/\.(js|mjs)$/.test(name)) s = s.replace(/\/\*[\s\S]*?\*\//g, '');
+      corpusParts.push(s);
+    }
+  }
+};
+collectCorpus(path.join(ROOT, 'public'));
+for (const f of ['server.js', 'inference-admission.js', 'tile-utils.js', 'package.json']) {
+  corpusParts.push(readFileSync(path.join(ROOT, f), 'utf8'));
+}
+for (const dir of ['scripts', 'tests']) {
+  for (const name of readdirSync(path.join(ROOT, dir))) {
+    if (/\.(mjs|js)$/.test(name)) corpusParts.push(readFileSync(path.join(ROOT, dir, name), 'utf8'));
+  }
+}
+const corpus = corpusParts.join('\n');
+// Escape hatch: keys kept on purpose without a current reference (rare).
+const UNUSED_OK = new Set([]);
+const dead = [...new Set([...Object.keys(en), ...Object.keys(bn)])].filter(
+  (k) => !UNUSED_OK.has(k) && !corpus.includes(k),
+);
+if (dead.length) errors.push('i18n keys defined but never referenced (dead weight): ' + dead.join(', '));
 
 /* ---- ES module imports resolve to real exports ---- */
 for (const file of readdirSync(path.join(ROOT, 'public', 'js'))) {

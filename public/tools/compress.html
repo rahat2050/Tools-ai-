@@ -40,7 +40,7 @@
   <div class="tool-layout">
     <aside class="side">
       <h2 data-i18n="tool.settings">Tool settings</h2>
-      <div id="sideControls"></div>
+      <div id="sideControls"><div class="skeleton-stack" aria-hidden="true"><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line short"></span><span class="skeleton skeleton-control"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-control"></span></div><span class="sr-only" role="status" data-i18n="ui.loadingSettings">Loading settings…</span></div>
       <div class="foot" style="position:static;padding:12px 0 0">
         <button class="iconbtn danger" id="resetBtn" data-i18n="settings.resetTool">Reset to defaults</button>
       </div>
@@ -80,7 +80,7 @@
         </div>
 
         <div class="foot" style="background:var(--muted-bg);padding:10px;border-radius:8px;font-size:12.5px">
-          <strong id="savingLabel" data-i18n="cc.saving">Size saving: —</strong>
+          <strong id="savingLabel" data-i18n="cc.saving">Size saving: {pct}%</strong>
         </div>
       </div>
             <div id="batchPanel" class="hidden">
@@ -98,7 +98,7 @@
 </main>
 
 <footer class="site">
-  <div class="wrap"><span data-i18n="footer.model">Tool: Image Compressor · Client-side canvas compression · No server round-trip.</span></div>
+  <div class="wrap"><span data-i18n="footer.tool.compress">Tool: Image Compressor · Client-side canvas compression · No server round-trip.</span></div>
 </footer>
 
 <div id="toasts" role="region" aria-label="Notifications" aria-live="polite"></div>

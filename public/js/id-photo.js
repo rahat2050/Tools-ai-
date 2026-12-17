@@ -3,6 +3,8 @@
 import { ensureServerConsent } from './server-consent.js';
 import { loadI18n, t, setLang, setTheme, pick } from './i18n.js';
 import * as store from './store.js';
+import { batch, renderBatchGrid, runBatch, downloadBatchZip, loadBatchFiles } from './batch.js';
+import { installErrorBoundary, showPageError } from './ui.js';
 import { getTelemetryEnabled, recordTelemetry, recordInferMs, registerSW } from './store.js';
 
 const TOOL_ID = 'id-photo';
@@ -20,6 +22,7 @@ async function loadRegistry() {
     }
   } catch (e) {
     console.error('registry load failed', e);
+    showPageError('err.registry', { msg: e.message });
   }
 }
 
@@ -132,13 +135,14 @@ const progressBar = progress.querySelector('div');
 
 dropzone.onclick = () => fileInput.click();
 dropzone.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileInput.click(); } };
-fileInput.onchange = (e) => { const file = e.target.files[0]; e.target.value = ''; if (file) void loadFile(file); };
+fileInput.onchange = (e) => { const files = Array.from(e.target.files || []); e.target.value = ''; if (files.length > 1) void loadBatchQueue(files); else if (files[0]) void loadFile(files[0]); };
 dropzone.ondragover = (e) => { e.preventDefault(); dropzone.style.borderColor = 'var(--accent)'; };
 dropzone.ondragleave = () => { dropzone.style.borderColor = ''; };
 dropzone.ondrop = (e) => {
   e.preventDefault();
   dropzone.style.borderColor = '';
-  if (e.dataTransfer.files[0]) loadFile(e.dataTransfer.files[0]);
+  const files = Array.from(e.dataTransfer.files || []);
+  if (files.length > 1) void loadBatchQueue(files); else if (files[0]) void loadFile(files[0]);
 };
 
 window.addEventListener('paste', e => {
@@ -210,7 +214,7 @@ function setView(v) {
 }
 
 // --- Background removal via server ---
-async function removeBackground(bitmap) {
+async function removeBackground(bitmap, settingsOverride = null) {
   // Resize to max 1024px for inference
   const maxDim = 1024;
   let { width: w, height: h } = bitmap;
@@ -222,7 +226,7 @@ async function removeBackground(bitmap) {
   ctx.drawImage(bitmap, 0, 0, w, h);
   const rgba = ctx.getImageData(0, 0, w, h).data;
 
-  const s = getSettings();
+  const s = settingsOverride || getSettings();
   const qs = new URLSearchParams({
     w: String(w), h: String(h),
     threshold: s.threshold ?? 0.5,
@@ -303,6 +307,52 @@ function encodeCanvas(canvas, settings) {
     mime, Number(settings.quality) / 100,
   ));
 }
+
+async function loadBatchQueue(files) {
+  const items = await loadBatchFiles(files);
+  if (!items.length) return;
+  batch.mode = 'id-photo';
+  document.getElementById('batchPanel').classList.remove('hidden');
+  document.getElementById('batchProgress').textContent = '';
+  document.getElementById('batchZipBtn').classList.add('hidden');
+  renderBatchGrid(document.getElementById('batchGrid'), { ext: getSettings().format === 'jpeg' ? 'jpg' : 'png' });
+}
+
+async function processIdPhotoBatchItem(item) {
+  const settings = getSettings();
+  const cutout = await removeBackground(item.bitmap, settings);
+  const photo = await composeIdPhoto(cutout, settings.idType, settings.bgColor);
+  if (!photo) throw new Error('Unable to decode cutout image');
+  let output = photo;
+  if (settings.printSheet) output = composePrintSheet(photo, settings.idType).canvas;
+  const blob = await encodeCanvas(output, settings);
+  const stem = item.name.replace(/\.[a-z0-9]+$/i, '') || 'photo';
+  const ext = settings.format === 'jpeg' ? 'jpg' : 'png';
+  const suffix = settings.printSheet ? '-id-photo-sheet' : '-id-photo';
+  return { blobUrl: URL.createObjectURL(blob), downloadName: `${stem}${suffix}.${ext}` };
+}
+
+function setupBatchControls() {
+  const run = document.getElementById('batchRunBtn');
+  const zip = document.getElementById('batchZipBtn');
+  run.addEventListener('click', async () => {
+    if (!batch.items.length || !ensureServerConsent()) { if (batch.items.length) statusLine.textContent = t('privacy.cancelled'); return; }
+    batch.processFn = processIdPhotoBatchItem;
+    batch.onProgress = (item, pct) => {
+      const line = document.getElementById('batchProgress');
+      line.textContent = `${item.name}: ${t('batch.status.processing')} ${pct}%`;
+      renderBatchGrid(document.getElementById('batchGrid'), { ext: getSettings().format === 'jpeg' ? 'jpg' : 'png' });
+    };
+    batch.onComplete = (done, total) => {
+      document.getElementById('batchProgress').textContent = t('batch.complete', { done, total });
+      zip.classList.toggle('hidden', done === 0);
+      renderBatchGrid(document.getElementById('batchGrid'), { ext: getSettings().format === 'jpeg' ? 'jpg' : 'png' });
+    };
+    await runBatch();
+  });
+  zip.addEventListener('click', () => void downloadBatchZip('id-photos.zip').catch((e) => { toast(t('ai.error', { msg: e.message }), 'err'); }));
+}
+setupBatchControls();
 
 async function runIdPhoto() {
   if (!originalBlob) { toast(t('ai.loadFirst'), 'err'); return; }
@@ -407,6 +457,7 @@ document.addEventListener('keydown', (e) => {
 // --- Boot ---
 store.loadAll();
 await loadI18n();
+installErrorBoundary();
 setTheme(store.getGlobal('theme'));
 document.getElementById('langBtn').textContent = document.documentElement.lang === 'bn' ? 'EN' : 'বাং';
 document.getElementById('langBtn').onclick = async () => {

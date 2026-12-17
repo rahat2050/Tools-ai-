@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Page not found — Tools AI</title>
+<meta name="description" content="The page you requested could not be found.">
+<meta property="og:title" content="Page not found — Tools AI">
+<meta property="og:description" content="The page you requested could not be found.">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#0f766e">
+<link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+<a class="skip-link" href="#main" data-i18n="a11y.skip">Skip to main content</a>
+<header class="site">
+  <div class="wrap bar">
+    <a class="brand" href="/"><span class="logo" aria-hidden="true">🧰</span><span>Tools AI</span></a>
+    <nav aria-label="Main navigation">
+      <a class="navlink" href="/" data-i18n="nav.tools">Tools</a>
+      <a class="navlink" href="/roadmap.html" data-i18n="nav.roadmap">Roadmap</a>
+      <button class="iconbtn" id="langBtn" data-i18n-aria="a11y.lang">বাং</button>
+      <button class="iconbtn" id="themeBtn" data-i18n-aria="a11y.theme">◐</button>
+    </nav>
+  </div>
+</header>
+<main class="wrap" id="main" tabindex="-1">
+  <section class="page-error not-found" role="status" aria-labelledby="notFoundTitle">
+    <p class="eyebrow">404</p>
+    <h1 id="notFoundTitle" data-i18n="err.404.title">Page not found</h1>
+    <p data-i18n="err.404.body">We couldn't find that page. It may have moved or the address may be mistyped.</p>
+    <a class="iconbtn primary" href="/" data-i18n="err.404.back">Back to all tools</a>
+  </section>
+</main>
+<footer class="site"><div class="wrap"><span data-i18n="footer.built">Built as a zero-dependency Node service + static app.</span></div></footer>
+<div id="toasts" role="region" aria-label="Notifications" aria-live="polite"></div>
+<script type="module" src="/js/404.js"></script>
+</body>
+</html>

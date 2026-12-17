@@ -51,7 +51,7 @@
   <div class="tool-layout">
     <aside class="side">
       <h2 data-i18n="tool.settings">Tool settings</h2>
-      <div id="sideControls"></div>
+      <div id="sideControls"><div class="skeleton-stack" aria-hidden="true"><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line short"></span><span class="skeleton skeleton-control"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-control"></span></div><span class="sr-only" role="status" data-i18n="ui.loadingSettings">Loading settings…</span></div>
       <div class="foot" style="position:static;padding:12px 0 0">
         <button class="iconbtn danger" id="resetBtn" data-i18n="settings.resetTool">Reset to defaults</button>
       </div>
@@ -66,7 +66,7 @@
         </div>
       </div>
       <label for="fileInput" class="sr-only" id="fileInputLabel">Upload image</label>
-      <input type="file" id="fileInput" accept="image/png,image/jpeg,image/webp" class="hidden" aria-labelledby="fileInputLabel">
+      <input type="file" id="fileInput" accept="image/png,image/jpeg,image/webp" multiple class="hidden" aria-labelledby="fileInputLabel">
 
       <div id="workspace" class="hidden" style="display:flex;flex-direction:column;gap:14px">
         <div class="ctl-row" style="flex-wrap:wrap">
@@ -99,12 +99,22 @@
           <div class="dim-label" id="sheetDims"></div>
         </div>
       </div>
+      <div id="batchPanel" class="hidden" aria-label="Batch processing">
+        <div class="ctl-row" style="flex-wrap:wrap;margin:6px 0 10px">
+          <strong data-i18n="batch.ai.title">Batch queue</strong>
+          <span class="statusline" id="batchProgress" style="min-width:0" aria-live="polite"></span>
+          <span class="spacer"></span>
+          <button class="iconbtn primary" id="batchRunBtn" data-i18n="batch.ai.run">Run all</button>
+          <button class="iconbtn hidden" id="batchZipBtn" data-i18n="batch.ai.zip">Download ZIP</button>
+        </div>
+        <div id="batchGrid" class="batchgrid"></div>
+      </div>
     </section>
   </div>
 </main>
 
 <footer class="site">
-  <div class="wrap"><span data-i18n="footer.model">Model: ISNet-small · Background removal via server API</span></div>
+  <div class="wrap"><span data-i18n="footer.tool.id-photo">Model: ISNet-small · Background removal via server API</span></div>
 </footer>
 
 <div id="toasts" role="region" aria-label="Notifications" aria-live="polite"></div>

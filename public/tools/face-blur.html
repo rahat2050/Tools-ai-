@@ -33,14 +33,14 @@
     <h1 id="toolName">Face / Plate Blur</h1>
     <p id="toolDesc"></p>
     <div class="foot" style="margin-top:8px;color:var(--muted);font-size:12.5px" data-i18n="fb.modelNotice">
-      Face and plate blur is planned and not yet available.
+Face and plate blur is planned and is not available yet.
     </div>
   </div>
 
   <div class="tool-layout">
     <aside class="side">
       <h2 data-i18n="tool.settings">Tool settings</h2>
-      <div id="sideControls"></div>
+      <div id="sideControls"><div class="skeleton-stack" aria-hidden="true"><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line short"></span><span class="skeleton skeleton-control"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-control"></span></div><span class="sr-only" role="status" data-i18n="ui.loadingSettings">Loading settings…</span></div>
       <div class="foot" style="position:static;padding:12px 0 0">
         <button class="iconbtn danger" id="resetBtn" data-i18n="settings.resetTool">Reset to defaults</button>
       </div>
@@ -88,7 +88,7 @@
 </main>
 
 <footer class="site">
-  <div class="wrap"><span data-i18n="footer.model">Tool: Face / Plate Blur · Planned; detection is not available yet.</span></div>
+  <div class="wrap"><span data-i18n="footer.tool.face-blur">Tool: Face / Plate Blur · Planned; detection is not available yet.</span></div>
 </footer>
 
 <div id="toasts" role="region" aria-label="Notifications" aria-live="polite"></div>

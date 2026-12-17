@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import http from 'node:http';
-import { deflateSync } from 'node:zlib';
+import { deflateSync, gunzipSync } from 'node:zlib';
 import { once } from 'node:events';
 
 async function runServer(key, origin = '', extraEnv = {}) {
@@ -59,6 +59,11 @@ test('routes distinguish missing resources and methods, serve WASM and use a con
   const { child, url } = await runServer('', 'https://tools.example.org');
   try {
     assert.equal((await fetch(`${url}/api/unknown`)).status, 404);
+    const missingPage = await fetch(`${url}/missing/page`);
+    assert.equal(missingPage.status, 404);
+    assert.match(missingPage.headers.get('content-type'), /text\/html/);
+    assert.match(await missingPage.text(), /Page not found/);
+    assert.equal((await fetch(`${url}/missing/page`, { method: 'HEAD' })).status, 404);
     assert.equal((await fetch(`${url}/api/health`, { headers: { host: '[' } })).status, 200);
     assert.equal((await fetch(`${url}/%zz`)).status, 400);
     assert.equal((await fetch(`${url}/api/health`)).status, 200);
@@ -68,6 +73,19 @@ test('routes distinguish missing resources and methods, serve WASM and use a con
     const wasm = await fetch(`${url}/v1/ort-wasm-simd-threaded.wasm`, { method: 'HEAD' });
     assert.equal(wasm.status, 200);
     assert.equal(wasm.headers.get('content-type'), 'application/wasm');
+    const compressedModule = await new Promise((resolve, reject) => {
+      const request = http.get(`${url}/vendor/ort.wasm.bundle.min.mjs`, { headers: { 'accept-encoding': 'gzip' } }, response => {
+        const chunks = [];
+        response.on('data', chunk => chunks.push(chunk));
+        response.on('end', () => resolve({ status: response.statusCode, headers: response.headers, body: Buffer.concat(chunks) }));
+      });
+      request.on('error', reject);
+    });
+    assert.equal(compressedModule.status, 200);
+    assert.equal(compressedModule.headers['content-encoding'], 'gzip');
+    assert.match(compressedModule.headers.vary || '', /Accept-Encoding/i);
+    assert.match(compressedModule.headers['content-type'], /javascript/);
+    assert.ok(gunzipSync(compressedModule.body).length > compressedModule.body.length, 'MJS module is gzip-compressed');
     assert.equal((await fetch(`${url}/v1/does-not-exist.wasm`)).status, 404);
     const robots = await (await fetch(`${url}/robots.txt`)).text();
     assert.match(robots, /https:\/\/tools\.example\.org\/sitemap\.xml/);

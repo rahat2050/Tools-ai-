@@ -134,14 +134,15 @@
 
 | কাজ | ডিটেইল | শেষ হলে যা যাচাই হবে |
 |-----|---------|------------------------|
-| ২.১ i18n পুনর্গঠন (#৬) | per-locale JSON + মৃত ~১৮০ key অপসারণ + রোডম্যাপ আইটেমে বাংলা (#৮) | নতুন completeness gate পাস; বাংলা রোডম্যাপ |
-| ২.২ Shared `ui.js` (#৩) | `toast/setStatus/setProgress/formatBytes/download/loadFile` এক মডিউলে; পুরনো কল সাইট-ওয়াইড | রিগ্রেশন স্যুট অপরিবর্তিত পাস + ডুপ্লিকেট সংখ্যা কমা |
-| ২.৩ Tool shell (#৩) | ১৪ পেজের পুনরাবৃত্ত header/dropzone/footer markup এক টেমপ্লেটে | ১৬-পেজ boot + Chromium suite পাস; ভিজ্যুয়াল পার্থক্য নেই |
-| ২.৪ Batch: id-photo, upscale (#৪) | বিদ্যমান batch মডিউল ব্যবহার করে | নতুন batch টেস্ট + ZIP যাচাই |
-| ২.৫ Loading/error states (#১১) | প্রতি পেজে skeleton + স্পষ্ট error boundary | ব্যর্থ অবস্থায় ব্যবহারকারী বার্তা দেখতে পান |
-| ২.৬ styled 404 (#১১ তালিকার #১১) | সাইট শেলসহ 404 | অচেনা পাথে ব্র্যান্ডেড পেজ |
-| ২.৭ গতি (#৭) | pre-compressed অ্যাসেট + lazy-load | প্রথম ভিজিটে JS ~৪০% ছোট; সব টেস্ট পাস |
-| ২.৮ ডক/PR পরিষ্কার (#১২, #১৩) | PR #১০ সিদ্ধান্ত; PR #১৩-এর CI সমাধানে সহায়তা | main সবুজ অবস্থা বজায় |
+| ২.১ i18n পুনর্গঠন (#৬) ✅ | per-locale module, মৃত key অপসারণ, নতুন dead-key/indirect-use gate এবং bilingual data-driven roadmap | EN/BN-এ বর্তমানে ৩১৭টি সমান key; ৫৩টি roadmap item দুই locale-এ |
+| ২.২ Shared `ui.js` (#৩) ✅ | ১১ editor-এ `toast/setStatus/setProgress/formatBytes/sweepI18n/bootChrome` shared; `download/loadFile` per-tool রাখা | ৪১ regression + পূর্ণ Chromium suite পাস; common helpers-এর duplicate অপসারিত |
+| ২.৩ Shell consistency (#৩) ✅ | ১৭ পেজে shared landmark/nav/footer ও static English fallback checker; কিছু বাস্তব drift সংশোধন। এক template-এ পেজ একীভূত করা আলাদা backlog | CI checker, ১৭-পেজ boot ও Chromium/axe suite পাস |
+| ২.৪ Batch: id-photo, upscale (#৪) ✅ | shared batch module, multi-select, per-file status, consent-protected sequential inference, ZIP | দুটো tool-এই Chromium batch/ZIP test পাস |
+| ২.৫ Loading/error states (#১১) ✅ | settings/card skeleton ও localized runtime error boundary | skeleton completion + synthetic uncaught error alert browser test পাস |
+| ২.৬ styled 404 (#১১ তালিকার #১১) ✅ | bilingual branded page; server missing static routes-এ 404 status বজায় | HTTP/HEAD 404, API JSON semantics, page boot ও axe যাচাই |
+| ২.৭ গতি (#৭) ✅ (সীমিত) | বিদ্যমান on-demand gzip-এ `.mjs` যোগ; lazy-loaded ORT bundle যাচাই। Precompressed assets/lazy-load redesign বা ৪০% সাশ্রয়ের দাবি নয় | HTTP gzip header/ratio test + সব suite পাস |
+| ২.৮ ডক/PR পরিষ্কার (#১২, #১৩) ✅ (রিপোর্টসহ) | PR #১৩ ইতিমধ্যে merged; run 49915064023-এর browser check failed, rerun GitHub-এ blocked (“workflow file may be broken”). বর্তমান branch-এর local Chromium suite পাস; remote ওই run সবুজ বলে দাবি নয় | docs/backlog সিঙ্ক; বর্তমান branch-এ commit/push/CI watch বাকি |
+| ২.৯ Roadmap EN/BN ✅ | ৫৩টি item-সহ সমগঠন locale data, dynamic rendering এবং structure/script gate | ইংরেজি/বাংলা toggle-এ item count ৫৩, axe শূন্য |
 
 **ফেজ ২ শর্ত:** সব টেস্ট স্যুট পাস; axe violation শূন্য থাকে; ডুপ্লিকেট কোডের পরিমাণ মাপা যায় (আগে/পরে); বাংলা ও ইংরেজি দুই মোডে হাতে-করে QA।
 
@@ -165,6 +166,6 @@
 ## ৬. পরবর্তী ধাপ
 
 1. ~~এই তালিকা দেখুন~~ → **ফেজ ১ সম্পন্ন** (২০২৬-১২-১৭): সব সংশোধন + CI গেট + PR #১০ বন্ধ।
-2. **এখন ফেজ ২-এর অনুমতি চাইছি** (i18n পুনর্গঠন + মৃত key অপসারণ, shared `ui.js`/tool-shell ডুপ্লিকেশন কমানো, id-photo/upscale batch, loading/error state, styled 404, গতি) — অনুমতি পাওয়ার পর শুরু হবে, তারপর যাচাই রিপোর্ট দিয়ে ফেজ ৩-এ যাওয়ার জন্য আবার অনুমতি চাইব।
+2. **ফেজ ২-এর কাজ সম্পন্ন; commit/push ও remote CI পর্যবেক্ষণ বাকি।** পূর্ণ handoff-এর আগে বর্তমান branch-এর সব suite আবার চালানো হবে। ফেজ ৩ এখনও অনুমোদিত নয়; সে পর্যায়ে যাওয়ার আগে আলাদা অনুমতি লাগবে।
 
 *সীমাবদ্ধতা: এই স্ক্যান কোড + চালানো টেস্ট-ভিত্তিক। বাস্তব ফোন/Firefox/Safari, screen reader ও স্বাধীন নিরাপত্তা অডিট এখনও আলাদা কাজ।*

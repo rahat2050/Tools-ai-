@@ -2105,10 +2105,10 @@ async function handleBatch(req, res, work) {
   res.end(Buffer.from(zip));
 }
 
-/* Compressible text assets get gzip on the fly (only the small ones: HTML/CSS/JS/JSON/SVG/manifest).
+/* Compressible text assets get gzip on the fly (only the small ones: HTML/CSS/JS/MJS/JSON/SVG/manifest).
    Buffers are cached by path+mtime so a hit costs one lookup, not one deflate. */
 const gzipCache = new Map(); // filePath -> { key, buf }
-const COMPRESSIBLE = new Set(['.html', '.css', '.js', '.json', '.svg', '.webmanifest', '.txt', '.xml', '.md']);
+const COMPRESSIBLE = new Set(['.html', '.css', '.js', '.mjs', '.json', '.svg', '.webmanifest', '.txt', '.xml', '.md']);
 function maybeGzip(req, filePath, ext, st) {
   if (!COMPRESSIBLE.has(ext) || st.size > 2 * 1024 * 1024) return null;
   const accept = String(req.headers['accept-encoding'] || '');
@@ -2122,7 +2122,7 @@ function maybeGzip(req, filePath, ext, st) {
   return buf;
 }
 
-function serveFile(res, filePath, cacheControl) {
+function serveFile(res, filePath, cacheControl, statusCode = 200) {
   let st;
   try {
     st = statSync(filePath);
@@ -2134,7 +2134,7 @@ function serveFile(res, filePath, cacheControl) {
   securityHeaders(res);
   const etag = `W/"${st.size}-${st.mtimeMs.toString(36)}"`;
   const inm = res.req.headers['if-none-match'];
-  if (inm && inm.split(',').map((v) => v.trim()).includes(etag)) {
+  if (statusCode === 200 && inm && inm.split(',').map((v) => v.trim()).includes(etag)) {
     res.writeHead(304, { ETag: etag, 'Cache-Control': cacheControl });
     return res.end();
   }
@@ -2152,7 +2152,7 @@ function serveFile(res, filePath, cacheControl) {
   } else {
     headers['Content-Length'] = st.size;
   }
-  res.writeHead(200, headers);
+  res.writeHead(statusCode, headers);
   if (res.req.method === 'HEAD') return res.end();
   if (gz) return res.end(gz);
   const stream = createReadStream(filePath);
@@ -2378,6 +2378,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     stats.errors += 1;
+    if (serveFile(res, path.join(PUBLIC_DIR, '404.html'), 'no-cache', 404)) return;
     securityHeaders(res);
     res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8' });
     res.end('<!doctype html><meta charset="utf-8"><title>404</title><body style="font:16px system-ui;padding:3rem"><h1>404</h1><p><a href="/">Tools AI</a></p>');

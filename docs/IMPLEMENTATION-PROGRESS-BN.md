@@ -91,3 +91,29 @@
 - **PR #১০ (`arena/94f398ef`):** main-এর সঙ্গে কোনো merge base নেই (আলাদা ইতিহাস), merge DIRTY/দ্বন্দ্বপূর্ণ, ১১ ডিসেম্বর থেকে স্থবির এবং তার প্রধান কাজ পরবর্তী PR #১১/#১২-তে মার্জ হয়ে গেছে — তাই বন্ধ করা হয়েছে (প্রয়োজনে পুনরায় খোলা যাবে)।
 
 - সর্বশেষ যাচাই: `check-registry` (নতুন গেটসহ), ৪১/৪১ regression, ১৬-পেজ jsdom boot এবং পূর্ণ Chromium suite (axe/pixel/offline/ONNX/batch/upscale/ID-photo) পাস; BN মানগুলো `t()` দিয়ে সরাসরি যাচাই করা হয়েছে। Node 22-এ চালানো; CI-তে Node 18/22 দুটোতেই চলবে।
+
+## ফেজ ২ — কাঠামো, ব্যাচ ও পৃষ্ঠা-অভিজ্ঞতা (১৬ ডিসেম্বর ২০২৬)
+
+`docs/AUDIT-PLAN-BN-2026-12-16.md`-এর ফেজ ২-এর local কাজ সম্পন্ন। Remote CI এই branch push না হওয়া পর্যন্ত যাচাই হয়নি; ফেজ ৩ অনুমোদিত নয়।
+
+- **i18n পুনর্গঠন:** ৪২৮টি মৃত key বাদ দিয়ে `public/js/i18n.en.js` ও `i18n.bn.js`-এ প্রাথমিক split-এ ২৯৩টি করে key ছিল; পরের shell/batch/error/404 feature-এর ২৪টি key যোগ হয়ে এখন ৩১৭টি করে আছে এবং দুই locale-এর key set একই। `i18n.js` এখন import, normalization ও পুরোনো API-র পাতলা facade। Registry gate indirect dotted-literal use এবং dead-key corpus-ও ধরে; negative test-এ মৃত key ও `mkRow()`-এর মাধ্যমে ব্যবহৃত en-only key ধরা পড়েছে।
+- **Shared UI:** ১১টি editor module থেকে অভিন্ন `toast`, `setStatus`, `setProgress`, `formatBytes`, `sweepI18n` ও `bootChrome` `public/js/ui.js`-এ নেওয়া হয়েছে। Per-tool `download`, `loadFile` validation এবং `boot` wiring স্থানীয় রাখা হয়েছে—এগুলো একরকম নয়। সরানো ফাংশনের মোট source line আগে/পরে `git diff`-এ যাচাই করা হয়েছে।
+- **Shell consistency:** `scripts/check-shell.mjs` এখন ১৭টি পেজে doctype/lang, viewport/description/theme-color, skip link, main landmark, labelled navigation, toggles, toast region, footer ও `data-i18n`-এর English fallback পরীক্ষা করে। Roadmap-এর EN/BN section/item count, order, status এবং বাংলা script-ও যাচাই হয়। একটি ভাঙা roadmap nav-এর negative run gate-এ ধরা পড়ে। এটি markup-কে shared template-এ একত্র করেনি; সেই backlog আলাদা খোলা আছে।
+- **শেল drift ঠিক করা:** tool footer-গুলো একই `footer.model` key-তে ভুল model text পেত; tool-ভিত্তিক footer key যোগ হয়েছে। Border/Text Overlay/Upscale button এবং Metadata drop-area fallback registry-র English মানের সঙ্গে মিলেছে; Compress ও Face Blur-এর আরও দুই fallback mismatch ঠিক হয়েছে। Roadmap nav-এ `aria-label` যোগ হয়েছে।
+- **ID Photo ও Upscale batch:** multiple file selection/drop হলে existing batch queue ব্যবহার করে ক্রমানুসারে একেকটি source decode, server-consent gate, per-item status/result এবং ZIP download হয়; queue limit ১২। Settings পরিবর্তনে stale result invalidation shared batch module সামলায়। Chromium-এ দুই tool-এর multi-file run ও ZIP-ready state পরীক্ষা হয়েছে; server response browser route দিয়ে fixture-এ mock হলেও single-item server inference আলাদাভাবে বাস্তবভাবে পরীক্ষা করা হয়েছে।
+- **Loading ও runtime error:** Dashboard card এবং schema controls-এ skeleton; editor modules-এ loading status আগে থেকেই ছিল। Shared `ui.js` error boundary uncaught exception/unhandled rejection-এ localized `role=alert` page banner দেখায়। Registry fetch ব্যর্থ হলেও Dashboard/AI pages-এ দৃশ্যমান alert যোগ হয়েছে। Browser suite-এ skeleton clear ও synthetic runtime error/axe পরীক্ষা হয়েছে।
+- **Styled 404:** `public/404.html` ও i18n-aware page script যোগ; অজানা static route-এ server এখন branded HTML-টি HTTP 404 status-সহ পরিবেশন করে (HEAD-ও 404)। `/api/*`-এর 404 JSON আগের মতোই JSON থাকে। Direct template ও missing route—দুটিই shell/boot/axe suite-এ আছে; sitemap-এ 404 ঢোকেনি।
+- **Performance:** `server.js`-এর existing on-demand gzip set-এ `.mjs` যোগ; `.wasm` binary অপরিবর্তিত। HTTP test lazy-loaded 77 KB ORT module-এর `Content-Encoding: gzip`, `Vary: Accept-Encoding` ও decompressed body যাচাই করে। Precompressed output, ৪০% first-visit reduction বা lazy-load redesign দাবি করা হচ্ছে না।
+- **দ্বিভাষিক roadmap:** ৫৩টি shipped/soon/later item ছয়টি section-এ `roadmap-data.en.js` ও `.bn.js` থেকে render হয়। EN/BN data structure gate-এ সমান; browser test দুই ভাষায় item count ও axe যাচাই করে।
+- **CI / PR #১৩:** PR #১৩ ইতিমধ্যে merged ছিল, কিন্তু run `49915064023`-এর browser check failure-টি rerun করতে GitHub বাধা দিয়েছে (“workflow file may be broken”); Actions log host এই sandbox-এ পৌঁছানো যায়নি। তাই ওই historical run সবুজ দাবি নয়। বর্তমান branch-এর সম্পূর্ণ Chromium suite একাধিকবার local-এ পাস করেছে; push-এর পর branch CI আলাদা করে দেখা বাকি।
+
+### এই ফেজের স্থানীয় যাচাই
+
+- `check-registry.mjs` — PASS; dead/indirect i18n negative cases-ও চালানো হয়েছিল।
+- `npm run check:shell` — ১৭ page, EN/BN roadmap invariants PASS; broken-nav negative test ধরা পড়ে।
+- `npm test` — ৪১/৪১ PASS।
+- `BASE_URL=http://127.0.0.1:3000 node scripts/check-pages.mjs` — ১৭/১৭ PASS।
+- `PORT=3111 node server.js`-সহ `npm run test:browser` — ১৭ page axe/overflow, runtime boundary, bilingual roadmap, offline boot, ONNX, server inference, editor batches, ID Photo/Upscale batches সহ সব PASS।
+- সম্পূর্ণ syntax sweep ও `git diff --check` — PASS।
+
+এই যাচাই বাস্তব Firefox/Safari, screen reader, ফোন/মোবাইল ডিভাইস, passport-photo-এর সরকারি compliance বা স্বাধীন security review-এর বিকল্প নয়।
