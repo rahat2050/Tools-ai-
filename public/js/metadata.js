@@ -112,7 +112,7 @@ async function loadFiles(fileList) {
   $('#batchPanel').classList.add('hidden');
   $('#batchZipBtn').classList.add('hidden');
   setProgress(0);
-  if (files.length > 12) toast(getLang() === 'bn' ? 'সর্বোচ্চ ১২টি ফাইল পড়া হবে; বাকিগুলো বাদ দেওয়া হয়েছে।' : 'Only the first 12 files will be read; the rest were skipped.', 'err');
+  if (files.length > 12) toast(t('md.limit12'), 'err');
   const selected = files.slice(0, 12);
   const results = [];
   for (const file of selected) {
@@ -128,7 +128,7 @@ async function loadFiles(fileList) {
   if (selected.length === 1) {
     const result = results[0];
     if (!result.meta) {
-      toast((getLang() === 'bn' ? 'ফাইল পড়া যায়নি: ' : 'Could not read file: ') + result.err, 'err');
+      toast(t('md.readErr', { msg: result.err }), 'err');
       setStatus('status.idle');
       return;
     }
@@ -301,7 +301,7 @@ window.addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); $('#downloadBtn')?.click?.(); }
 });
 
-function reportLoadError(error) { console.error(error); toast(getLang() === 'bn' ? 'ফাইল পড়া যায়নি।' : 'Could not read file.', 'err'); }
+function reportLoadError(error) { console.error(error); toast(t('batch.readError'), 'err'); }
 
 /* ---------------------------------------------------------- boot */
 async function boot() {
@@ -351,4 +351,4 @@ async function boot() {
   });
 }
 
-boot().catch((e) => { console.error(e); toast('Failed to load tool', 'err'); });
+boot().catch((e) => { console.error(e); toast(t('err.loadTool'), 'err'); });

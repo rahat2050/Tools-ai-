@@ -1054,7 +1054,7 @@
           "max": 100,
           "step": 1,
           "hint": "Left edge of crop region (%).",
-          "hintBn": "বন ডান প্রান্ত (%)"
+          "hintBn": "বাম প্রান্ত (%)"
         },
         {
           "key": "top",

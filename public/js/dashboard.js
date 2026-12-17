@@ -539,5 +539,5 @@ async function boot() {
 
 boot().catch((e) => {
   console.error(e);
-  toast('Failed to load tool registry: ' + e.message, 'err');
+  toast(t('err.registry', { msg: e.message }), 'err');
 });

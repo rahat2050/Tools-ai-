@@ -77,3 +77,17 @@
 - Metadata tool ৬৪ MiB-এর বেশি পৃথক ফাইল পড়ার আগেই প্রত্যাখ্যান করে। Parser সর্বাধিক ৪০৯৬ segment, ৮টি EXIF block, ১২৮টি PNG text field, প্রতি text value-তে ৪০৯৬ অক্ষর এবং ৩২টি পৃথক warning (পরে suppression notice) রাখে; সীমার কারণে তথ্য বাদ পড়তে পারে বলে সতর্ক করে। Metadata না দেখানো মানেই তা নেই বা ছবি privacy-safe, এমন নিশ্চয়তা নয়।
 - বাস্তব headless Chromium-এ সাধারণ Border editor-এ ১২টি synthetic ২০০০×২০০০ ছবির batch-এ সর্বোচ্চ একটি tracked bitmap সক্রিয় ছিল এবং সব ২৪টি decode বন্ধ হয়েছে; sampled browser-descendant RSS peak প্রায় ৪৫৩ MiB। Background Remover-এ দুটি ছোট synthetic ছবির বাস্তব server inference ও JPEG re-render-এ একটি source bitmap একবারে সক্রিয় ছিল, ছয়টি source decode-ই বন্ধ হয়েছে এবং ফাইল signature মিলেছে। এগুলো নির্দিষ্ট synthetic পরীক্ষা; বাস্তব ডিভাইসের memory limit, ছবির গুণমান বা ১৬০ MP সক্ষমতার প্রমাণ নয়।
 - সর্বশেষ সম্পূর্ণ যাচাই: Node 18 ও Node 22-এ ৪১/৪১ regression, registry, ১৬-পেজ jsdom boot, model smoke, `git diff --check` এবং পূর্ণ Chromium suite পাস। আগের সমান্তরাল resource-intensive test run-এ browser inference timeout ও preview server বন্ধ হয়েছিল; নতুন server-এ serial Chromium run পাস করেছে। Remote CI, Firefox/Safari, screen reader, বাস্তব মোবাইল ও স্বাধীন security review এখনও সম্পন্ন হয়নি।
+
+## ফেজ ১ — সংশোধন ও সত্যতা (১৬ ডিসেম্বর ২০২৬)
+
+`docs/AUDIT-PLAN-BN-2026-12-16.md`-এর পরিকল্পনার প্রথম ফেজ; কাঠামো/আর্কিটেকচার অপরিবর্তিত রেখে শুধু সংশোধন ও CI গেট।
+
+- **বাংলা অনুবাদ ঘাটতি:** ব্যবহৃত ৫টি কী-তে BN অনুবাদ যোগ — `cc.batch.title/runAll/zip` (কম্প্রেসের ব্যাচ প্যানেল), `status.idle`/`status.error` (সব এডিটরের স্ট্যাটাস লাইন)। কম্প্রেসের `cc.batchLoaded` বার্তাও নতুন «সব চালু করুন» বোতামের সঙ্গে মিলিয়ে সংশোধন।
+- **বাংলা টাইপো:** `টেক্সত`→`টেক্সট` (৪ জায়গা), `নিখিল মাত্রা`→`নির্দিষ্ট মাত্রা`, `সার্ভার মোড়ে`→`সার্ভার মোডে`, এবং `config/tools.json` crop-এর বাম হিন্ট `বন ডান প্রান্ত`→`বাম প্রান্ত (%)`।
+- **Hardcoded ইংরেজি বার্তা:** ১৩টি JS ফাইলের ৩৫টি toast call site i18n key-এ রূপান্তর (`err.encode`, `err.failed`, `err.loadTool`, `err.registry`, `err.boot`, `md.limit12`, `md.readErr`), প্রতিটির EN+BN অনুবাদ সহ; metadata-র তিনটি ভেতরে-লেখা `getLang()` ternary-ও কী-ভিত্তিক।
+- **CI গেট (নতুন, ইচ্ছাকৃত ভাঙা চারটি নেগেটিভ টেস্টে যাচাইকৃত):** `check-registry.mjs` এখন (১) প্রতিটি ব্যবহৃত কী EN **ও** BN — দুই লোকেলেই থাকতে হবে; (২) BN মানে বাংলা লিপি না থাকলে (EN-এ ল্যাটিন অক্ষর থাকলে) ব্যর্থ; (৩) `toast('…')`/`|| '…'` fallback/inline locale ternary নিষিদ্ধ; (৪) sweep প্রয়োগ না করে এমন `data-i18n-*` অ্যাট্রিবিউট নিষিদ্ধ; (৫) `notifyStatus(` কী-ও স্ক্যান হয়; (৬) কমেন্টের ভেতরের উদাহরণ (`t('X')`) বাদ দেওয়া হয়।
+- **SEO/PWA:** `index.html`-এ বর্ণনামূলক `<title>`, og/twitter ট্যাগ ও theme-color যোগ (১৫টি পেইজে আগেই ছিল); SW `SHELL_VERSION` v16→v17; service-worker টেস্টের ক্যাশ ফিক্সচার এখন `sw.js` থেকে ভার্সন ডাইনামিকভাবে পড়ে (ভবিষ্যতে বাম্পে টেস্ট ভাঙবে না)।
+- **ডকুমেন্ট সিঙ্ক:** IMPROVEMENTS #১৫ (CI বর্ণনা), #৫০ (border pixel test — আসলে শিপড, ✅), নতুন #৪৮b; roadmap.html-এ CI লেখা হালনাগাদ, border pixel test থেকে Later→Shipped সরানো ও i18n-gate আইটেম যোগ।
+- **PR #১০ (`arena/94f398ef`):** main-এর সঙ্গে কোনো merge base নেই (আলাদা ইতিহাস), merge DIRTY/দ্বন্দ্বপূর্ণ, ১১ ডিসেম্বর থেকে স্থবির এবং তার প্রধান কাজ পরবর্তী PR #১১/#১২-তে মার্জ হয়ে গেছে — তাই বন্ধ করা হয়েছে (প্রয়োজনে পুনরায় খোলা যাবে)।
+
+- সর্বশেষ যাচাই: `check-registry` (নতুন গেটসহ), ৪১/৪১ regression, ১৬-পেজ jsdom boot এবং পূর্ণ Chromium suite (axe/pixel/offline/ONNX/batch/upscale/ID-photo) পাস; BN মানগুলো `t()` দিয়ে সরাসরি যাচাই করা হয়েছে। Node 22-এ চালানো; CI-তে Node 18/22 দুটোতেই চলবে।

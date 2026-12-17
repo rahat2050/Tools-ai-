@@ -6,9 +6,12 @@ import vm from 'node:vm';
 test('service worker activation removes only old app-owned caches', async () => {
   const events = new Map(), deleted = [];
   const source = readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8');
+  const versionMatch = source.match(/SHELL_VERSION = '([^']+)'/);
+  assert.ok(versionMatch, 'sw.js must declare SHELL_VERSION');
+  const currentShellCache = 'toolsai-shell-' + versionMatch[1];
   const context = {
     self: { addEventListener: (event, listener) => events.set(event,listener), clients: { claim: async () => {} } },
-    caches: { keys: async () => ['toolsai-shell-v1','toolsai-shell-v16','toolsai-runtime-v1','toolsai-model-v1','another-app-cache'], delete: async key => deleted.push(key) },
+    caches: { keys: async () => ['toolsai-shell-v1', currentShellCache, 'toolsai-runtime-v1', 'toolsai-model-v1', 'another-app-cache'], delete: async key => deleted.push(key) },
     location: { origin:'http://localhost' },
   };
   vm.runInNewContext(source,context);

@@ -1,7 +1,7 @@
 /* Tools AI service worker — offline app shell + runtime caching of heavy assets.
    The model itself lives in the Cache API bucket 'toolsai-model-v1' managed by the app;
    here we cache-first the raw runtime binaries so repeat visits are instant even offline. */
-const SHELL_VERSION = 'v16'; // bump on every shell change so old caches are dropped
+const SHELL_VERSION = 'v17'; // bump on every shell change so old caches are dropped
 const SHELL_CACHE = 'toolsai-shell-' + SHELL_VERSION;
 const RUNTIME_CACHE = 'toolsai-runtime-v1';
 const SHELL = [

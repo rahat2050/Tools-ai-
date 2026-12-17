@@ -43,7 +43,8 @@
       <li class="rm-item done"><span class="dot"></span><div><div class="cat">quality</div><div class="what">Edge decontamination: background-colour fringe removed from semi-transparent edge pixels</div><div class="why">Cuts no longer carry a halo of the old background colour.</div></div></li>
       <li class="rm-item done"><span class="dot"></span><div><div class="cat">api</div><div class="what">Server accepts <code>image/png</code> directly (pure-JS PNG decoder, 8/16-bit, non-interlaced)</div><div class="why">API users upload files instead of decoding pixels in a browser first.</div></div></li>
       <li class="rm-item done"><span class="dot"></span><div><div class="cat">reliability</div><div class="what">PWA: service worker precaches the app shell and runtime binaries; works offline after first visit</div><div class="why">Flaky networks stop blocking work; repeat visits start instantly.</div></div></li>
-      <li class="rm-item done"><span class="dot"></span><div><div class="cat">devex</div><div class="what">CI: GitHub Actions workflow runs syntax checks + the model/inference smoke test on every push</div><div class="why">Model or runtime regressions fail the build before release.</div></div></li>
+      <li class="rm-item done"><span class="dot"></span><div><div class="cat">devex</div><div class="what">CI: GitHub Actions runs syntax checks, registry/i18n invariants, model smoke, jsdom page-boot, regression tests and a real Chromium suite on every push</div><div class="why">Model, page and browser regressions fail the build before release.</div></div></li>
+      <li class="rm-item done"><span class="dot"></span><div><div class="cat">quality</div><div class="what">Real-browser pixel tests for Border / Frame (rounded corners + inner frame)</div><div class="why">Covered by the Chromium suite in light/dark at 320 px, alongside axe checks.</div></div></li>
     </ul>
   </div>
 
@@ -73,6 +74,7 @@
         <li class="rm-item done"><span class="dot"></span><div><div class="cat">quality</div><div class="what">Server-mode alpha matting for fine hair strands (guided filter refinement)</div><div class="why">Decontamination shipped in v0.3; matting refines hair/fur edges via guided filter on the server; upload consent is required.</div></div></li>
         <li class="rm-item done"><span class="dot"></span><div><div class="cat">api</div><div class="what">Fetch-by-URL input for the inference API (with SSRF guards)</div><div class="why">PNG decode shipped in v0.3; URL input is the last API ergonomics step.</div></div></li>
         <li class="rm-item done"><span class="dot"></span><div><div class="cat">features</div><div class="what">Batch on the server: multi-image ZIP endpoint for headless pipelines</div><div class="why">Mirrors the browser batch mode for API users.</div></div></li>
+        <li class="rm-item done"><span class="dot"></span><div><div class="cat">quality</div><div class="what">Per-locale i18n gate in CI: every used key must exist in EN and BN with real Bengali text, and user-facing toasts must go through <code>t()</code></div><div class="why">Untranslated keys, leftover English toasts and unsupported <code>data-i18n-*</code> attributes now fail the build.</div></div></li>
       </ul>
     </div>
 
@@ -108,7 +110,6 @@
     <ul class="rm-list">
       <li class="rm-item soon"><span class="dot"></span><div><div class="cat">features</div><div class="what">Implement and validate face and plate detection before enabling Face / Plate Blur</div><div class="why">The endpoint currently returns 501; a model file alone is not enough.</div></div></li>
       <li class="rm-item soon"><span class="dot"></span><div><div class="cat">features</div><div class="what">Convert tool (PNG / JPEG / WebP / AVIF) and PDF ↔ image</div><div class="why">Most-requested capability gaps in an image toolkit; both are pure canvas work.</div></div></li>
-      <li class="rm-item soon"><span class="dot"></span><div><div class="cat">quality</div><div class="what">Real-browser pixel tests for Border / Frame</div><div class="why">Verify rounded corners and inner borders across browsers.</div></div></li>
       <li class="rm-item later"><span class="dot"></span><div><div class="cat">performance</div><div class="what">WebGPU execution provider when available (jsep WASM build)</div><div class="why">10× faster masks on modern GPUs; falls back to WASM automatically.</div></div></li>
       <li class="rm-item later"><span class="dot"></span><div><div class="cat">architecture</div><div class="what">One shared tool shell + <code>ui.js</code> helpers instead of 12 copy-pasted pages</div><div class="why">The audit found 13 KB of duplicated helpers and 12 drifting page shells.</div></div></li>
       <li class="rm-item later"><span class="dot"></span><div><div class="cat">platform</div><div class="what">Independently review and harden the plugin run sandbox</div><div class="why">Plugin writes require an admin key; sandbox security still needs review.</div></div></li>

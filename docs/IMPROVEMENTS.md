@@ -26,7 +26,7 @@ Status legend: ✅ shipped · 🚧 in progress / next · ⏳ later. Historical e
 | 12 | quality | ✅ Edge decontamination: background-colour fringe removed from semi-transparent edge pixels | Cuts no longer carry a halo of the old background |
 | 13 | api | ✅ Server accepts `image/png` directly (pure-JS PNG decoder: 8/16-bit, non-interlaced, color types 0/2/3/6) | API users upload files, not decoded pixel buffers |
 | 14 | reliability | ✅ PWA: service worker precaches app shell + runtime binaries; offline after first visit | Flaky networks stop blocking work |
-| 15 | devex | ✅ CI: GitHub Actions runs syntax checks + model/inference smoke test on every push | Regressions fail the build before release |
+| 15 | devex | ✅ CI: GitHub Actions runs syntax checks, registry/i18n invariants, model smoke, jsdom page-boot, regression tests and a real Chromium suite on every push | Model, page and browser regressions fail the build before release |
 
 ## v0.4 — in progress / next
 
@@ -82,7 +82,8 @@ Full findings: `docs/AUDIT.md`. This section is the prioritised work list that c
 | 44 | i18n | One shared `bootChrome()` sweep translates the static markup on every tool page; the `a11y.*`/`telemetry.*`/`acct.*` keys that only existed as `*Bn` are normalised; the Bengali Devanagari typos are fixed; unused/undeclared keys are checked in CI. |
 | 45 | ui | Undefined CSS tokens (`--ok-fg`, `--err-fg`, `--warn-bg`, `--warn-fg`, `--muted-bg`, `--fg`) are defined; all schema groups have EN/BN labels; malformed `crop.html` markup fixed; roadmap styles are a real stylesheet instead of an inline block. |
 | 46 | pwa/SEO | Web app manifest, icon, robots.txt, per-page description/OG tags, and a service worker that precaches all 14 tools, version-busts its cache and never caches an error page. |
-| 47 | infra | `.gitignore`/`.dockerignore` repaired, one version string sourced from `package.json`, and CI split into syntax + invariants + model smoke + real page-boot.
+| 47 | infra | `.gitignore`/`.dockerignore` repaired, one version string sourced from `package.json`, and CI split into syntax + invariants + model smoke + real page-boot. |
+| 48b | i18n | **Per-locale i18n gate + toast hygiene (2026-12-16 phase 1):** `check-registry.mjs` now requires every used key in **both** `en` and `bn`, rejects BN values with no Bengali text, bans hardcoded `toast('…')`/fallback/inline-locale strings, and rejects unsupported `data-i18n-*` attributes. The five keys that were missing in BN (`cc.batch.title/runAll/zip`, `status.idle/error`), 35 hardcoded English toast call sites, six Bengali typos (`টেক্সত`, `নিখিল`, `বন ডান প্রান্ত`, `মোড়ে`) and the Bengali `telemetry.title` in the EN locale were fixed; `index.html` gained OG/Twitter tags and the service-worker shell cache was bumped. | Untranslated UI can no longer reach CI green |
 
 ## Next (recommended, highest value first)
 
@@ -90,7 +91,7 @@ Full findings: `docs/AUDIT.md`. This section is the prioritised work list that c
 |---|------|------|-----|
 | 48 | features | Finish Face / Plate Blur (ship `yunet.onnx` + wire `handleFaceBlur`) and validate detection; the tool is disabled until then | A product promise that cannot work today |
 | 49 | features | Add a **Convert** tool (PNG ↔ JPEG ↔ WebP ↔ AVIF) and **PDF ↔ image** | Highest search demand in an image toolkit; both are pure canvas work |
-| 50 | quality | Real-browser pixel-test rounded corners + inner border in `border.js` | Settings that silently do nothing |
+| 50 | quality | ✅ Real-browser pixel-test rounded corners + inner border in `border.js` — covered by `scripts/check-browser.mjs` ("border corners/inner frame", light/dark, 320 px) | Settings that silently do nothing |
 | 51 | quality | Use `INFER_TIMEOUT_MS` with `AbortSignal` on request + inference | Hung requests currently hold the WASM queue |
 | 52 | quality | EXIF auto-orient on upload (`createImageBitmap(..., { imageOrientation: 'from-image' })`) | Phone photos come in rotated today |
 | 53 | arch | Extract the ~12 copy-pasted `toast/setStatus/setProgress/formatBytes/download/loadFile` helpers into one `ui.js` (~13 KB duplicated now) | Every fix currently has to be applied 12 times |

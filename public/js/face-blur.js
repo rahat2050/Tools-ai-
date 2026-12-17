@@ -186,7 +186,7 @@ async function runBlur() {
   } catch (err) {
     console.error(err);
     setStatus('status.error');
-    toast(err.message || 'Blur failed', 'err');
+    toast(err.message || t('err.failed'), 'err');
   } finally {
     state.busy = false;
     $('#runBtn').disabled = false;
@@ -330,4 +330,4 @@ async function boot() {
 
 }
 
-boot().catch((e) => { console.error(e); toast('Failed to load tool', 'err'); });
+boot().catch((e) => { console.error(e); toast(t('err.loadTool'), 'err'); });

@@ -174,7 +174,7 @@ function applyRender() {
 
     cv.toBlob((blob) => {
       if (renderId !== state.renderId) return;
-      if (!blob) { setStatus('status.error'); toast('Image encoding failed', 'err'); return; }
+      if (!blob) { setStatus('status.error'); toast(t('err.encode'), 'err'); return; }
       if (state.outUrl) URL.revokeObjectURL(state.outUrl);
       state.outBlob = blob;
       state.outUrl = URL.createObjectURL(blob);
@@ -194,7 +194,7 @@ function applyRender() {
   } catch (err) {
     console.error(err);
     setStatus('status.error');
-    toast(err.message || 'Apply failed', 'err');
+    toast(err.message || t('err.failed'), 'err');
   } finally {
     state.busy = false;
     $('#runBtn').disabled = false;
@@ -378,4 +378,4 @@ async function boot() {
   });
 }
 
-boot().catch((e) => { console.error(e); toast('Failed to load tool', 'err'); });
+boot().catch((e) => { console.error(e); toast(t('err.loadTool'), 'err'); });

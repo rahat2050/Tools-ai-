@@ -5,12 +5,17 @@
  *  - a tool with no `page` (dashboard links to "undefined")
  *  - a schema setting without default / min / max / options
  *  - duplicate tool ids or duplicate setting keys
- *  - i18n keys used by the UI but missing from a language
+ *  - i18n keys used by the UI but missing from a language (checked PER LOCALE:
+ *    every used key must exist in both `en` and `bn`, and the bn value must
+ *    actually contain Bengali text)
+ *  - hardcoded user-facing toast strings (they bypass i18n; use t('…'))
+ *  - data-i18n-* attributes the sweep does not apply
  *  - ES module imports that name a symbol the target module does not export
  */
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { STRINGS } from '../public/js/i18n.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const errors = [];
@@ -37,20 +42,49 @@ for (const tool of registry.tools) {
   }
 }
 
-/* ---- i18n completeness ---- */
-const i18n = readFileSync(path.join(ROOT, 'public', 'js', 'i18n.js'), 'utf8');
+/* ---- i18n completeness (per locale) ---- */
+const { en, bn } = STRINGS; // importing i18n.js also runs its bn `XBn` normalisation
 const used = new Set();
 for (const file of readdirSync(path.join(ROOT, 'public', 'js'))) {
-  const src = readFileSync(path.join(ROOT, 'public', 'js', file), 'utf8');
+  // strip block comments first: they contain examples like t('X') that are not usages
+  const src = readFileSync(path.join(ROOT, 'public', 'js', file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
   for (const m of src.matchAll(/\bt\('([^']+)'/g)) used.add(m[1]);
-  for (const m of src.matchAll(/setStatus\('([^']+)'/g)) used.add(m[1]);
+  for (const m of src.matchAll(/\bsetStatus\('([^']+)'/g)) used.add(m[1]);
+  for (const m of src.matchAll(/\bnotifyStatus\('([^']+)'/g)) used.add(m[1]);
+  src.split('\n').forEach((line, i) => {
+    const where = `${file}:${i + 1}`;
+    if (/\btoast\(\s*['"`]/.test(line)) errors.push(`${where}: hardcoded toast string — route it through t('…')`);
+    else if (/\btoast\(/.test(line) && /\|\|\s*['"`]/.test(line)) errors.push(`${where}: hardcoded toast fallback — route it through t('…')`);
+    else if (/\btoast\(/.test(line) && /'bn'\s*\?/.test(line)) errors.push(`${where}: inline locale ternary in toast — use t('…')`);
+  });
 }
-for (const file of readdirSync(path.join(ROOT, 'public', 'tools'))) {
-  const src = readFileSync(path.join(ROOT, 'public', 'tools', file), 'utf8');
-  for (const m of src.matchAll(/data-i18n="([^"]+)"/g)) used.add(m[1]);
+for (const dir of [path.join(ROOT, 'public'), path.join(ROOT, 'public', 'tools')]) {
+  for (const file of readdirSync(dir)) {
+    if (!file.endsWith('.html')) continue;
+    const src = readFileSync(path.join(dir, file), 'utf8');
+    for (const m of src.matchAll(/data-i18n(?:-([a-z]+))?="([^"]+)"/g)) {
+      const suffix = m[1] || '';
+      if (suffix && suffix !== 'aria') {
+        errors.push(`${file}: unsupported data-i18n-${suffix} — the sweep only applies data-i18n and data-i18n-aria`);
+      }
+      used.add(m[2]);
+    }
+  }
 }
-const missing = [...used].filter((k) => !new RegExp(`'${k.replace('.', '\\.')}'`).test(i18n));
-if (missing.length) errors.push('i18n keys used but not defined: ' + missing.join(', '));
+const missingEn = [...used].filter((k) => !(k in en));
+if (missingEn.length) errors.push('i18n keys used but missing from the EN locale: ' + missingEn.join(', '));
+const missingBn = [...used].filter((k) => !(k in bn));
+if (missingBn.length) errors.push('i18n keys used but missing from the BN locale: ' + missingBn.join(', '));
+// A used key whose bn value has no Bengali script while the en value has Latin
+// letters is almost certainly untranslated. Add to LATIN_ONLY_OK only when a
+// Latin-only bn value is genuinely correct (e.g. a proper noun).
+const LATIN_ONLY_OK = new Set([]);
+const untranslated = [...used].filter(
+  (k) => k in en && k in bn && /[A-Za-z]/.test(en[k]) && !/[\u0980-\u09ff]/.test(bn[k]) && !LATIN_ONLY_OK.has(k),
+);
+if (untranslated.length) {
+  errors.push('i18n keys whose BN value contains no Bengali text (likely untranslated): ' + untranslated.join(', '));
+}
 
 /* ---- ES module imports resolve to real exports ---- */
 for (const file of readdirSync(path.join(ROOT, 'public', 'js'))) {
