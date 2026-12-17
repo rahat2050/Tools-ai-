@@ -105,7 +105,7 @@
 - **Styled 404:** `public/404.html` ও i18n-aware page script যোগ; অজানা static route-এ server এখন branded HTML-টি HTTP 404 status-সহ পরিবেশন করে (HEAD-ও 404)। `/api/*`-এর 404 JSON আগের মতোই JSON থাকে। Direct template ও missing route—দুটিই shell/boot/axe suite-এ আছে; sitemap-এ 404 ঢোকেনি।
 - **Performance:** `server.js`-এর existing on-demand gzip set-এ `.mjs` যোগ; `.wasm` binary অপরিবর্তিত। HTTP test lazy-loaded 77 KB ORT module-এর `Content-Encoding: gzip`, `Vary: Accept-Encoding` ও decompressed body যাচাই করে। Precompressed output, ৪০% first-visit reduction বা lazy-load redesign দাবি করা হচ্ছে না।
 - **দ্বিভাষিক roadmap:** ৫৩টি shipped/soon/later item ছয়টি section-এ `roadmap-data.en.js` ও `.bn.js` থেকে render হয়। EN/BN data structure gate-এ সমান; browser test দুই ভাষায় item count ও axe যাচাই করে।
-- **CI / PR #১৩:** PR #১৩ ইতিমধ্যে merged ছিল, কিন্তু run `49915064023`-এর browser check failure-টি rerun করতে GitHub বাধা দিয়েছে (“workflow file may be broken”); Actions log host এই sandbox-এ পৌঁছানো যায়নি। তাই ওই historical run সবুজ দাবি নয়। বর্তমান branch-এর সম্পূর্ণ Chromium suite একাধিকবার local-এ পাস করেছে; push-এর পর branch CI আলাদা করে দেখা বাকি।
+- **CI / PR #১৩:** PR #১৩ ইতিমধ্যে merged ছিল, কিন্তু run `49915064023`-এর browser check failure-টি rerun করতে GitHub বাধা দিয়েছে (“workflow file may be broken”); Actions log host এই sandbox-এ পৌঁছানো যায়নি। তাই ওই historical run সবুজ দাবি নয়। বর্তমান branch-এর সম্পূর্ণ Chromium suite local-এ পাস করেছে এবং নতুন branch CI run `50075959653`-এ browser job-সহ সব ৫টি job সফল।
 
 ### এই ফেজের স্থানীয় যাচাই
 
@@ -117,3 +117,4 @@
 - সম্পূর্ণ syntax sweep ও `git diff --check` — PASS।
 
 এই যাচাই বাস্তব Firefox/Safari, screen reader, ফোন/মোবাইল ডিভাইস, passport-photo-এর সরকারি compliance বা স্বাধীন security review-এর বিকল্প নয়।
+ধীন security review-এর বিকল্প নয়।
