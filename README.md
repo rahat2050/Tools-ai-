@@ -47,7 +47,7 @@ private, browser-only Recent work cards with small thumbnails (never the origina
 The shared Job Center also keeps active progress, batch item counts, completed runs,
 partial failures, interrupted work, and dismiss/reopen state in a local status list;
 only job metadata is stored in `localStorage`, never image files or output blobs.
-The registry intentionally remains the original 14 tools; no temporary converter/tool-15 or PDF conversion is included.
+The registry includes the browser-only Image Converter (image formats and image/PDF workflows); files are processed locally in the browser.
 Mobile tool actions use touch-sized controls, compact upload areas, responsive view tabs,
 and a single-column fallback on narrow screens without changing tool processing behavior.
 Image decoding requests embedded EXIF orientation through one shared helper, with a

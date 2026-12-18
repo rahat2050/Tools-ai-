@@ -9,14 +9,15 @@
   border-radius: 16px;
   background: color-mix(in srgb, var(--panel) 94%, var(--accent-soft));
   box-shadow: 0 18px 50px rgb(15 23 42 / 22%), 0 4px 14px rgb(15 23 42 / 10%);
-  opacity: 0;
+  visibility: hidden;
+  opacity: 1;
   transform: translateY(18px) scale(.97);
   pointer-events: none;
-  transition: opacity .22s ease, transform .22s ease;
+  transition: transform .22s ease;
   backdrop-filter: blur(14px);
 }
 .result-dock.is-visible {
-  opacity: 1;
+  visibility: visible;
   transform: none;
   pointer-events: auto;
 }
@@ -107,12 +108,12 @@
   color: #fff;
 }
 html[data-theme='dark'] .result-dock-view { color: #0e1116; }
-.result-dock-view:hover:not(:disabled) { background: var(--accent-2); border-color: var(--accent-2); }
+.result-dock-view:hover:not(:disabled) { background: var(--accent); border-color: var(--accent); }
 .result-dock-btn:disabled { opacity: .55; cursor: wait; }
 .result-dock.is-processing .result-dock-icon { background: var(--panel-2); color: var(--accent); }
 .result-dock.is-processing .result-dock-check { display: none; }
 .result-dock.is-processing .result-dock-spinner { display: block; }
-.result-dock.is-processing .result-dock-actions { opacity: .65; }
+.result-dock.is-processing .result-dock-actions { opacity: 1; }
 
 /* The same treatment is used for image previews, metadata cards, and batch output. */
 #viewResult, #infoGrid, #batchPanel {
@@ -158,4 +159,10 @@ html[data-theme='dark'] .result-dock-view { color: #0e1116; }
 @media (prefers-reduced-motion: reduce) {
   .result-dock-spinner { animation: none; }
   #viewResult.result-ready, #infoGrid.result-ready, #batchPanel.result-ready { animation: none; }
+}
+
+html:not([data-theme='dark']) .result-dock-view,
+html:not([data-theme='dark']) .result-dock-view:hover:not(:disabled) {
+  background: #004b45;
+  border-color: #004b45;
 }

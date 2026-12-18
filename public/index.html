@@ -3,9 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tools AI</title>
+<title>Tools AI — Private AI image tools</title>
 <meta name="description" content="Private AI tools — background removal and more, running in your browser or on the server.">
+<meta property="og:title" content="Tools AI — Private AI image tools">
+<meta property="og:description" content="Private AI tools — background removal and more, running in your browser or on the server.">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary">
 <link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#0f766e">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/css/app.css">
 </head>
@@ -48,16 +53,17 @@
 
   <section class="recent-panel hidden" id="recentPanel" aria-labelledby="recentTitle">
     <div class="section-head">
-      <div>
-        <h2 id="recentTitle"></h2>
-        <p id="recentSub"></p>
-      </div>
+      <div><h2 id="recentTitle"></h2><p id="recentSub"></p></div>
       <button class="iconbtn danger" id="clearHistoryBtn" type="button"></button>
     </div>
     <div class="recent-grid" id="recentGrid"></div>
   </section>
 
-  <section class="grid" id="toolGrid" aria-live="polite"></section>
+  <section class="grid" id="toolGrid" aria-live="polite">
+    <div class="card skeleton-card" aria-hidden="true"><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line short"></span><span class="skeleton skeleton-control"></span></div>
+    <div class="card skeleton-card" aria-hidden="true"><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line short"></span><span class="skeleton skeleton-control"></span></div>
+    <p class="sr-only" role="status" data-i18n="ui.loadingTools">Loading tools…</p>
+  </section>
 </main>
 
 <footer class="site">
@@ -70,6 +76,5 @@
 
 <div id="toasts" role="region" aria-label="Notifications" aria-live="polite"></div>
 <script type="module" src="/js/dashboard.js"></script>
-<script type="module" src="/js/job-center.js"></script>
 </body>
 </html>

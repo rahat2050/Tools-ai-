@@ -89,7 +89,7 @@ Full findings: `docs/AUDIT.md`. This section is the prioritised work list that c
 | # | Area | Idea | Why |
 |---|------|------|-----|
 | 48 | quality | 🚧 Complete Face / Plate Blur quality gate before enabling the page | The server path is implemented and tested, but the checked-in LPD-YuNet model missed German fixtures in validation; a broader detector or explicitly scoped deployment plus independent review is required before advertising privacy coverage. |
-| 49 | scope | ⛔ Intentionally excluded: Convert/tool-15 and PDF ↔ image | The original 14-tool product scope is preserved; do not restore a converter or PDF conversion. |
+| 49 | scope | ✅ Browser-only image converter and PDF ↔ image workflows | Added as the validated Phase 3 subset; processing stays in-browser and AVIF depends on native encoder support. |
 | 50 | quality | Real-browser pixel-test rounded corners + inner border in `border.js` | Settings that silently do nothing |
 | 51 | quality | Use `INFER_TIMEOUT_MS` with `AbortSignal` on request + inference | Hung requests currently hold the WASM queue |
 | 52 | quality | ✅ EXIF auto-orient on upload (`createImageBitmap(..., { imageOrientation: 'from-image' })`) with a compatibility fallback | Phone photos now preserve their intended orientation when decoded |

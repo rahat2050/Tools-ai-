@@ -1054,7 +1054,7 @@
           "max": 100,
           "step": 1,
           "hint": "Left edge of crop region (%).",
-          "hintBn": "বন ডান প্রান্ত (%)"
+          "hintBn": "বাম প্রান্ত (%)"
         },
         {
           "key": "top",
@@ -1686,6 +1686,23 @@
           "hintBn": "JPEG/WebP-এর জন্য প্রযোজ্য।"
         }
       ]
+    },
+    {
+      "id": "convert",
+      "status": "available",
+      "page": "/tools/convert.html",
+      "icon": "🔁",
+      "name": "Image Converter",
+      "nameBn": "ইমেজ কনভার্টার",
+      "description": "Convert PNG, JPEG, WebP and AVIF images, and convert images to or from PDF. Processing stays in your browser.",
+      "descriptionBn": "PNG, JPEG, WebP ও AVIF ছবির ফরম্যাট বদলান; ছবি থেকে বা ছবিতে PDF রূপান্তর করুন। প্রসেসিং আপনার ব্রাউজারেই থাকে।",
+      "tags": [
+        "image",
+        "convert",
+        "pdf",
+        "format"
+      ],
+      "settings": []
     },
     {
       "id": "metadata",

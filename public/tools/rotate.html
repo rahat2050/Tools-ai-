@@ -60,6 +60,8 @@
 
       <div id="workspace" class="hidden" style="display:flex;flex-direction:column;gap:14px">
         <div class="ctl-row tool-actions" style="flex-wrap:wrap">
+          <button class="iconbtn" id="undoBtn" data-i18n="editor.undo" disabled>Undo</button>
+          <button class="iconbtn" id="redoBtn" data-i18n="editor.redo" disabled>Redo</button>
           <button class="iconbtn primary" id="runBtn" data-i18n="rf.apply">Apply</button>
           <button class="iconbtn" id="downloadBtn" data-i18n="rb.download">Download result</button>
           <span class="spacer"></span>
@@ -95,7 +97,7 @@
 </main>
 
 <footer class="site">
-  <div class="wrap"><span data-i18n="footer.model">Tool: Rotate / Flip · Client-side canvas · No server round-trip.</span></div>
+  <div class="wrap"><span data-i18n="footer.tool.rotate">Tool: Rotate / Flip · Client-side canvas · No server round-trip.</span></div>
 </footer>
 
 <div id="toasts" role="region" aria-label="Notifications" aria-live="polite"></div>

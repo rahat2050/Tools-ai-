@@ -4,6 +4,8 @@ import { ensureServerConsent } from './server-consent.js';
 import { loadI18n, t, setLang, setTheme, pick } from './i18n.js';
 import * as store from './store.js';
 import { decodeImage, imageToPng } from './image-input.js';
+import { batch, renderBatchGrid, runBatch, downloadBatchZip, loadBatchFiles } from './batch.js';
+import { installErrorBoundary, showPageError } from './ui.js';
 import { getTelemetryEnabled, recordTelemetry, recordInferMs, registerSW } from './store.js';
 const TOOL_ID = 'upscale';
 
@@ -11,6 +13,7 @@ const TOOL_ID = 'upscale';
 store.loadAll();
 await loadI18n();
 setLang(store.getGlobal('lang') || 'en');
+installErrorBoundary();
 for (const el of document.querySelectorAll('[data-i18n]')) el.textContent = t(el.dataset.i18n);
 setTheme(store.getGlobal('theme') || 'light');
 document.getElementById('langBtn').textContent = store.getGlobal('lang') === 'bn' ? 'EN' : 'বাং';
@@ -32,10 +35,12 @@ try {
   toolDef = registry.tools.find(t => t.id === TOOL_ID);
 } catch (e) {
   console.error('tool registry load failed', e);
+  showPageError('err.registry', { msg: e.message });
 }
 
 // Settings UI
 const side = document.getElementById('sideControls');
+side.innerHTML = '';
 document.getElementById('toolName').textContent = toolDef ? pick(toolDef, 'name') : 'Image Upscaler';
 document.getElementById('toolDesc').textContent = toolDef ? pick(toolDef, 'description') : 'Upscale an image 4× with ESPCN super-resolution.';
 if (toolDef) {
@@ -147,12 +152,13 @@ window.addEventListener('pagehide', clearUrls);
 
 dropzone.onclick = () => fileInput.click();
 dropzone.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileInput.click(); } };
-fileInput.onchange = (e) => { const file = e.target.files[0]; e.target.value = ''; if (file) void loadFile(file); };
+fileInput.onchange = (e) => { const files = Array.from(e.target.files || []); e.target.value = ''; if (files.length > 1) void loadBatchQueue(files); else if (files[0]) void loadFile(files[0]); };
 dropzone.ondragover = (e) => { e.preventDefault(); dropzone.style.borderColor = 'var(--accent)'; };
 dropzone.ondragleave = () => { dropzone.style.borderColor = ''; };
 dropzone.ondrop = (e) => {
   e.preventDefault(); dropzone.style.borderColor = '';
-  if (e.dataTransfer.files[0]) void loadFile(e.dataTransfer.files[0]);
+  const files = Array.from(e.dataTransfer.files || []);
+  if (files.length > 1) void loadBatchQueue(files); else if (files[0]) void loadFile(files[0]);
 };
 window.addEventListener('paste', e => {
   if (e.target?.closest?.('input, textarea, [contenteditable="true"]')) return;
@@ -190,6 +196,53 @@ async function loadFile(file) {
   document.querySelectorAll('#viewTabs button').forEach(button => { button.disabled = button.dataset.view !== 'original'; });
   statusLine.textContent = t('ai.ready');
 }
+
+async function loadBatchQueue(files) {
+  const items = await loadBatchFiles(files);
+  if (!items.length) return;
+  batch.mode = 'upscale';
+  document.getElementById('batchPanel').classList.remove('hidden');
+  document.getElementById('batchProgress').textContent = '';
+  document.getElementById('batchZipBtn').classList.add('hidden');
+  renderBatchGrid(document.getElementById('batchGrid'), { ext: 'png' });
+}
+
+async function processUpscaleBatchItem(item) {
+  const settings = getSettings();
+  const png = await imageToPng(item.file, Number(settings.maxIn) || 512);
+  const response = await fetch('/api/infer/upscale', {
+    method: 'POST', headers: { 'Content-Type': 'image/png' }, body: png,
+  });
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}));
+    throw new Error(err.error || `HTTP ${response.status}`);
+  }
+  if (!(response.headers.get('content-type') || '').includes('image/png')) throw new Error('Unexpected server response');
+  const blob = await response.blob();
+  const stem = item.name.replace(/\.[a-z0-9]+$/i, '') || 'image';
+  return { blobUrl: URL.createObjectURL(blob), downloadName: `${stem}-upscaled-4x.png` };
+}
+
+function setupBatchControls() {
+  const run = document.getElementById('batchRunBtn');
+  const zip = document.getElementById('batchZipBtn');
+  run.addEventListener('click', async () => {
+    if (!batch.items.length || !ensureServerConsent()) { if (batch.items.length) statusLine.textContent = t('privacy.cancelled'); return; }
+    batch.processFn = processUpscaleBatchItem;
+    batch.onProgress = (item, pct) => {
+      document.getElementById('batchProgress').textContent = `${item.name}: ${t('batch.status.processing')} ${pct}%`;
+      renderBatchGrid(document.getElementById('batchGrid'), { ext: 'png' });
+    };
+    batch.onComplete = (done, total) => {
+      document.getElementById('batchProgress').textContent = t('batch.complete', { done, total });
+      zip.classList.toggle('hidden', done === 0);
+      renderBatchGrid(document.getElementById('batchGrid'), { ext: 'png' });
+    };
+    await runBatch();
+  });
+  zip.addEventListener('click', () => void downloadBatchZip('upscaled-images.zip').catch((e) => toast(t('ai.error', { msg: e.message }))));
+}
+setupBatchControls();
 
 async function runUpscale() {
   if (!originalBlob || runBtn.disabled) return;

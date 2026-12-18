@@ -383,4 +383,4 @@ window.addEventListener('pagehide', () => {
   if (state.outUrl) URL.revokeObjectURL(state.outUrl);
 });
 
-boot().catch((e) => { console.error(e); toast('Failed to load tool', 'err'); });
+boot().catch((e) => { console.error(e); toast(t('err.loadTool'), 'err'); });

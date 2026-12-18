@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Image Converter — Tools AI</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%230f766e'/><text x='50' y='68' font-size='52' text-anchor='middle'>🔁</text></svg>">
+<meta name="description" content="Convert PNG, JPEG, WebP and AVIF images, or convert images to and from PDF. Runs in your browser.">
+<meta property="og:title" content="Image Converter — Tools AI">
+<meta property="og:description" content="Convert image formats and PDF pages in your browser.">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#0f766e">
+<link rel="stylesheet" href="/css/app.css">
+<style>
+  .convert-controls { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:12px; margin:14px 0; }
+  .convert-controls label { display:grid; gap:6px; font-size:13px; }
+  .convert-controls select,.convert-controls input { width:100%; }
+  .convert-results { display:grid; grid-template-columns:repeat(auto-fill,minmax(140px,1fr)); gap:10px; }
+  .convert-result { min-width:0; padding:8px; border:1px solid var(--border); border-radius:var(--radius); background:var(--panel); }
+  .convert-result img { display:block; width:100%; aspect-ratio:4/3; object-fit:contain; background:var(--panel-2); border-radius:8px; }
+  .convert-result a { display:block; margin-top:7px; overflow-wrap:anywhere; font-size:12px; }
+  .convert-note { padding:10px 12px; border-radius:var(--radius); background:var(--panel-2); color:var(--muted); font-size:13px; }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#main" data-i18n="a11y.skip">Skip to main content</a>
+<header class="site">
+  <div class="wrap bar">
+    <a class="brand" href="/"><span class="logo" aria-hidden="true">🔁</span><span>Tools AI</span></a>
+    <nav aria-label="Main navigation">
+      <a class="navlink" href="/" data-i18n="tool.back">All tools</a>
+      <a class="navlink" href="/roadmap.html" data-i18n="nav.roadmap">Roadmap</a>
+      <button class="iconbtn" id="langBtn" data-i18n-aria="a11y.lang">বাং</button>
+      <button class="iconbtn" id="themeBtn" data-i18n-aria="a11y.theme">◐</button>
+    </nav>
+  </div>
+</header>
+<main class="wrap" id="main" tabindex="-1">
+  <section class="hero" style="padding-bottom:0">
+    <h1 id="toolName">Image Converter</h1>
+    <p id="toolDesc">Convert image formats and PDF pages locally in your browser.</p>
+    <p class="convert-note" data-i18n="cv.privacy">Images and PDFs are processed locally in this browser. This tool does not upload them to the server.</p>
+  </section>
+  <section class="stage" aria-label="Image conversion" data-i18n-aria="cv.sectionLabel">
+    <div class="convert-controls">
+      <label for="mode" data-i18n="cv.directionLabel">Conversion</label>
+      <select id="mode">
+        <option value="image" data-i18n="cv.mode.image">Image format → image format</option>
+        <option value="pdf" data-i18n="cv.mode.pdf">Images → PDF</option>
+        <option value="raster" data-i18n="cv.mode.raster">PDF → images</option>
+      </select>
+      <label for="format" data-i18n="cv.formatLabel">Output format</label>
+      <select id="format">
+        <option value="png">PNG</option>
+        <option value="jpeg">JPEG</option>
+        <option value="webp">WebP</option>
+        <option value="avif">AVIF</option>
+      </select>
+      <label id="qualityWrap" for="quality"><span data-i18n="cv.qualityName">Quality</span>: <output id="qualityValue">90</output>%
+        <input id="quality" type="range" min="10" max="100" step="5" value="90">
+      </label>
+    </div>
+    <div role="button" tabindex="0" aria-label="Choose files" data-i18n-aria="cv.chooseFiles" class="dropzone" id="dropzone">
+      <div><div class="big" aria-hidden="true">🔁</div>
+        <p data-i18n="cv.drop">Drop files here, or click to browse</p>
+        <p class="sub" data-i18n="cv.dropHint">PNG · JPEG · WebP · AVIF · PDF — up to 12 files</p>
+      </div>
+    </div>
+    <label for="fileInput" class="sr-only" data-i18n="cv.fileLabel">Choose files to convert</label>
+    <input type="file" id="fileInput" class="hidden" multiple>
+    <p id="pdfPrivacy" class="convert-note hidden" data-i18n="cv.privacyWarning">PDF content is rendered locally. Active PDF scripts and forms are not executed or preserved in exported images.</p>
+    <div id="fileSummary" class="statusline" aria-live="polite" data-i18n="cv.noFiles">No files selected.</div>
+    <div class="ctl-row" style="margin-top:12px;flex-wrap:wrap">
+      <button class="iconbtn primary" id="convertBtn" disabled data-i18n="cv.convert">Convert</button>
+      <button class="iconbtn" id="clearBtn" disabled data-i18n="cv.clear">Clear</button>
+      <span class="spacer"></span>
+      <span id="statusLine" class="statusline" aria-live="polite" data-i18n="status.idle">Ready.</span>
+    </div>
+    <div class="progress" id="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Conversion progress" data-i18n-aria="cv.progress"><div></div></div>
+    <div id="resultStatus" class="statusline" aria-live="polite"></div>
+    <div id="results" class="convert-results" role="region" aria-label="Converted files" data-i18n-aria="cv.results"></div>
+  </section>
+</main>
+<footer class="site"><div class="wrap"><span data-i18n="footer.tool.convert">Image Converter · image formats and PDF, processed in-browser</span></div></footer>
+<div id="toasts" role="region" aria-label="Notifications" aria-live="polite"></div>
+<script type="module" src="/js/convert.js"></script>
+</body>
+</html>

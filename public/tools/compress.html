@@ -60,6 +60,8 @@
 
       <div id="workspace" class="hidden" style="display:flex;flex-direction:column;gap:14px">
         <div class="ctl-row tool-actions" style="flex-wrap:wrap">
+          <button class="iconbtn" id="undoBtn" data-i18n="editor.undo" disabled>Undo</button>
+          <button class="iconbtn" id="redoBtn" data-i18n="editor.redo" disabled>Redo</button>
           <button class="iconbtn primary" id="runBtn" data-i18n="cc.compress">Compress</button>
           <button class="iconbtn" id="downloadBtn" data-i18n="rb.download">Download result</button>
           <span class="spacer"></span>
@@ -81,7 +83,7 @@
         </div>
 
         <div class="foot" style="background:var(--muted-bg);padding:10px;border-radius:8px;font-size:12.5px">
-          <strong id="savingLabel" data-i18n="cc.saving">Size saving: —</strong>
+          <strong id="savingLabel" data-i18n="cc.saving">Size saving: {pct}%</strong>
         </div>
       </div>
             <div id="batchPanel" class="hidden">
@@ -99,7 +101,7 @@
 </main>
 
 <footer class="site">
-  <div class="wrap"><span data-i18n="footer.model">Tool: Image Compressor · Client-side canvas compression · No server round-trip.</span></div>
+  <div class="wrap"><span data-i18n="footer.tool.compress">Tool: Image Compressor · Client-side canvas compression · No server round-trip.</span></div>
 </footer>
 
 <div id="toasts" role="region" aria-label="Notifications" aria-live="polite"></div>

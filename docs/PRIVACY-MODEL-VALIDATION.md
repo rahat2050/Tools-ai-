@@ -62,5 +62,5 @@ The registry must not be changed to `available` until a replacement or scoped de
 3. measured detection/false-positive thresholds and coordinate/blur inspection; and
 4. a product warning and review process appropriate for missed detections.
 
-Do not add a converter/tool-15 or PDF conversion while this quality gate is open; the original 14-tool
-scope remains intentional.
+This detector quality gate applies only to Face / Plate Blur. It does not gate the separate browser-only
+converter/PDF workflows, which remain available without uploading the selected files.

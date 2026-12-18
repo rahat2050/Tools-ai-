@@ -20,7 +20,7 @@
 <header class="site">
   <div class="wrap bar">
     <a class="brand" href="/"><span class="logo">✂️</span><span>Tools AI</span></a>
-    <nav>
+    <nav aria-label="Main navigation">
       <a class="navlink" href="/" data-i18n="nav.tools">Tools</a>
       <a class="navlink active" href="/roadmap.html" data-i18n="nav.roadmap">Roadmap</a>
       <button class="iconbtn" id="langBtn" data-i18n-aria="a11y.lang">বাং</button>
@@ -35,88 +35,8 @@
     <p data-i18n="roadmap.sub">What is done, what is next, and what is later. Updated each release.</p>
   </section>
 
-  <div class="rm-section">
-    <h2><span class="badge live" data-i18n="roadmap.done">Shipped</span> v0.3.0</h2>
-    <p class="sub">Features · quality · reach</p>
-    <ul class="rm-list">
-      <li class="rm-item done"><span class="dot"></span><div><div class="cat">features</div><div class="what">Batch mode: queue up to 12 images, sequential inference with per-item status, one-click ZIP export</div><div class="why">Product-photo workflows no longer need one upload per image.</div></div></li>
-      <li class="rm-item done"><span class="dot"></span><div><div class="cat">quality</div><div class="what">Edge decontamination: background-colour fringe removed from semi-transparent edge pixels</div><div class="why">Cuts no longer carry a halo of the old background colour.</div></div></li>
-      <li class="rm-item done"><span class="dot"></span><div><div class="cat">api</div><div class="what">Server accepts <code>image/png</code> directly (pure-JS PNG decoder, 8/16-bit, non-interlaced)</div><div class="why">API users upload files instead of decoding pixels in a browser first.</div></div></li>
-      <li class="rm-item done"><span class="dot"></span><div><div class="cat">reliability</div><div class="what">PWA: service worker precaches the app shell and runtime binaries; works offline after first visit</div><div class="why">Flaky networks stop blocking work; repeat visits start instantly.</div></div></li>
-      <li class="rm-item done"><span class="dot"></span><div><div class="cat">devex</div><div class="what">CI: GitHub Actions workflow runs syntax checks + the model/inference smoke test on every push</div><div class="why">Model or runtime regressions fail the build before release.</div></div></li>
-    </ul>
-  </div>
-
-  <div class="rm-section">
-    <h2><span class="badge live">Shipped</span> v0.2.0</h2>
-    <p class="sub">Performance · reliability · control</p>
-    <ul class="rm-list">
-      <li class="rm-item done"><span class="dot"></span><div><div class="cat">reliability</div><div class="what">Hybrid inference: local WASM when the browser is cross-origin isolated, server API otherwise</div><div class="why">The tool now works in every browser context, including framed previews that block SharedArrayBuffer.</div></div></li>
-      <li class="rm-item done"><span class="dot"></span><div><div class="cat">api</div><div class="what">Public inference endpoint <code>POST /api/infer/remove-bg</code> (raw RGBA in → uint16 mask out)</div><div class="why">Headless and batch usage without a browser; same checksum-verified model as local mode.</div></div></li>
-      <li class="rm-item done"><span class="dot"></span><div><div class="cat">performance</div><div class="what">Browser model cache (Cache API) + sha256-verified 3-part model assembly served as one file</div><div class="why">The 42 MB model downloads once; repeat visits load instantly and tampering is impossible.</div></div></li>
-      <li class="rm-item done"><span class="dot"></span><div><div class="cat">control</div><div class="what">Per-tool enable/disable switch and schema-driven settings drawer on the dashboard</div><div class="why">Users decide which tools exist for them and how every parameter behaves; stored locally only.</div></div></li>
-      <li class="rm-item done"><span class="dot"></span><div><div class="cat">control</div><div class="what">Live mask controls: threshold, edge feather, alpha gamma, presets, run-mode and thread selectors</div><div class="why">Quality tuning without re-running inference; execution power is user-selectable.</div></div></li>
-      <li class="rm-item done"><span class="dot"></span><div><div class="cat">control</div><div class="what">Settings export/import (JSON), global reset, model-cache clear</div><div class="why">Your configuration is portable and disposable on your terms.</div></div></li>
-      <li class="rm-item done"><span class="dot"></span><div><div class="cat">ux</div><div class="what">English/বাংলা interface, light/dark theme, drag-drop + clipboard paste, compare slider, keyboard shortcuts</div><div class="why">Faster input loop and a UI that matches the user's language and eyes.</div></div></li>
-      <li class="rm-item done"><span class="dot"></span><div><div class="cat">config</div><div class="what">Tool registry in <code>config/tools.json</code> — adding or retiring a tool is a config change</div><div class="why">The dashboard, settings schema and docs all derive from one source of truth.</div></div></li>
-      <li class="rm-item done"><span class="dot"></span><div><div class="cat">security</div><div class="what">COOP/COEP (required by the threaded WASM runtime), strict CSP, nosniff, path-traversal guards, zero npm dependencies</div><div class="why">Smaller attack surface; the server has no supply chain to poison.</div></div></li>
-      <li class="rm-item done"><span class="dot"></span><div><div class="cat">reliability</div><div class="what"><code>/api/health</code> + request/inference counters and structured server logs</div><div class="why">Observability from day one, without a metrics stack.</div></div></li>
-    </ul>
-  </div>
-
-  <div class="cols">
-    <div class="rm-section">
-      <h2><span class="badge live" data-i18n="roadmap.done">Shipped</span> v0.4</h2>
-      <p class="sub">Quality · API · reach</p>
-      <ul class="rm-list">
-        <li class="rm-item done"><span class="dot"></span><div><div class="cat">features</div><div class="what">Second model: 2×/4× ESPCN upscaler on the same runtime → "Image Upscaler" tool goes live</div><div class="why">Reuses the ORT plumbing; first planned tool from the registry.</div></div></li>
-        <li class="rm-item done"><span class="dot"></span><div><div class="cat">quality</div><div class="what">Server-mode alpha matting for fine hair strands (guided filter refinement)</div><div class="why">Decontamination shipped in v0.3; matting refines hair/fur edges via guided filter on the server; upload consent is required.</div></div></li>
-        <li class="rm-item done"><span class="dot"></span><div><div class="cat">api</div><div class="what">Fetch-by-URL input for the inference API (with SSRF guards)</div><div class="why">PNG decode shipped in v0.3; URL input is the last API ergonomics step.</div></div></li>
-        <li class="rm-item done"><span class="dot"></span><div><div class="cat">features</div><div class="what">Batch on the server: multi-image ZIP endpoint for headless pipelines</div><div class="why">Mirrors the browser batch mode for API users.</div></div></li>
-      </ul>
-    </div>
-
-    <div class="rm-section">
-      <h2><span class="badge live" data-i18n="roadmap.done">Shipped</span> v0.3</h2>
-      <p class="sub">Tools · platform · polish</p>
-      <ul class="rm-list">
-        <li class="rm-item done"><span class="dot"></span><div><div class="cat">features</div><div class="what">ID Photo Maker — passport/ID ratios on plain background, print-sheet layout. Uses Background Remover cutout.</div><div class="why">Composites built on segmentation.</div></div></li>
-        <li class="rm-item done"><span class="dot"></span><div><div class="cat">features</div><div class="what">Image Compressor — client-side JPEG/WebP compression with quality + resize</div><div class="why">100% browser-side, no model needed. Quality slider, max-dimension resize, before/after size comparison.</div></div></li>
-        <li class="rm-item done"><span class="dot"></span><div><div class="cat">features</div><div class="what">Grayscale Converter — luminance/average/desaturation/channel modes with invert</div><div class="why">100% browser-side canvas conversion, no model needed.</div></div></li>
-        <li class="rm-item done"><span class="dot"></span><div><div class="cat">features</div><div class="what">Rotate / Flip — 0°/90°/180°/270° rotation plus horizontal/vertical flip</div><div class="why">100% browser-side canvas transform, no model needed.</div></div></li>
-        <li class="rm-item done"><span class="dot"></span><div><div class="cat">features</div><div class="what">Image Resizer — percentage/width/height/exact dimensions with aspect lock</div><div class="why">100% browser-side canvas resize, no model needed.</div></div></li>
-        <li class="rm-item done"><span class="dot"></span><div><div class="cat">features</div><div class="what">Image Crop — percentage sliders + aspect ratio presets (1:1, 4:3, 3:2, 16:9)</div><div class="why">100% browser-side canvas crop, no model needed.</div></div></li>
-        <li class="rm-item done"><span class="dot"></span><div><div class="cat">features</div><div class="what">Color Adjust — brightness/contrast/saturation/hue adjustment</div><div class="why">100% browser-side canvas color matrix, no model needed.</div></div></li>
-        <li class="rm-item done"><span class="dot"></span><div><div class="cat">features</div><div class="what">Image Filters — sepia/invert/grayscale/blur/sharpen/emboss</div><div class="why">100% browser-side canvas filters, no model needed.</div></div></li>
-        <li class="rm-item done"><span class="dot"></span><div><div class="cat">features</div><div class="what">Text Overlay — text overlay with font/color/size/position/stroke/opacity</div><div class="why">100% browser-side canvas text, no model needed.</div></div></li>
-        <li class="rm-item done"><span class="dot"></span><div><div class="cat">features</div><div class="what">Border / Frame — color/width/rounded-corner/inner-border options</div><div class="why">100% browser-side canvas border, no model needed.</div></div></li>
-        <li class="rm-item done"><span class="dot"></span><div><div class="cat">features</div><div class="what">Image Metadata / EXIF Reader — dimensions, GPS, camera info, JSON export</div><div class="why">Best-effort browser-side reader; unsupported or hidden metadata may remain.</div></div></li>
-        <li class="rm-item done"><span class="dot"></span><div><div class="cat">quality</div><div class="what">EXIF auto-orient on image decode with an older-browser fallback</div><div class="why">Phone photos preserve their embedded orientation before canvas edits or inference.</div></div></li>
-        <li class="rm-item soon"><span class="dot"></span><div><div class="cat">quality</div><div class="what">Face / Plate Blur — complete detector coverage before enabling privacy uploads</div><div class="why">The server prototype and end-to-end contract are tested, but the plate model missed representative German fixtures. The public page remains disabled until coverage, provenance, and independent privacy review are complete.</div></div></li>
-        <li class="rm-item soon"><span class="dot"></span><div><div class="cat">performance</div><div class="what">Large-image tiled inference</div><div class="why">One 40.02 MP synthetic ONNX test passed; 160 MP remains unvalidated. The server defaults to a 16 MP cap; upscale has a 512-pixel input limit.</div></div></li>
-        <li class="rm-item soon"><span class="dot"></span><div><div class="cat">platform</div><div class="what">Accounts with encrypted settings sync</div><div class="why">Disabled pending secure redesign and independent review; ordinary JSON export is not encrypted.</div></div></li>
-        <li class="rm-item done"><span class="dot"></span><div><div class="cat">platform</div><div class="what">Plugin SDK — third-party tools on the verified runtime</div><div class="why">`POST /api/plugins/register`, `GET /api/plugins`, `DELETE /api/plugins/<id>`, `POST /api/infer/plugin/<id>` — plugins run on ISNet-small and appear in /api/tools.</div></div></li>
-        <li class="rm-item done"><span class="dot"></span><div><div class="cat">infra</div><div class="what">Docker image for self-hosting</div><div class="why">`Dockerfile` + `.dockerignore` — `docker run -p 3000:3000 tools-ai` for one-command deployment.</div></div></li>
-        <li class="rm-item soon"><span class="dot"></span><div><div class="cat">quality</div><div class="what">Independent accessibility audit</div><div class="why">Accessibility features exist, but WCAG AA compliance has not been verified.</div></div></li>
-        <li class="rm-item done"><span class="dot"></span><div><div class="cat">quality</div><div class="what">Opt-in performance telemetry</div><div class="why">LocalStorage metrics (infer/upscale/matting/decontaminate counts + timing), toggle in global settings, export via settings JSON. Never leaves your browser.</div></div></li>
-        <li class="rm-item done"><span class="dot"></span><div><div class="cat">ux</div><div class="what">Shared result handoff: automatic result reveal, success/download dock, Upload → Customize → Result workflow, and private Recent Work history</div><div class="why">Every tool makes completion visible without manual scrolling; history stores only local metadata and optional thumbnails.</div></div></li>
-        <li class="rm-item done"><span class="dot"></span><div><div class="cat">ux</div><div class="what">Global Job Center with cross-tool progress, batch counts, completion/failure states, and dismiss/reopen controls</div><div class="why">Processing status remains findable across tool pages while job records stay browser-local and blob-free.</div></div></li>
-      </ul>
-    </div>
-  </div>
-
-  <div class="rm-section">
-    <h2><span class="badge soon" data-i18n="roadmap.later">Later</span> v0.5+</h2>
-    <p class="sub">Audit findings and bigger bets</p>
-    <ul class="rm-list">
-      <li class="rm-item soon"><span class="dot"></span><div><div class="cat">quality</div><div class="what">Validate Face / Plate Blur across representative regional plate fixtures</div><div class="why">Current checks confirm face fixtures and the model's Chinese-plate examples, but not general international coverage; see the validation note before enabling the page.</div></div></li>
-      <li class="rm-item later"><span class="dot"></span><div><div class="cat">scope</div><div class="what">Convert/tool-15 and PDF ↔ image</div><div class="why">Intentionally excluded; the original 14-tool scope remains unchanged.</div></div></li>
-      <li class="rm-item soon"><span class="dot"></span><div><div class="cat">quality</div><div class="what">Real-browser pixel tests for Border / Frame</div><div class="why">Verify rounded corners and inner borders across browsers.</div></div></li>
-      <li class="rm-item later"><span class="dot"></span><div><div class="cat">performance</div><div class="what">WebGPU execution provider when available (jsep WASM build)</div><div class="why">10× faster masks on modern GPUs; falls back to WASM automatically.</div></div></li>
-      <li class="rm-item later"><span class="dot"></span><div><div class="cat">architecture</div><div class="what">One shared tool shell + <code>ui.js</code> helpers instead of 12 copy-pasted pages</div><div class="why">The audit found 13 KB of duplicated helpers and 12 drifting page shells.</div></div></li>
-      <li class="rm-item later"><span class="dot"></span><div><div class="cat">platform</div><div class="what">Independently review and harden the plugin run sandbox</div><div class="why">Plugin writes require an admin key; sandbox security still needs review.</div></div></li>
-      <li class="rm-item later"><span class="dot"></span><div><div class="cat">reach</div><div class="what">Offline-first install prompt, per-locale string files, OpenAPI docs at <code>/api/docs</code></div><div class="why">Makes the PWA installable in practice and the API self-documenting.</div></div></li>
-    </ul>
+  <div id="roadmapContent" aria-live="polite">
+    <p class="sr-only" role="status" data-i18n="ui.loadingRoadmap">Loading roadmap…</p>
   </div>
 </main>
 

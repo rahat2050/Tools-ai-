@@ -865,5 +865,5 @@ function reRenderBatch() {
 
 boot().catch((e) => {
   console.error(e);
-  toast('boot failed: ' + e.message, 'err');
+  toast(t('err.boot', { msg: e.message }), 'err');
 });

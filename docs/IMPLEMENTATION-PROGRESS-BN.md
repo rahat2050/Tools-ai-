@@ -77,3 +77,64 @@
 - Metadata tool ৬৪ MiB-এর বেশি পৃথক ফাইল পড়ার আগেই প্রত্যাখ্যান করে। Parser সর্বাধিক ৪০৯৬ segment, ৮টি EXIF block, ১২৮টি PNG text field, প্রতি text value-তে ৪০৯৬ অক্ষর এবং ৩২টি পৃথক warning (পরে suppression notice) রাখে; সীমার কারণে তথ্য বাদ পড়তে পারে বলে সতর্ক করে। Metadata না দেখানো মানেই তা নেই বা ছবি privacy-safe, এমন নিশ্চয়তা নয়।
 - বাস্তব headless Chromium-এ সাধারণ Border editor-এ ১২টি synthetic ২০০০×২০০০ ছবির batch-এ সর্বোচ্চ একটি tracked bitmap সক্রিয় ছিল এবং সব ২৪টি decode বন্ধ হয়েছে; sampled browser-descendant RSS peak প্রায় ৪৫৩ MiB। Background Remover-এ দুটি ছোট synthetic ছবির বাস্তব server inference ও JPEG re-render-এ একটি source bitmap একবারে সক্রিয় ছিল, ছয়টি source decode-ই বন্ধ হয়েছে এবং ফাইল signature মিলেছে। এগুলো নির্দিষ্ট synthetic পরীক্ষা; বাস্তব ডিভাইসের memory limit, ছবির গুণমান বা ১৬০ MP সক্ষমতার প্রমাণ নয়।
 - সর্বশেষ সম্পূর্ণ যাচাই: Node 18 ও Node 22-এ ৪১/৪১ regression, registry, ১৬-পেজ jsdom boot, model smoke, `git diff --check` এবং পূর্ণ Chromium suite পাস। আগের সমান্তরাল resource-intensive test run-এ browser inference timeout ও preview server বন্ধ হয়েছিল; নতুন server-এ serial Chromium run পাস করেছে। Remote CI, Firefox/Safari, screen reader, বাস্তব মোবাইল ও স্বাধীন security review এখনও সম্পন্ন হয়নি।
+
+## ফেজ ১ — সংশোধন ও সত্যতা (১৬ ডিসেম্বর ২০২৬)
+
+`docs/AUDIT-PLAN-BN-2026-12-16.md`-এর পরিকল্পনার প্রথম ফেজ; কাঠামো/আর্কিটেকচার অপরিবর্তিত রেখে শুধু সংশোধন ও CI গেট।
+
+- **বাংলা অনুবাদ ঘাটতি:** ব্যবহৃত ৫টি কী-তে BN অনুবাদ যোগ — `cc.batch.title/runAll/zip` (কম্প্রেসের ব্যাচ প্যানেল), `status.idle`/`status.error` (সব এডিটরের স্ট্যাটাস লাইন)। কম্প্রেসের `cc.batchLoaded` বার্তাও নতুন «সব চালু করুন» বোতামের সঙ্গে মিলিয়ে সংশোধন।
+- **বাংলা টাইপো:** `টেক্সত`→`টেক্সট` (৪ জায়গা), `নিখিল মাত্রা`→`নির্দিষ্ট মাত্রা`, `সার্ভার মোড়ে`→`সার্ভার মোডে`, এবং `config/tools.json` crop-এর বাম হিন্ট `বন ডান প্রান্ত`→`বাম প্রান্ত (%)`।
+- **Hardcoded ইংরেজি বার্তা:** ১৩টি JS ফাইলের ৩৫টি toast call site i18n key-এ রূপান্তর (`err.encode`, `err.failed`, `err.loadTool`, `err.registry`, `err.boot`, `md.limit12`, `md.readErr`), প্রতিটির EN+BN অনুবাদ সহ; metadata-র তিনটি ভেতরে-লেখা `getLang()` ternary-ও কী-ভিত্তিক।
+- **CI গেট (নতুন, ইচ্ছাকৃত ভাঙা চারটি নেগেটিভ টেস্টে যাচাইকৃত):** `check-registry.mjs` এখন (১) প্রতিটি ব্যবহৃত কী EN **ও** BN — দুই লোকেলেই থাকতে হবে; (২) BN মানে বাংলা লিপি না থাকলে (EN-এ ল্যাটিন অক্ষর থাকলে) ব্যর্থ; (৩) `toast('…')`/`|| '…'` fallback/inline locale ternary নিষিদ্ধ; (৪) sweep প্রয়োগ না করে এমন `data-i18n-*` অ্যাট্রিবিউট নিষিদ্ধ; (৫) `notifyStatus(` কী-ও স্ক্যান হয়; (৬) কমেন্টের ভেতরের উদাহরণ (`t('X')`) বাদ দেওয়া হয়।
+- **SEO/PWA:** `index.html`-এ বর্ণনামূলক `<title>`, og/twitter ট্যাগ ও theme-color যোগ (১৫টি পেইজে আগেই ছিল); SW `SHELL_VERSION` v16→v17; service-worker টেস্টের ক্যাশ ফিক্সচার এখন `sw.js` থেকে ভার্সন ডাইনামিকভাবে পড়ে (ভবিষ্যতে বাম্পে টেস্ট ভাঙবে না)।
+- **ডকুমেন্ট সিঙ্ক:** IMPROVEMENTS #১৫ (CI বর্ণনা), #৫০ (border pixel test — আসলে শিপড, ✅), নতুন #৪৮b; roadmap.html-এ CI লেখা হালনাগাদ, border pixel test থেকে Later→Shipped সরানো ও i18n-gate আইটেম যোগ।
+- **PR #১০ (`arena/94f398ef`):** main-এর সঙ্গে কোনো merge base নেই (আলাদা ইতিহাস), merge DIRTY/দ্বন্দ্বপূর্ণ, ১১ ডিসেম্বর থেকে স্থবির এবং তার প্রধান কাজ পরবর্তী PR #১১/#১২-তে মার্জ হয়ে গেছে — তাই বন্ধ করা হয়েছে (প্রয়োজনে পুনরায় খোলা যাবে)।
+
+- সর্বশেষ যাচাই: `check-registry` (নতুন গেটসহ), ৪১/৪১ regression, ১৬-পেজ jsdom boot এবং পূর্ণ Chromium suite (axe/pixel/offline/ONNX/batch/upscale/ID-photo) পাস; BN মানগুলো `t()` দিয়ে সরাসরি যাচাই করা হয়েছে। Node 22-এ চালানো; CI-তে Node 18/22 দুটোতেই চলবে।
+
+## ফেজ ২ — কাঠামো, ব্যাচ ও পৃষ্ঠা-অভিজ্ঞতা (১৬ ডিসেম্বর ২০২৬)
+
+`docs/AUDIT-PLAN-BN-2026-12-16.md`-এর ফেজ ২-এর local কাজ সম্পন্ন। Remote CI এই branch push না হওয়া পর্যন্ত যাচাই হয়নি। পরবর্তী ব্যবহারকারী নির্দেশে ফেজ ৩-এর নিরাপদ subset (৩.২ এবং ৩.৩-এর editor work) অনুমোদিত হয়েছে; সব Phase 3 কাজ শেষ হয়েছে এমন দাবি নয়।
+
+- **i18n পুনর্গঠন:** ৪২৮টি মৃত key বাদ দিয়ে `public/js/i18n.en.js` ও `i18n.bn.js`-এ প্রাথমিক split-এ ২৯৩টি করে key ছিল; পরের shell/batch/error/404 feature-এর ২৪টি key যোগ হয়ে এখন ৩১৭টি করে আছে এবং দুই locale-এর key set একই। `i18n.js` এখন import, normalization ও পুরোনো API-র পাতলা facade। Registry gate indirect dotted-literal use এবং dead-key corpus-ও ধরে; negative test-এ মৃত key ও `mkRow()`-এর মাধ্যমে ব্যবহৃত en-only key ধরা পড়েছে।
+- **Shared UI:** ১১টি editor module থেকে অভিন্ন `toast`, `setStatus`, `setProgress`, `formatBytes`, `sweepI18n` ও `bootChrome` `public/js/ui.js`-এ নেওয়া হয়েছে। Per-tool `download`, `loadFile` validation এবং `boot` wiring স্থানীয় রাখা হয়েছে—এগুলো একরকম নয়। সরানো ফাংশনের মোট source line আগে/পরে `git diff`-এ যাচাই করা হয়েছে।
+- **Shell consistency:** `scripts/check-shell.mjs` এখন ১৮টি পেজে doctype/lang, viewport/description/theme-color, skip link, main landmark, labelled navigation, toggles, toast region, footer ও `data-i18n`-এর English fallback পরীক্ষা করে। Roadmap-এর EN/BN section/item count, order, status এবং বাংলা script-ও যাচাই হয়। একটি ভাঙা roadmap nav-এর negative run gate-এ ধরা পড়ে। এটি markup-কে shared template-এ একত্র করেনি; সেই backlog আলাদা খোলা আছে।
+- **শেল drift ঠিক করা:** tool footer-গুলো একই `footer.model` key-তে ভুল model text পেত; tool-ভিত্তিক footer key যোগ হয়েছে। Border/Text Overlay/Upscale button এবং Metadata drop-area fallback registry-র English মানের সঙ্গে মিলেছে; Compress ও Face Blur-এর আরও দুই fallback mismatch ঠিক হয়েছে। Roadmap nav-এ `aria-label` যোগ হয়েছে।
+- **ID Photo ও Upscale batch:** multiple file selection/drop হলে existing batch queue ব্যবহার করে ক্রমানুসারে একেকটি source decode, server-consent gate, per-item status/result এবং ZIP download হয়; queue limit ১২। Settings পরিবর্তনে stale result invalidation shared batch module সামলায়। Chromium-এ দুই tool-এর multi-file run ও ZIP-ready state পরীক্ষা হয়েছে; server response browser route দিয়ে fixture-এ mock হলেও single-item server inference আলাদাভাবে বাস্তবভাবে পরীক্ষা করা হয়েছে।
+- **Loading ও runtime error:** Dashboard card এবং schema controls-এ skeleton; editor modules-এ loading status আগে থেকেই ছিল। Shared `ui.js` error boundary uncaught exception/unhandled rejection-এ localized `role=alert` page banner দেখায়। Registry fetch ব্যর্থ হলেও Dashboard/AI pages-এ দৃশ্যমান alert যোগ হয়েছে। Browser suite-এ skeleton clear ও synthetic runtime error/axe পরীক্ষা হয়েছে।
+- **Styled 404:** `public/404.html` ও i18n-aware page script যোগ; অজানা static route-এ server এখন branded HTML-টি HTTP 404 status-সহ পরিবেশন করে (HEAD-ও 404)। `/api/*`-এর 404 JSON আগের মতোই JSON থাকে। Direct template ও missing route—দুটিই shell/boot/axe suite-এ আছে; sitemap-এ 404 ঢোকেনি।
+- **Performance:** `server.js`-এর existing on-demand gzip set-এ `.mjs` যোগ; `.wasm` binary অপরিবর্তিত। HTTP test lazy-loaded 77 KB ORT module-এর `Content-Encoding: gzip`, `Vary: Accept-Encoding` ও decompressed body যাচাই করে। Precompressed output, ৪০% first-visit reduction বা lazy-load redesign দাবি করা হচ্ছে না।
+- **দ্বিভাষিক roadmap:** ৫৩টি shipped/soon/later item ছয়টি section-এ `roadmap-data.en.js` ও `.bn.js` থেকে render হয়। EN/BN data structure gate-এ সমান; browser test দুই ভাষায় item count ও axe যাচাই করে।
+- **CI / PR #১৩:** PR #১৩ ইতিমধ্যে merged ছিল, কিন্তু run `49915064023`-এর browser check failure-টি rerun করতে GitHub বাধা দিয়েছে (“workflow file may be broken”); Actions log host এই sandbox-এ পৌঁছানো যায়নি। তাই ওই historical run সবুজ দাবি নয়। বর্তমান branch-এর সম্পূর্ণ Chromium suite local-এ পাস করেছে এবং নতুন branch CI run `50075959653`-এ browser job-সহ সব ৫টি job সফল।
+
+### এই ফেজের স্থানীয় যাচাই
+
+- `check-registry.mjs` — PASS; dead/indirect i18n negative cases-ও চালানো হয়েছিল।
+- `npm run check:shell` — ১৮ page, EN/BN roadmap invariants PASS; broken-nav negative test ধরা পড়ে।
+- `npm test` — ৫১/৫১ PASS।
+- `BASE_URL=http://127.0.0.1:3000 node scripts/check-pages.mjs` — ১৮/১৮ PASS।
+- `PORT=3111 node server.js`-সহ `npm run test:browser` — ১৮ page axe/overflow, runtime boundary, bilingual roadmap, offline boot, browser ONNX module/model integrity + cached runtime availability, real server inference, editor batches, ID Photo/Upscale batches সহ সব PASS। Browser test shared runner-এ duplicate local-WASM session চালায় না; model checksum/cache এবং runtime offline cache পরীক্ষা করে।
+- সম্পূর্ণ syntax sweep ও `git diff --check` — PASS।
+
+এই যাচাই বাস্তব Firefox/Safari, screen reader, ফোন/মোবাইল ডিভাইস, passport-photo-এর সরকারি compliance বা স্বাধীন security review-এর বিকল্প নয়।
+ধীন security review-এর বিকল্প নয়।
+
+## ফেজ ৩.১ — Face/Plate Blur validation harness (প্রস্তুতিমূলক, অসম্পূর্ণ)
+
+ব্যবহারকারী Phase 3 এগিয়ে নিতে বলেছেন; এই মুহূর্তে অনুমোদিত detector model বা dataset workspace-এ নেই। তাই production detector যোগ/চালু করা হয়নি। `config/tools.json`-এ tool `planned`, UI upload disabled এবং `/api/infer/face-blur` HTTP 501-ই থাকে।
+
+- `scripts/benchmark-detector.mjs` যোগ: externally supplied JSON annotation ও adapter দিয়ে face/plate-এর class-wise TP/FP/FN, precision, recall, F1; IoU threshold-এ one-to-one maximum matching; negative image-এ false positive গণনা; ঐচ্ছিক minimum recall release gate। কোনো image/model data repo-তে যোগ হয়নি।
+- Synthetic geometry/adapter unit test যোগ হয়েছে (`tests/face-blur-benchmark.mjs`): matching, duplicate/negative false positive, false negative এবং malformed labels/boxes। এগুলো benchmark গণনা যাচাই করে—বাস্তব detector accuracy নয়।
+- `docs/FACE-BLUR-VALIDATION.md`-এ benchmark format, privacy/release gate এবং model provenance লেখা হয়েছে। OpenCV Zoo-র YuNet README + directory MIT license দেখা হয়েছে; YuNet face-only। 2023 ONNX ফাইলটি Git LFS pointer (SHA-256 `8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4`, 232,589 bytes); sandbox redirect করা media host পৌঁছাতে পারে না, তাই model binary load/test হয়নি। প্লেট ডিটেক্টর ও licensed/approved benchmark dataset এখনো দরকার।
+- এই harness যোগ করার সময় `npm test` ৪৪/৪৪ PASS ছিল; বর্তমান PR scope-এ ৫১/৫১ PASS। Browser smoke-এ planned tool-এর file input disabled থাকা assert করা হয়েছে। বাস্তব detection/false-positive benchmark, privacy review এবং activation এখনও বাকি।
+
+পরবর্তী বাস্তব ধাপ: ব্যবহারকারী-approved, ONNX Runtime-compatible face ও plate model binaries, model licenses/attribution, adapter I/O contract এবং consent/license-সহ labeled benchmark dataset workspace-এ সরবরাহ করা। কোনো sensitive test image Git-এ commit করা হবে না।
+
+
+## ফেজ ৩.২–৩.৩ — নিরাপদ subset (PR scope)
+
+- **Converter/PDF (৩.২):** `convert` registry ও EN/BN UI; PNG/JPEG/WebP রূপান্তর, image→multi-page PDF এবং local PDF.js rasterization→PNG/JPEG/WebP। PDF/image bytes browser-এই থাকে; Chromium network-spy test-এ conversion চলাকালে API call/upload নেই। PDF.js 4.10.38 Apache-2.0 assets local/cache করা। AVIF target native canvas encoder সমর্থন করলে কাজ করে; অসমর্থিত browser-এ স্পষ্ট failure দেখায়—সর্বত্র AVIF encoder থাকার দাবি নয়।
+- **Interactive editors (৩.৩-এর অংশ):** Crop-এ pointer drag-select/move/resize, keyboard nudge, undo/redo, live announcement এবং আগের before/after view। Compress, Grayscale, Rotate, Resize, Adjust, Filter, Text Overlay ও Border-এ settings-only bounded Undo/Redo; Ctrl+Z/Ctrl+Shift+Z/Ctrl+Y; history source bitmap সংরক্ষণ করে না, নতুন image load-এ reset এবং batch mode-এ disabled। All-specialized-tool parity এখনও অসম্পূর্ণ।
+- **Responsive/PWA:** ছোট পর্দায় tool sidebar আর sticky হয়ে preview-এর ওপর পড়ে না। Service-worker shell version `v29`, history module precache-এ।
+- **Local validation:** `npm test` 51/51; `npm run test:browser` (18 pages; crop pixels/history, Resize history, converter/PDF round-trip, accessibility/offline workflows); registry/i18n, shell, page boot, syntax සහ `git diff --check` pass.
+- **Scope/gates:** এই PR-এ converter ও যাচাইকৃত editor subset; Phase 3 সম্পূর্ণ নয়। Face/Plate Blur `planned`, public upload disabled; server endpoint validation prototype, detector coverage/provenance/privacy review gate পূরণ না হওয়া পর্যন্ত public UI fail-closed থাকবে। Account/backup disabled—independent security sign-off ছাড়া বদলাবে না। Privacy/FAQ/About, WebGPU/performance ও OpenAPI/metrics এই PR-এ নেই।

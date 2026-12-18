@@ -208,7 +208,7 @@ function outputSignature(output) {
 }
 
 function createDock() {
-  const dock = document.createElement('aside');
+  const dock = document.createElement('div');
   dock.id = 'resultDock';
   dock.className = 'result-dock';
   dock.setAttribute('role', 'status');

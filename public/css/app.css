@@ -114,7 +114,10 @@ header.site nav a.navlink.active { color: var(--accent); background: var(--accen
 }
 .iconbtn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
 html[data-theme='dark'] .iconbtn.primary { color: #0e1116; }
-.iconbtn.primary:hover { filter: brightness(1.08); }
+.iconbtn.primary:hover { filter: none; background: #075b55; border-color: #075b55; }
+.iconbtn.primary:disabled { opacity: 1; }
+#batchProgress { color: var(--text); }
+#batchGrid .batch-status { color: #111 !important; }
 .iconbtn.danger { color: var(--danger); }
 
 /* hero */
@@ -211,7 +214,7 @@ html[data-theme='dark'] .iconbtn.primary { color: #0e1116; }
 
 /* tool workspace */
 .tool-layout { display: grid; grid-template-columns: 320px 1fr; gap: 20px; padding: 24px 0 48px; align-items: start; }
-@media (max-width: 900px) { .tool-layout { grid-template-columns: 1fr; } }
+@media (max-width: 900px) { .tool-layout { grid-template-columns: 1fr; } .tool-layout .side { position:static; max-height:none; overflow:visible; } }
 .side {
   background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius);
   box-shadow: var(--shadow); padding: 16px; position: sticky; top: 70px; max-height: calc(100vh - 90px); overflow-y: auto;
@@ -599,4 +602,22 @@ html[data-theme='dark'] .workflow-step.active .workflow-dot { color: #0e1116; }
 /* Accessibility: honour the OS "reduce motion" setting. */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; }
+}
+
+/* Registry and module loading feedback */
+.skeleton-stack { display: grid; gap: 9px; padding: 8px 0; }
+.skeleton { display: block; border-radius: 7px; background: linear-gradient(100deg, var(--panel-2) 25%, var(--border) 45%, var(--panel-2) 65%); background-size: 220% 100%; animation: skeleton-shimmer 1.35s ease-in-out infinite; }
+.skeleton-line { height: 12px; width: 82%; }
+.skeleton-line.short { width: 55%; }
+.skeleton-control { height: 34px; width: 100%; margin-bottom: 5px; }
+.skeleton-card { min-height: 144px; display: grid; align-content: start; gap: 12px; }
+.skeleton-card .skeleton-control { margin-top: 8px; }
+@keyframes skeleton-shimmer { to { background-position-x: -220%; } }
+.page-error { margin: 0 0 16px; padding: 12px 14px; border: 1px solid var(--danger); border-radius: var(--radius); color: var(--err-fg); background: var(--panel); }
+
+/* Keep small primary controls readable even while hover/disabled styling is applied. */
+html:not([data-theme='dark']) .iconbtn.primary,
+html:not([data-theme='dark']) .iconbtn.primary:hover {
+  background: #004b45;
+  border-color: #004b45;
 }

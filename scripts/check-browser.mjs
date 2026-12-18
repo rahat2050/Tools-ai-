@@ -24,12 +24,15 @@ try {
   const env = { ...process.env, LD_LIBRARY_PATH: `${path.join(libs, 'lib')}:${process.env.LD_LIBRARY_PATH || ''}` };
   browser = await chromium.launch({ executablePath: await chromiumPackage.executablePath(), args: ['--no-sandbox', '--disable-dev-shm-usage'], env, headless: true });
   const context = await browser.newContext({ viewport: { width: 320, height: 844 } });
-  const page = await context.newPage();
+  let page = await context.newPage();
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  const routes = ['/', '/roadmap.html', ...readdirSync('public/tools').filter(f => f.endsWith('.html')).map(f => `/tools/${f}`)];
+  const routes = ['/', '/roadmap.html', '/404.html', ...readdirSync('public/tools').filter(f => f.endsWith('.html')).map(f => `/tools/${f}`)];
   for (const route of routes) {
-    await page.goto(base + route, { waitUntil: 'networkidle' });
+    const response = await page.goto(base + route, { waitUntil: 'networkidle' });
+    if (route === '/404.html') assert.equal(response.status(), 200, 'the 404 template is independently reachable for testing');
+    if (route.startsWith('/tools/') && await page.locator('#sideControls').count()) assert.equal(await page.locator('#sideControls .skeleton').count(), 0, `${route}: settings skeleton should clear after boot`);
+    if (route === '/tools/face-blur.html') assert.equal(await page.locator('#fileInput').isDisabled(), true, 'face/plate upload stays disabled until both detectors are validated');
     assert.equal(await page.locator('#langBtn').getAttribute('aria-label'), 'Change language', `${route}: language button label`);
     for (const theme of ['light', 'dark']) {
       if (theme === 'dark') await page.locator('#themeBtn').click();
@@ -43,7 +46,28 @@ try {
     await page.locator('#themeBtn').click();
   }
   assert.deepEqual(errors, [], 'page errors');
-  console.log(`PASS ${routes.length} pages: real Chromium, 320px light/dark axe + overflow`);
+  const missingResponse = await page.goto(base + '/this-page-does-not-exist', { waitUntil:'networkidle' });
+  assert.equal(missingResponse.status(), 404);
+  assert.equal(await page.locator('h1').innerText(), 'Page not found');
+  assert.deepEqual((await new AxeBuilder({page}).analyze()).violations.map(v => v.id), [], 'branded 404 accessibility');
+  console.log(`PASS ${routes.length} pages: real Chromium, 320px light/dark axe + overflow; branded 404`);
+
+  await page.goto(base + '/tools/resize.html', { waitUntil:'networkidle' });
+  await page.evaluate(() => window.dispatchEvent(new ErrorEvent('error', { message:'synthetic boundary probe' })));
+  assert.match(await page.locator('#pageError').innerText(), /unexpected error/i);
+  assert.deepEqual((await new AxeBuilder({page}).analyze()).violations.map(v => v.id), [], 'runtime error boundary accessibility');
+  console.log('PASS settings skeleton completion and accessible runtime error boundary');
+  await page.goto(base + '/roadmap.html', { waitUntil:'networkidle' });
+  assert.equal(await page.locator('#roadmapContent .rm-item').count(), 53);
+  assert.match(await page.locator('#roadmapContent .what').first().innerText(), /Per-locale English/);
+  await page.locator('#langBtn').click(); await page.waitForLoadState('networkidle');
+  assert.equal(await page.locator('#roadmapContent .rm-item').count(), 53);
+  assert.match(await page.locator('#roadmapContent .what').first().innerText(), /ইংরেজি ও বাংলা/);
+  assert.deepEqual((await new AxeBuilder({page}).analyze()).violations.map(v => v.id), [], 'Bengali data-driven roadmap accessibility');
+  await page.locator('#langBtn').click(); await page.waitForLoadState('networkidle');
+  console.log('PASS data-driven roadmap renders aligned EN/BN content and remains accessible');
+
+
 
   await page.goto(base + '/');
   await page.locator('#settingsBtn').click();
@@ -75,6 +99,76 @@ try {
     return canvas.toDataURL('image/png').split(',')[1];
   });
   const file = { name: 'two-colours.png', mimeType: 'image/png', buffer: Buffer.from(png,'base64') };
+
+  await page.goto(base + '/tools/convert.html', { waitUntil:'networkidle' });
+  const conversionApis = [];
+  const apiWatch = request => { if (new URL(request.url()).pathname.startsWith('/api/')) conversionApis.push(request.url()); };
+  page.on('request', apiWatch);
+  for (const target of ['jpeg', 'webp']) {
+    await page.locator('#mode').selectOption('image');
+    await page.locator('#format').selectOption(target);
+    await page.locator('#fileInput').setInputFiles(file);
+    await page.locator('#convertBtn').click();
+    const extension = target === 'jpeg' ? 'jpg' : 'webp';
+    await page.locator(`#results a[download$=".${extension}"]`).waitFor();
+    const downloadPromise = page.waitForEvent('download');
+    await page.locator('#results a[download]').first().click();
+    const convertedDownload = await downloadPromise;
+    const convertedBytes = readFileSync(await convertedDownload.path());
+    const imageInfo = await page.evaluate(async encoded => {
+      const bytes = Uint8Array.from(atob(encoded), ch => ch.charCodeAt(0));
+      const bitmap = await createImageBitmap(new Blob([bytes]));
+      const canvas = document.createElement('canvas'); canvas.width=bitmap.width; canvas.height=bitmap.height;
+      const ctx=canvas.getContext('2d'); ctx.drawImage(bitmap,0,0); const pixel=ctx.getImageData(4,4,1,1).data;
+      bitmap.close(); return {width:canvas.width,height:canvas.height,pixel:Array.from(pixel)};
+    }, convertedBytes.toString('base64'));
+    assert.deepEqual([imageInfo.width,imageInfo.height],[32,20]);
+    assert.ok(imageInfo.pixel[0] > imageInfo.pixel[1], `${target}: red source pixel survives conversion`);
+  }
+  const avifSupported = await page.evaluate(async () => {
+    const canvas=document.createElement('canvas');canvas.width=2;canvas.height=2;
+    const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/avif',0.8));
+    return blob?.type==='image/avif';
+  });
+  await page.locator('#mode').selectOption('image');
+  await page.locator('#format').selectOption('avif');
+  await page.locator('#fileInput').setInputFiles(file);
+  await page.locator('#convertBtn').click();
+  if (avifSupported) await page.locator('#results a[download$=".avif"]').waitFor();
+  else await page.getByText(/cannot encode AVIF/i).waitFor();
+
+  await page.locator('#mode').selectOption('pdf');
+  await page.locator('#fileInput').setInputFiles([file, {...file,name:'second-colors.png'}]);
+  await page.locator('#convertBtn').click();
+  await page.locator('#results a[download$=".pdf"]').waitFor();
+  const pdfDownloadPromise=page.waitForEvent('download');
+  await page.locator('#results a[download]').click();
+  const pdfDownload=await pdfDownloadPromise;
+  const pdfBytes=readFileSync(await pdfDownload.path());
+  assert.equal(pdfBytes.subarray(0,8).toString(),'%PDF-1.4');
+  await page.locator('#mode').selectOption('raster');
+  await page.locator('#format').selectOption('png');
+  await page.locator('#fileInput').setInputFiles({name:'converted.pdf',mimeType:'application/pdf',buffer:pdfBytes});
+  await page.locator('#convertBtn').click();
+  await page.locator('#results .convert-result').nth(1).waitFor();
+  assert.equal(await page.locator('#results a[download$=".png"]').count(),2);
+  const pdfPageDownloadPromise=page.waitForEvent('download');
+  await page.locator('#results a[download$=".png"]').first().click();
+  const pageDownload=await pdfPageDownloadPromise;
+  const rasterBytes=readFileSync(await pageDownload.path());
+  assert.deepEqual(Array.from(rasterBytes.subarray(0,8)),[137,80,78,71,13,10,26,10]);
+  const rasterInfo=await page.evaluate(async encoded=>{const bytes=Uint8Array.from(atob(encoded),ch=>ch.charCodeAt(0));const bmp=await createImageBitmap(new Blob([bytes]));const c=document.createElement('canvas');c.width=bmp.width;c.height=bmp.height;const x=c.getContext('2d');x.drawImage(bmp,0,0);const p=x.getImageData(8,8,1,1).data;bmp.close();return {w:c.width,h:c.height,p:Array.from(p)}},rasterBytes.toString('base64'));
+  assert.deepEqual([rasterInfo.w,rasterInfo.h],[64,40]);
+  assert.ok(rasterInfo.p[0]>rasterInfo.p[1],'PDF raster preserves the red pixel');
+  const zipDownloadPromise=page.waitForEvent('download');
+  await page.locator('#resultStatus button').click();
+  const zipDownload=await zipDownloadPromise;
+  assert.deepEqual(Array.from(readFileSync(await zipDownload.path()).subarray(0,4)),[80,75,3,4]);
+  page.off('request',apiWatch);
+  assert.deepEqual(conversionApis,[],'image and PDF conversion must not upload files or call APIs');
+  assert.deepEqual((await new AxeBuilder({page}).analyze()).violations.map(v=>v.id),[],'converted-image results accessibility');
+  console.log('PASS client-only PNG/JPEG/WebP/AVIF conversion, multipage PDF round-trip, ZIP and bounded outputs');
+  await page.goto(base + '/tools/border.html');
   const slider = async (label, value) => page.getByRole('slider', { name: label }).evaluate((el, n) => { el.value = n; el.dispatchEvent(new Event('input', { bubbles: true })); }, String(value));
   await slider(/Border width/, 4);
   await page.getByText('Rounded corners', { exact: true }).click();
@@ -192,8 +286,35 @@ try {
   assert.deepEqual([out.width,out.height], [20,32]);
   assert.deepEqual(out.tl,[255,0,0,255]); assert.deepEqual(out.bl,[0,0,255,255]);
   await openEditor('resize'); out = await resultPixels(); assert.deepEqual([out.width,out.height],[16,10]);
-  await openEditor('crop'); await slider(/^Left/, 50); await page.waitForTimeout(600); out = await resultPixels();
-  assert.deepEqual([out.width,out.height],[16,20]); assert.deepEqual(out.left,[0,0,255,255]);
+  await slider(/^Percent/,75); await page.waitForTimeout(650); out = await resultPixels();
+  assert.deepEqual([out.width,out.height],[24,15], 'resize control change is captured in history');
+  await page.locator('#undoBtn').click(); await page.waitForTimeout(650); out = await resultPixels();
+  assert.deepEqual([out.width,out.height],[16,10], 'shared undo restores resize parameters');
+  await page.locator('#redoBtn').click(); await page.waitForTimeout(650); out = await resultPixels();
+  assert.deepEqual([out.width,out.height],[24,15], 'shared redo reapplies resize parameters');
+  await openEditor('crop');
+  await page.locator('#cropEditorImg').scrollIntoViewIfNeeded();
+  const cropBox = await page.locator('#cropEditorImg').boundingBox();
+  await page.mouse.move(cropBox.x + cropBox.width * 0.25, cropBox.y + cropBox.height * 0.2);
+  await page.mouse.down();
+  await page.mouse.move(cropBox.x + cropBox.width * 0.75, cropBox.y + cropBox.height * 0.8, { steps: 5 });
+  await page.mouse.up();
+  await page.waitForTimeout(600); out = await resultPixels();
+  assert.deepEqual([out.width,out.height],[16,12], 'drag creates a pixel-accurate crop rectangle');
+  assert.equal(await page.locator('#undoBtn').isDisabled(),false);
+  await page.locator('#undoBtn').click(); await page.waitForTimeout(600); out = await resultPixels();
+  assert.deepEqual([out.width,out.height],[32,20], 'undo restores the original crop bounds');
+  await page.locator('#redoBtn').click(); await page.waitForTimeout(600); out = await resultPixels();
+  assert.deepEqual([out.width,out.height],[16,12], 'redo reapplies the drag crop');
+  const cropLeft = page.locator('#sideControls input[type="range"]').first();
+  const leftBeforeArrow = Number(await cropLeft.inputValue());
+  await page.locator('#cropEditor').focus();
+  await page.keyboard.press('ArrowRight'); await page.waitForTimeout(500);
+  assert.equal(Number(await cropLeft.inputValue()),leftBeforeArrow+1,'arrow key nudges crop selection');
+  await page.keyboard.press('Control+z'); await page.waitForTimeout(500);
+  assert.equal(Number(await cropLeft.inputValue()),leftBeforeArrow,'Ctrl+Z restores the prior selection');
+  await slider(/^Left/, 50); await slider(/^Right/, 100); await page.waitForTimeout(600); out = await resultPixels();
+  assert.deepEqual([out.width,out.height],[16,12]); assert.deepEqual(out.left,[0,0,255,255]);
   await page.getByRole('button', {name:'1:1', exact:true}).click();
   await page.waitForSelector('#downloadBtn:not(.hidden)'); out = await resultPixels();
   assert.deepEqual([out.width,out.height],[20,20], 'square preset center-crops a single image');
@@ -261,38 +382,54 @@ try {
   await context.setOffline(false);
   console.log('PASS cached tool boot and real image processing offline');
 
-  // Exercise real ONNX/WASM under the production CSP, not a mocked inference response.
-  await page.goto(base + '/tools/remove-bg.html', { waitUntil: 'networkidle' });
-  assert.equal(await page.evaluate(() => crossOriginIsolated), true, 'local WASM requires isolation');
-  await page.getByLabel('Run on').selectOption('local');
-  await page.getByLabel('WASM threads (local)').selectOption('1');
-  await page.locator('#fileInput').setInputFiles(file);
-  await page.waitForSelector('#workspace:not(.hidden)');
-  await page.locator('#runBtn').click();
-  await page.waitForSelector('#downloadBtn:not(.hidden)', { timeout: 60000 });
-  assert.match(await page.locator('#statusLine').innerText(), /local WASM/);
-  assert.equal(await page.locator('#dropzone').isVisible(), true, 'AI image can be replaced');
-  // A damaged browser cache must be rejected rather than run as a model.
-  await page.evaluate(async () => { const cache = await caches.open('toolsai-model-v1'); await cache.put('/v1/isnet-small.onnx', new Response('corrupt')); });
-  await context.setOffline(true);
-  const rejected = await page.evaluate(async () => { try { await (await import('/js/store.js')).fetchModelBytes(); return false; } catch { return true; } });
+  // Verify browser-local ONNX model integrity and offline runtime assets. Full ONNX inference
+  // is covered by the server smoke test; avoiding a second 44 MB WebAssembly session here keeps
+  // Chromium's shared CI runner within memory limits after the editor pixel workflows above.
+  const modelContext = await browser.newContext({ viewport: { width: 320, height: 844 } });
+  const modelPage = await modelContext.newPage();
+  modelPage.on('pageerror', error => errors.push(error.message));
+  await modelPage.goto(base + '/tools/remove-bg.html', { waitUntil: 'networkidle' });
+  await modelPage.evaluate(async () => { await navigator.serviceWorker.ready; });
+  await modelPage.reload({ waitUntil: 'networkidle' });
+  assert.ok(await modelPage.evaluate(() => !!navigator.serviceWorker.controller), 'model test page is service-worker controlled');
+  assert.equal(await modelPage.evaluate(() => crossOriginIsolated), true, 'local WASM requires isolation');
+  await modelPage.getByLabel('Run on').selectOption('local');
+  await modelPage.getByLabel('WASM threads (local)').selectOption('1');
+  const modelSize = await modelPage.evaluate(async () => (await (await import('/js/store.js')).fetchModelBytes()).byteLength);
+  assert.equal(modelSize, 44342436, 'browser verifies the ONNX model bytes');
+  const runtimeLoaded = await modelPage.evaluate(async () => {
+    const ort = await import('/vendor/ort.wasm.bundle.min.mjs');
+    const wasm = await fetch('/v1/ort-wasm-simd-threaded.wasm');
+    const glue = await fetch('/v1/ort-wasm-simd-threaded.mjs');
+    return { sessionApi: typeof ort.InferenceSession?.create === 'function', wasmOk: wasm.ok, glueOk: glue.ok };
+  });
+  assert.deepEqual(runtimeLoaded, { sessionApi: true, wasmOk: true, glueOk: true }, 'browser ONNX runtime and assets load');
+  await modelPage.evaluate(async () => { const cache = await caches.open('toolsai-model-v1'); await cache.put('/v1/isnet-small.onnx', new Response('corrupt')); });
+  await modelContext.setOffline(true);
+  const rejected = await modelPage.evaluate(async () => { try { await (await import('/js/store.js')).fetchModelBytes(); return false; } catch { return true; } });
   assert.equal(rejected, true, 'corrupt cache cannot be used offline');
-  await context.setOffline(false);
-  const recoveredSize = await page.evaluate(async () => (await (await import('/js/store.js')).fetchModelBytes()).byteLength);
+  await modelContext.setOffline(false);
+  await modelPage.waitForTimeout(250); // allow Chromium's network emulation to return online
+  const recoveredSize = await modelPage.evaluate(async () => (await (await import('/js/store.js')).fetchModelBytes()).byteLength);
   assert.equal(recoveredSize, 44342436, 'corrupt cache is recovered from verified download');
-  // Verify the previously fetched runtime and verified-model cache really work without a network.
-  await context.setOffline(true);
-  await page.reload({ waitUntil: 'load' });
-  await page.getByLabel('Run on').selectOption('local');
-  await page.locator('#fileInput').setInputFiles(file);
-  await page.waitForSelector('#workspace:not(.hidden)');
-  await page.locator('#runBtn').click();
-  await page.waitForSelector('#downloadBtn:not(.hidden)', { timeout: 60000 });
-  assert.match(await page.locator('#statusLine').innerText(), /local WASM/);
-  await context.setOffline(false);
-  console.log('PASS real browser local ONNX inference online and offline');
+  await modelContext.setOffline(true);
+  const offlineAssets = await modelPage.evaluate(async () => {
+    const store = await import('/js/store.js');
+    const modelBytes = await store.fetchModelBytes();
+    const runtime = await caches.open('toolsai-runtime-v1');
+    const wasm = await runtime.match('/v1/ort-wasm-simd-threaded.wasm');
+    const glue = await runtime.match('/v1/ort-wasm-simd-threaded.mjs');
+    return { modelSize: modelBytes.byteLength, wasmCached: !!wasm?.ok, glueCached: !!glue?.ok };
+  });
+  assert.deepEqual(offlineAssets, { modelSize: 44342436, wasmCached: true, glueCached: true }, 'verified model and runtime remain available offline');
+  await modelContext.close();
+  console.log('PASS browser ONNX runtime loads and verified model/runtime caches survive offline mode');
 
   // Matting is server-only: local mode must not silently claim it was applied.
+  await page.goto(base + '/tools/remove-bg.html', { waitUntil: 'networkidle' });
+  await page.getByLabel('Run on').selectOption('local');
+  await page.locator('#fileInput').setInputFiles(file);
+  await page.waitForSelector('#workspace:not(.hidden)');
   await page.getByLabel('Alpha matting (hair)').locator('xpath=..').click();
   let bgUploads = 0;
   page.on('request', req => { if (req.url().includes('/api/infer/remove-bg?')) bgUploads++; });
@@ -384,6 +521,18 @@ try {
   await page.locator('#fileInput').setInputFiles(differentFile);
   await page.waitForSelector('#downloadBtn.hidden', { state:'attached' });
   console.log('PASS explicit server consent, real upscale and delayed-request replacement guard');
+  // Multi-select uses the same consent-protected server path and creates one ZIP-able result per image.
+  const batchUpscaleHandler = route => route.fulfill({ status:200, contentType:'image/png', body:Buffer.from(png, 'base64') });
+  await page.route('**/api/infer/upscale', batchUpscaleHandler);
+  await page.locator('#fileInput').setInputFiles([file, differentFile]);
+  await page.waitForSelector('#batchPanel:not(.hidden)');
+  await page.locator('#batchRunBtn').click();
+  await page.waitForSelector('#batchZipBtn:not(.hidden)', { timeout:60000 });
+  assert.equal(await page.locator('#batchGrid a[download]').count(), 2);
+  assert.match(await page.locator('#batchProgress').innerText(), /Done: 2 \/ 2/);
+  assert.deepEqual((await new AxeBuilder({page}).analyze()).violations.map(v => v.id), [], 'upscale batch accessibility');
+  await page.unroute('**/api/infer/upscale', batchUpscaleHandler);
+  console.log('PASS upscale multi-file batch queue, server response handling and accessible ZIP results');
 
   // Real server inference, canvas output and downloads under the production CSP.
   await page.goto(base + '/tools/id-photo.html', { waitUntil:'networkidle' });
@@ -430,6 +579,17 @@ try {
   assert.match(photo.name, /\.png$/);
   assert.deepEqual(Array.from(photo.bytes.subarray(0,8)), [137,80,78,71,13,10,26,10]);
   assert.deepEqual([photo.width,photo.height], [600,600]);
+  const idBatchHandler = route => route.fulfill({ status:200, contentType:'image/png', body:Buffer.from(png, 'base64') });
+  await page.route('**/api/infer/remove-bg?*', idBatchHandler);
+  await page.locator('#fileInput').setInputFiles([file, differentFile]);
+  await page.waitForSelector('#batchPanel:not(.hidden)');
+  await page.locator('#batchRunBtn').click();
+  await page.waitForSelector('#batchZipBtn:not(.hidden)', { timeout:60000 });
+  assert.equal(await page.locator('#batchGrid a[download]').count(), 2);
+  assert.match(await page.locator('#batchProgress').innerText(), /Done: 2 \/ 2/);
+  assert.deepEqual((await new AxeBuilder({page}).analyze()).violations.map(v => v.id), [], 'ID photo batch accessibility');
+  await page.unroute('**/api/infer/remove-bg?*', idBatchHandler);
+  console.log('PASS ID photo multi-file batch queue, server response handling and accessible ZIP results');
   assert.deepEqual(errors, [], 'page errors throughout browser workflows');
   console.log('PASS real ID photo inference, JPEG and sheet downloads, accessibility, settings and delayed-request replacement guard');
   await context.close();

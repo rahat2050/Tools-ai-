@@ -161,7 +161,7 @@
 6. **`/api/metrics`** (Prometheus) — নেই।
 7. **সার্ভার-সাইড ক্যাশ বাস্টিং/asset fingerprinting** — `?v=` ছাড়া।
 8. **EXIF auto-orient** — ফোনের ঘোরানো ছবি উল্টো আসে।
-9. **Convert / PDF↔image** টুল — ইচ্ছাকৃতভাবে scope-এর বাইরে; original 14-tool registry-তে restore করা যাবে না।
+9. **Convert / PDF↔image** — এই audited snapshot-এর পরে validated browser-only converter যোগ হয়েছে; image/PDF content browser ছেড়ে যায় না।
 10. **WebGPU** execution provider — বড় ছবিতে ৫–১০× গতি।
 11. **i18n ফাইল বিভাজন** — ৯৮৪ লাইন এক ফাইলে, ১৫৮টি অব্যবহৃত key।
 12. **`<html lang>` ব্যাজ/`dir`** — RTL ভবিষ্যতের জন্য প্রস্তুতি নেই (বাংলার জন্য দরকার নেই, তবে আরবি যোগ করলে লাগবে)।
@@ -204,7 +204,7 @@
 
 ### ধাপ ২ — ক্ষমতা (২–৪ সপ্তাহ) — “যা দরকার তাই আছে”
 6. **Face/Plate Blur-এর regional detector coverage** মাপা, অনুমোদিত replacement/scoped model এবং independent privacy review সম্পন্ন করা।
-7. **Convert/tool-15 বা PDF↔image যোগ করা হবে না** — original 14-tool scope ইচ্ছাকৃতভাবে বজায় আছে।
+7. **Convert/tool-15 ও PDF↔image** — validated Phase 3 subset-এ যোগ হয়েছে; supported image conversion ও PDF rasterization browser-local থাকে।
 8. **EXIF auto-orient** (`createImageBitmap(f, {imageOrientation:'from-image'})`)।
 9. **সব টুলে ব্যাচ** (এখন ৯টিতে) + একাধিক ফাইল → এক ZIP।
 10. **“সাম্প্রতিক ফাইল”** ড্যাশবোর্ডে (IndexedDB, কেবল থাম্বনেইল, কখনো আপলোড নয়)।

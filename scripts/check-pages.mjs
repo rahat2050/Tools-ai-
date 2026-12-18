@@ -26,6 +26,7 @@ try {
 const routes = [
   '/',
   '/roadmap.html',
+  '/404.html',
   ...readdirSync(path.join(ROOT, 'public', 'tools')).filter((f) => f.endsWith('.html')).map((f) => '/tools/' + f),
 ];
 

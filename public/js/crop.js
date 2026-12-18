@@ -3,43 +3,13 @@ import { t, pick, setLang, getLang } from './i18n.js';
 import * as store from './store.js';
 import { renderControls } from './controls.js';
 import { batch, resetBatch, renderBatchGrid, runBatch, downloadBatchZip, loadBatchFiles, revokeBatchUrls } from './batch.js';
+import { toast, setStatus, setProgress, sweepI18n, bootChrome, formatBytes } from './ui.js';
 
 import { decodeImage } from './image-input.js';
 const $ = (sel, root = document) => root.querySelector(sel);
 
 /* Translate the static markup and restore the saved theme. Until now every tool page
    fetched Bengali strings but only the dynamic controls were ever translated. */
-function sweepI18n() {
-  for (const el of document.querySelectorAll('[data-i18n]')) {
-    const key = el.dataset.i18n;
-    const text = t(key);
-    if (text !== key) el.textContent = text;
-  }
-  for (const el of document.querySelectorAll('[data-i18n-aria]')) el.setAttribute('aria-label', t(el.dataset.i18nAria));
-}
-function bootChrome() {
-  store.loadAll();
-  setLang(store.getGlobal('lang') || 'en');
-  document.documentElement.dataset.theme = store.getGlobal('theme') === 'dark' ? 'dark' : 'light';
-  sweepI18n();
-  const langBtn = $('#langBtn');
-  if (langBtn) {
-    langBtn.textContent = getLang() === 'bn' ? 'EN' : 'বাং';
-    langBtn.addEventListener('click', () => {
-      store.setGlobal('lang', getLang() === 'bn' ? 'en' : 'bn');
-      location.reload();
-    });
-  }
-  const themeBtn = $('#themeBtn');
-  if (themeBtn) {
-    themeBtn.addEventListener('click', () => {
-      const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
-      store.setGlobal('theme', next);
-      document.documentElement.dataset.theme = next;
-    });
-  }
-  store.registerSW();
-}
 
 const state = {
   registry: null,
@@ -52,40 +22,20 @@ const state = {
   outUrl: null,
   busy: false,
   aspectPreset: null,
+  history: [],
+  historyIndex: -1,
+  drag: null,
 };
 
 /* ---------------------------------------------------------- ui helpers */
-function toast(msg, kind) {
-  const box = $('#toasts');
-  const el = document.createElement('div');
-  el.className = 'toast' + (kind ? ' ' : '');
-  if (kind) el.classList.add(kind);
-  el.textContent = msg;
-  el.setAttribute('role', 'alert');
-  el.setAttribute('aria-live', 'polite');
-  box.appendChild(el);
-  setTimeout(() => el.remove(), 3600);
-}
-function setStatus(key, vars) {
-  const msg = t(key, vars);
-  const el = document.getElementById('statusLine');
-  if (el) el.textContent = msg;
-  return msg;
-}
 /** Status line + a toast, so a change is never silent. */
 function notifyStatus(key, vars) {
   toast(setStatus(key, vars), 'ok');
 }
-function setProgress(pct) {
-  const bar = $('#progress > div');
-  bar.style.width = Math.max(0, Math.min(100, pct)) + '%';
-  const prog = $('#progress');
-  prog.setAttribute('aria-valuenow', Math.round(Math.max(0, Math.min(100, pct))));
-  prog.setAttribute('aria-label', t('a11y.progress', { pct: Math.round(pct) }));
-}
 
 /* ---------------------------------------------------------- load file */
 async function loadFile(file, loadId) {
+  const chosenPreset = state.aspectPreset;
   setProgress(0);
   setStatus('cr.loading');
   const bitmap = await decodeImage(file);
@@ -100,6 +50,7 @@ async function loadFile(file, loadId) {
   state.origUrl = URL.createObjectURL(file);
 
   $('#originalImg').src = state.origUrl;
+  $('#cropEditorImg').src = state.origUrl;
   $('#resultImg').src = state.origUrl;
   document.getElementById('origSize').textContent = formatBytes(file.size);
   document.getElementById('resultSize').textContent = formatBytes(file.size);
@@ -115,7 +66,14 @@ async function loadFile(file, loadId) {
   state.settings.right = 100;
   state.settings.bottom = 100;
   hydrateControls();
-  if (state.aspectPreset) applyAspect(state.aspectPreset.name, state.aspectPreset.w, state.aspectPreset.h);
+  state.history = [];
+  state.historyIndex = -1;
+  state.aspectPreset = null;
+  updatePresetButtons();
+  updateCropOverlay();
+  announceCropSelection();
+  recordHistory();
+  if (chosenPreset) applyAspect(chosenPreset.name, chosenPreset.w, chosenPreset.h);
   else cropRender();
 }
 
@@ -152,13 +110,132 @@ async function loadFiles(fileList) {
   notifyStatus('cr.batchLoaded', { n: items.length });
 }
 
-function formatBytes(bytes, decimals = 1) {
-  if (bytes === 0) return '0 B';
-  const k = 1024;
-  const dm = decimals < 0 ? 0 : decimals;
-  const sizes = ['B', 'KB', 'MB', 'GB'];
-  const i = Math.floor(Math.log(bytes) / Math.log(k));
-  return parseFloat((bytes / Math.pow(k, i)).toFixed(dm)) + ' ' + sizes[i];
+
+/* ---------------------------------------------------------- interactive crop + undo/redo */
+function cropSnapshot() {
+  return { settings: { ...state.settings }, aspectPreset: state.aspectPreset ? { ...state.aspectPreset } : null };
+}
+function recordHistory() {
+  const snapshot = cropSnapshot();
+  if (state.historyIndex >= 0 && JSON.stringify(state.history[state.historyIndex]) === JSON.stringify(snapshot)) return;
+  state.history = state.history.slice(0, state.historyIndex + 1);
+  state.history.push(snapshot);
+  if (state.history.length > 60) state.history.shift();
+  state.historyIndex = state.history.length - 1;
+  updateHistoryButtons();
+}
+function updateHistoryButtons() {
+  $('#undoBtn').disabled = state.busy || state.historyIndex <= 0;
+  $('#redoBtn').disabled = state.busy || state.historyIndex < 0 || state.historyIndex >= state.history.length - 1;
+}
+function restoreHistory(index) {
+  if (state.busy || index < 0 || index >= state.history.length || index === state.historyIndex) return;
+  state.historyIndex = index;
+  const snapshot = state.history[index];
+  state.settings = { ...snapshot.settings };
+  state.aspectPreset = snapshot.aspectPreset ? { ...snapshot.aspectPreset } : null;
+  for (const [key, value] of Object.entries(state.settings)) store.setToolSetting('crop', key, value);
+  hydrateControls();
+  updatePresetButtons();
+  updateCropOverlay();
+  announceCropSelection();
+  updateHistoryButtons();
+  scheduleRender(cropRender);
+}
+function undo() { restoreHistory(state.historyIndex - 1); }
+function redo() { restoreHistory(state.historyIndex + 1); }
+function updateCropOverlay() {
+  if (!state.settings) return;
+  const left = Number(state.settings.left) || 0;
+  const top = Number(state.settings.top) || 0;
+  const right = Number(state.settings.right) || 100;
+  const bottom = Number(state.settings.bottom) || 100;
+  const selection = $('#cropSelection');
+  selection.style.left = `${left}%`;
+  selection.style.top = `${top}%`;
+  selection.style.width = `${Math.max(0, right - left)}%`;
+  selection.style.height = `${Math.max(0, bottom - top)}%`;
+}
+function announceCropSelection() {
+  const { left, top, right, bottom } = state.settings;
+  $('#cropSelectionStatus').textContent = t('cr.selection', { left: Math.round(left), top: Math.round(top), right: Math.round(right), bottom: Math.round(bottom) });
+}
+function setCropRect(rect, sync = true) {
+  const minW = state.bitmap ? 100 / state.bitmap.width : 1;
+  const minH = state.bitmap ? 100 / state.bitmap.height : 1;
+  const left = Math.max(0, Math.min(100 - minW, rect.left));
+  const top = Math.max(0, Math.min(100 - minH, rect.top));
+  const right = Math.max(left + minW, Math.min(100, rect.right));
+  const bottom = Math.max(top + minH, Math.min(100, rect.bottom));
+  Object.assign(state.settings, { left, top, right, bottom });
+  state.aspectPreset = null;
+  updatePresetButtons();
+  if (sync) for (const key of ['left', 'top', 'right', 'bottom']) state.controls?.setValue(key, Math.round(state.settings[key]));
+  updateCropOverlay();
+}
+function pointInCropEditor(event) {
+  const rect = $('#cropEditorImg').getBoundingClientRect();
+  return { x: Math.max(0, Math.min(100, (event.clientX - rect.left) / rect.width * 100)), y: Math.max(0, Math.min(100, (event.clientY - rect.top) / rect.height * 100)) };
+}
+function bindCropEditor() {
+  const editor = $('#cropEditor');
+  editor.addEventListener('pointerdown', (event) => {
+    if (!state.bitmap || state.busy || event.button !== 0) return;
+    const p = pointInCropEditor(event);
+    const rect = { left:Number(state.settings.left), top:Number(state.settings.top), right:Number(state.settings.right), bottom:Number(state.settings.bottom) };
+    const target = event.target;
+    const fullImage = rect.left <= 0 && rect.top <= 0 && rect.right >= 100 && rect.bottom >= 100;
+    const mode = target.closest?.('#cropHandle') ? 'resize' : target.closest?.('#cropSelection') && !fullImage ? 'move' : 'new';
+    state.drag = { pointerId:event.pointerId, mode, start:p, rect, changed:false };
+    editor.setPointerCapture(event.pointerId);
+    event.preventDefault();
+    if (mode === 'new') setCropRect({ left:p.x, top:p.y, right:p.x, bottom:p.y });
+  });
+  editor.addEventListener('pointermove', (event) => {
+    const drag = state.drag;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    const p = pointInCropEditor(event);
+    const dx = p.x - drag.start.x, dy = p.y - drag.start.y;
+    if (Math.abs(dx) + Math.abs(dy) > 0.15) drag.changed = true;
+    if (drag.mode === 'new') setCropRect({ left:Math.min(drag.start.x,p.x), top:Math.min(drag.start.y,p.y), right:Math.max(drag.start.x,p.x), bottom:Math.max(drag.start.y,p.y) });
+    else if (drag.mode === 'move') {
+      const w = drag.rect.right - drag.rect.left, h = drag.rect.bottom - drag.rect.top;
+      const left = Math.max(0, Math.min(100 - w, drag.rect.left + dx));
+      const top = Math.max(0, Math.min(100 - h, drag.rect.top + dy));
+      setCropRect({ left, top, right:left+w, bottom:top+h });
+    } else setCropRect({ ...drag.rect, right:Math.max(drag.rect.left,p.x), bottom:Math.max(drag.rect.top,p.y) });
+  });
+  const finish = (event) => {
+    const drag = state.drag;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    state.drag = null;
+    if (drag.changed) {
+      for (const key of ['left','top','right','bottom']) state.settings[key] = Math.round(Number(state.settings[key]));
+      for (const key of ['left','top','right','bottom']) store.setToolSetting('crop', key, state.settings[key]);
+      updateCropOverlay();
+      announceCropSelection();
+      recordHistory();
+      scheduleRender(cropRender);
+    } else setCropRect(drag.rect);
+  };
+  editor.addEventListener('pointerup', finish);
+  editor.addEventListener('pointercancel', finish);
+  editor.addEventListener('keydown', (event) => {
+    if (!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key) || !state.bitmap || state.busy) return;
+    event.preventDefault();
+    const rect = { left:Number(state.settings.left), top:Number(state.settings.top), right:Number(state.settings.right), bottom:Number(state.settings.bottom) };
+    const delta = event.shiftKey ? 5 : 1;
+    if (event.key === 'ArrowLeft') { rect.left -= delta; rect.right -= delta; }
+    if (event.key === 'ArrowRight') { rect.left += delta; rect.right += delta; }
+    if (event.key === 'ArrowUp') { rect.top -= delta; rect.bottom -= delta; }
+    if (event.key === 'ArrowDown') { rect.top += delta; rect.bottom += delta; }
+    setCropRect(rect);
+    for (const key of ['left','top','right','bottom']) { state.settings[key] = Math.round(state.settings[key]); store.setToolSetting('crop', key, state.settings[key]); }
+    updateCropOverlay();
+    announceCropSelection();
+    recordHistory();
+    scheduleRender(cropRender);
+  });
 }
 
 /* ---------------------------------------------------------- crop (canvas) */
@@ -168,6 +245,7 @@ function cropRender() {
   state.outBlob = null;
   $('#downloadBtn').classList.add('hidden');
   state.busy = true;
+  updateHistoryButtons();
   $('#runBtn').disabled = true;
   setStatus('cr.cropping');
   setProgress(0);
@@ -183,7 +261,7 @@ function cropRender() {
 
     cv.toBlob((blob) => {
       if (renderId !== state.renderId) return;
-      if (!blob) { setStatus('status.error'); toast('Image encoding failed', 'err'); return; }
+      if (!blob) { setStatus('status.error'); toast(t('err.encode'), 'err'); return; }
       if (state.outUrl) URL.revokeObjectURL(state.outUrl);
       state.outBlob = blob;
       state.outUrl = URL.createObjectURL(blob);
@@ -203,9 +281,10 @@ function cropRender() {
   } catch (err) {
     console.error(err);
     setStatus('status.error');
-    toast(err.message || 'Crop failed', 'err');
+    toast(err.message || t('err.failed'), 'err');
   } finally {
     state.busy = false;
+    updateHistoryButtons();
     $('#runBtn').disabled = false;
   }
 }
@@ -313,6 +392,9 @@ function applyAspect(ratioName, ratioW, ratioH) {
   state.settings.right = right;
   state.settings.bottom = bottom;
   hydrateControls();
+  updateCropOverlay();
+  announceCropSelection();
+  recordHistory();
   cropRender();
 }
 
@@ -324,9 +406,11 @@ function hydrateControls() {
 
 /* ---------------------------------------------------------- keyboard shortcuts */
 window.addEventListener('keydown', (e) => {
-  if (e.target.tagName === 'INPUT' && e.target.type === 'text') return;
+  if (e.target.matches?.('input, select, textarea, [contenteditable="true"]')) return;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); return; }
   if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); cropRender(); }
-  if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); $('#downloadBtn').click(); }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); $('#downloadBtn').click(); }
 });
 
 /* ---------------------------------------------------------- debounced re-render */
@@ -368,6 +452,8 @@ async function boot() {
     onChange: (key, val) => {
       state.settings[key] = val; store.setToolSetting('crop', key, val);
       if (['left', 'top', 'right', 'bottom'].includes(key)) { state.aspectPreset = null; updatePresetButtons(); }
+      updateCropOverlay();
+      recordHistory();
       scheduleRender(cropRender);
     },
   });
@@ -405,6 +491,10 @@ async function boot() {
 
   $('#runBtn').addEventListener('click', cropRender);
   $('#downloadBtn').addEventListener('click', download);
+  $('#undoBtn').addEventListener('click', undo);
+  $('#redoBtn').addEventListener('click', redo);
+  bindCropEditor();
+  updateHistoryButtons();
   $('#resetBtn').addEventListener('click', () => {
     for (const setting of state.tool?.settings || []) {
       state.controls.setValue(setting.key, setting.default);
@@ -413,6 +503,9 @@ async function boot() {
     state.aspectPreset = null;
     updatePresetButtons();
     hydrateControls();
+    updateCropOverlay();
+    announceCropSelection();
+    recordHistory();
     if (state.bitmap) cropRender();
   });
 
@@ -444,4 +537,4 @@ async function boot() {
   });
 }
 
-boot().catch((e) => { console.error(e); toast('Failed to load tool', 'err'); });
+boot().catch((e) => { console.error(e); toast(t('err.loadTool'), 'err'); });
