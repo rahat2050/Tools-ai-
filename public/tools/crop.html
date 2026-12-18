@@ -13,6 +13,13 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="theme-color" content="#0f766e">
 <link rel="stylesheet" href="/css/app.css">
+<style>
+  .crop-editor { position:relative; width:fit-content; max-width:100%; max-height:480px; margin-inline:auto; outline:2px solid transparent; outline-offset:3px; }
+  .crop-editor:focus-visible { outline-color:var(--accent); }
+  .crop-editor > img { display:block; max-width:100%; max-height:480px; width:auto; height:auto; user-select:none; -webkit-user-drag:none; }
+  .crop-selection { position:absolute; inset:0; border:2px solid #fff; box-shadow:0 0 0 9999px rgb(0 0 0 / 48%); cursor:move; touch-action:none; }
+  .crop-handle { position:absolute; width:22px; height:22px; right:-3px; bottom:-3px; border:2px solid #fff; border-radius:4px; background:var(--accent); cursor:nwse-resize; touch-action:none; }
+</style>
 </head>
 <body>
 <a class="skip-link" href="#main" data-i18n="a11y.skip">Skip to main content</a>
@@ -62,11 +69,19 @@
 
       <div id="workspace" class="hidden" style="display:flex;flex-direction:column;gap:14px">
         <div class="ctl-row" style="flex-wrap:wrap">
+          <button class="iconbtn" id="undoBtn" data-i18n="cr.undo" disabled>Undo</button>
+          <button class="iconbtn" id="redoBtn" data-i18n="cr.redo" disabled>Redo</button>
           <button class="iconbtn primary" id="runBtn" data-i18n="cr.crop">Crop</button>
           <button class="iconbtn" id="downloadBtn" data-i18n="rb.download">Download result</button>
           <span class="spacer"></span>
           <span style="font-size:12px;color:var(--muted)"><span class="kbd">Ctrl</span>+<span class="kbd">Enter</span> crop · <span class="kbd">Ctrl</span>+<span class="kbd">S</span> save</span>
         </div>
+        <p class="hint" data-i18n="cr.dragHint">Drag on the image to select a crop. Drag inside the selection to move it; use the corner handle to resize. Arrow keys move the selection.</p>
+        <div id="cropEditor" class="crop-editor" role="group" tabindex="0" aria-label="Crop selection editor" data-i18n-aria="cr.editorLabel">
+          <img id="cropEditorImg" alt="">
+          <div id="cropSelection" class="crop-selection" aria-hidden="true"><span id="cropHandle" class="crop-handle"></span></div>
+        </div>
+        <div id="cropSelectionStatus" class="sr-only" role="status" aria-live="polite"></div>
         <div class="progress" id="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Crop progress"><div></div></div>
         <div class="statusline" id="statusLine" aria-live="polite">Idle</div>
 

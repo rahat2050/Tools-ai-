@@ -151,13 +151,13 @@
 
 | কাজ | ডিটেইল | শেষ হলে যা যাচাই হবে |
 |-----|---------|------------------------|
-| ৩.১ Face/Plate Blur (#১) | ডিটেক্টর ইমপ্লিমেন্ট + মডেল/লাইসেন্স + টেস্ট ডেটাসেট + privacy review → তারপর `available` | নির্ভুলতা বেঞ্চমার্ক + ভুল-ইতিবাচক ফলাফল প্রকাশিত হবে না |
-| ৩.২ Convert/PDF টুল (#২) | PNG↔JPEG↔WebP↔AVIF, PDF↔image | নতুন টুল রেজিস্ট্রিতে + সব চেক পাস |
-| ৩.৩ ইন্টারঅ্যাক্টিভ এডিটর (#৬) | ড্র্যাগ ক্রপ, undo/redo, সব টুলে before/after | কীবোর্ড + পিক্সেল টেস্ট |
+| ৩.১ Face/Plate Blur (#১) | **Blocked / planned:** ডিটেক্টর মডেল, লাইসেন্স, বাস্তব test dataset ও privacy review দরকার; tool `available` করা যাবে না | Gate পূরণ না হওয়া পর্যন্ত upload disabled, endpoint 501; accuracy দাবি নেই |
+| ৩.২ Convert/PDF টুল (#২) ✅ | PNG/JPEG/WebP, PDF↔image browser-এ; AVIF native canvas encoder থাকলে | Browser pixel/round-trip/ZIP test, network spy-তে API upload নেই |
+| ৩.৩ ইন্টারঅ্যাক্টিভ এডিটর (#৬) ◐ | Crop drag/keyboard + Undo/Redo; ৮টি schema editor-এ settings Undo/Redo; specialized editor coverage অসম্পূর্ণ | Chromium keyboard/pixel/history test; পূর্ণ all-tool parity এখনও বাকি |
 | ৩.৪ Privacy/FAQ/About পেজ (#৮) | ছবি কোথায় যায়, কী সংরক্ষিত হয় — স্পষ্ট লেখা | পেজগুলো sitemap-এ, i18n সম্পূর্ণ |
 | ৩.৫ WebGPU + পারফরম্যান্স (#৭) | WebGPU EP (fallback WASM), model streaming | বেঞ্চমার্ক + fallback টেস্ট |
 | ৩.৬ API docs/metrics (#৯) | OpenAPI + `/api/docs` + `/api/metrics` | ডক রুট কাজ করে, লগে গোপনীয়তা-নিরাপদ |
-| ৩.৭ অ্যাকাউন্ট পুনর্গঠন (#১২) | নিরাপদ crypto + স্বাধীন review-এর পর মাত্র | স্বতন্ত্র security sign-off ছাড়া চালু হবে না |
+| ৩.৭ অ্যাকাউন্ট পুনর্গঠন (#১২) | **Blocked / disabled:** নিরাপদ crypto redesign-এর পর independent review দরকার | স্বতন্ত্র security sign-off ছাড়া চালু হবে না |
 
 **ফেজ ৩ শর্ত:** প্রতিটি ফিচার আলাদা PR + নিজস্ব টেস্ট; বিদ্যমান সব স্যুট অক্ষত থাকে; নতুন দাবি (যেমন "সব ছবি ডিভাইস ছাড়ে না") যাচাইযোগ্য হলেই তবে প্রকাশিত।
 
@@ -166,7 +166,6 @@
 ## ৬. পরবর্তী ধাপ
 
 1. ~~এই তালিকা দেখুন~~ → **ফেজ ১ সম্পন্ন** (২০২৬-১২-১৭): সব সংশোধন + CI গেট + PR #১০ বন্ধ।
-2. **ফেজ ২ সম্পন্ন ও যাচাইকৃত:** commit `cc9d6d6` push হয়েছে; remote CI run `50075959653` ৫/৫ success। ফেজ ৩ এখনও অনুমোদিত নয়; সে পর্যায়ে যাওয়ার আগে আলাদা অনুমতি লাগবে।
+2. **ফেজ ২ সম্পন্ন ও যাচাইকৃত:** commit `cc9d6d6` push হয়েছে; remote CI run `50075959653` ৫/৫ success। Phase 3-এর বর্তমান PR scope হলো validated ৩.২ এবং ৩.৩-এর safe subset; ৩.১/৩.৭ gated, ৩.৪–৩.৬ বাকি।
 
 *সীমাবদ্ধতা: এই স্ক্যান কোড + চালানো টেস্ট-ভিত্তিক। বাস্তব ফোন/Firefox/Safari, screen reader ও স্বাধীন নিরাপত্তা অডিট এখনও আলাদা কাজ।*
-��ক। বাস্তব ফোন/Firefox/Safari, screen reader ও স্বাধীন নিরাপত্তা অডিট এখনও আলাদা কাজ।*

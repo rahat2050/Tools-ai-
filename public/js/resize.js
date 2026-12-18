@@ -2,6 +2,7 @@
 import { t, pick, setLang, getLang } from './i18n.js';
 import * as store from './store.js';
 import { renderControls } from './controls.js';
+import { createSettingsHistory } from './settings-history.js';
 import { batch, resetBatch, renderBatchGrid, runBatch, downloadBatchZip, loadBatchFiles, revokeBatchUrls } from './batch.js';
 import { toast, setStatus, setProgress, sweepI18n, bootChrome, formatBytes } from './ui.js';
 
@@ -54,6 +55,7 @@ async function loadFile(file, loadId) {
   setStatus('status.idle');
   setProgress(100);
 
+  state.history?.reset();
   resizeRender();
 }
 
@@ -64,6 +66,7 @@ async function loadFiles(fileList) {
   const loadId = state.loadId = (state.loadId || 0) + 1;
   state.renderId = (state.renderId || 0) + 1;
   if (files.length === 1) {
+    state.batchMode = false;
     $('#batchPanel').classList.add('hidden');
     $('#dropzone').classList.remove('hidden');
     resetBatch();
@@ -98,6 +101,7 @@ function resizeRender() {
   state.outBlob = null;
   $('#downloadBtn').classList.add('hidden');
   state.busy = true;
+  state.history?.refresh();
   $('#runBtn').disabled = true;
   setStatus('rs.resizing');
   setProgress(0);
@@ -136,6 +140,7 @@ function resizeRender() {
     toast(err.message || t('err.failed'), 'err');
   } finally {
     state.busy = false;
+    state.history?.refresh();
     $('#runBtn').disabled = false;
   }
 }
@@ -266,6 +271,9 @@ async function boot() {
     onChange: (key, val) => { state.settings[key] = val; store.setToolSetting('resize', key, val); scheduleRender(resizeRender); },
   });
 
+  state.history = createSettingsHistory({ state, toolId: 'resize', render: resizeRender, scheduleRender });
+  state.history.reset();
+
   $('#fileInput').addEventListener('change', (e) => {
     if (e.target.files.length) void loadFiles(Array.from(e.target.files)).catch(reportLoadError);
     e.target.value = '';
@@ -296,6 +304,7 @@ async function boot() {
       store.setToolSetting('resize', setting.key, setting.default);
     }
     hydrateControls();
+    state.history?.record();
     if (state.bitmap) resizeRender();
   });
 

@@ -88,7 +88,7 @@ export default [
     "subtitle": "অডিটের সুপারিশ ও বড় উদ্যোগ",
     "items": [
       {"status":"soon","category":"বৈশিষ্ট্য","title":"Face / Plate Blur চালুর আগে face ও plate detection তৈরি এবং যাচাই","detail":"Endpoint এখন 501 দেয়; শুধু model file যোগ করলেই যথেষ্ট নয়।"},
-      {"status":"soon","category":"বৈশিষ্ট্য","title":"Convert tool (PNG / JPEG / WebP / AVIF) এবং PDF ↔ image","detail":"Image toolkit-এর গুরুত্বপূর্ণ অনুপস্থিত সুবিধা; দুটিই canvas-ভিত্তিক করা সম্ভব।"},
+      {"status":"done","category":"বৈশিষ্ট্য","title":"Convert tool (PNG / JPEG / WebP / AVIF) এবং PDF ↔ image","detail":"ছবি/PDF ব্রাউজারেই প্রসেস হয়; format conversion, multipage PDF round-trip, raster output ও ZIP browser test-এ যাচাই করা। AVIF encoding browser-এর native support-এর ওপর নির্ভরশীল।"},
       {"status":"later","category":"গতি","title":"সম্ভব হলে WebGPU execution provider (jsep WASM build)","detail":"আধুনিক GPU-তে mask ১০× দ্রুত হতে পারে; স্বয়ংক্রিয়ভাবে WASM-এ ফিরে যাবে।"},
       {"status":"later","category":"স্থাপত্য","title":"12টি আলাদা page shell-এর বদলে একটি shared tool shell","detail":"অডিটে ১২টি পেজের markup drift পাওয়া গেছে; shared ui.js helper ইতিমধ্যে আলাদা করা হয়েছে।"},
       {"status":"later","category":"প্ল্যাটফর্ম","title":"Plugin run sandbox স্বাধীনভাবে পর্যালোচনা ও শক্ত করা","detail":"Plugin লেখার জন্য admin key লাগে; sandbox security-র স্বাধীন review বাকি।"},

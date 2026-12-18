@@ -1,7 +1,7 @@
 /* Tools AI service worker — offline app shell + runtime caching of heavy assets.
    The model itself lives in the Cache API bucket 'toolsai-model-v1' managed by the app;
    here we cache-first the raw runtime binaries so repeat visits are instant even offline. */
-const SHELL_VERSION = 'v22'; // bump on every shell change so old caches are dropped
+const SHELL_VERSION = 'v28'; // bump on every shell change so old caches are dropped
 const SHELL_CACHE = 'toolsai-shell-' + SHELL_VERSION;
 const RUNTIME_CACHE = 'toolsai-runtime-v1';
 const SHELL = [
@@ -11,8 +11,8 @@ const SHELL = [
   '/js/dashboard.js', '/js/roadmap.js', '/js/roadmap-data.en.js', '/js/roadmap-data.bn.js', '/js/remove-bg.js',
   '/js/compress.js', '/js/grayscale.js', '/js/rotate.js', '/js/resize.js', '/js/crop.js',
   '/js/adjust.js', '/js/border-canvas.js', '/js/filter.js', '/js/text-overlay.js', '/js/border.js', '/js/metadata.js', '/js/metadata-parser.js',
-  '/js/face-blur.js', '/js/id-photo.js', '/js/upscale.js',
-  '/tools/remove-bg.html', '/tools/id-photo.html', '/tools/upscale.html', '/tools/face-blur.html',
+  '/js/face-blur.js', '/js/id-photo.js', '/js/upscale.js', '/js/convert.js', '/js/pdf-writer.js', '/js/settings-history.js',
+  '/tools/remove-bg.html', '/tools/id-photo.html', '/tools/upscale.html', '/tools/face-blur.html', '/tools/convert.html',
   '/tools/compress.html', '/tools/grayscale.html', '/tools/rotate.html', '/tools/resize.html',
   '/tools/crop.html', '/tools/adjust.html', '/tools/filter.html', '/tools/text-overlay.html',
   '/tools/border.html', '/tools/metadata.html',

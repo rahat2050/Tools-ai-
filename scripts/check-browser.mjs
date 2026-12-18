@@ -67,6 +67,8 @@ try {
   await page.locator('#langBtn').click(); await page.waitForLoadState('networkidle');
   console.log('PASS data-driven roadmap renders aligned EN/BN content and remains accessible');
 
+
+
   await page.goto(base + '/');
   await page.locator('#settingsBtn').click();
   const dialog = page.getByRole('dialog');
@@ -97,6 +99,76 @@ try {
     return canvas.toDataURL('image/png').split(',')[1];
   });
   const file = { name: 'two-colours.png', mimeType: 'image/png', buffer: Buffer.from(png,'base64') };
+
+  await page.goto(base + '/tools/convert.html', { waitUntil:'networkidle' });
+  const conversionApis = [];
+  const apiWatch = request => { if (new URL(request.url()).pathname.startsWith('/api/')) conversionApis.push(request.url()); };
+  page.on('request', apiWatch);
+  for (const target of ['jpeg', 'webp']) {
+    await page.locator('#mode').selectOption('image');
+    await page.locator('#format').selectOption(target);
+    await page.locator('#fileInput').setInputFiles(file);
+    await page.locator('#convertBtn').click();
+    const extension = target === 'jpeg' ? 'jpg' : 'webp';
+    await page.locator(`#results a[download$=".${extension}"]`).waitFor();
+    const downloadPromise = page.waitForEvent('download');
+    await page.locator('#results a[download]').first().click();
+    const convertedDownload = await downloadPromise;
+    const convertedBytes = readFileSync(await convertedDownload.path());
+    const imageInfo = await page.evaluate(async encoded => {
+      const bytes = Uint8Array.from(atob(encoded), ch => ch.charCodeAt(0));
+      const bitmap = await createImageBitmap(new Blob([bytes]));
+      const canvas = document.createElement('canvas'); canvas.width=bitmap.width; canvas.height=bitmap.height;
+      const ctx=canvas.getContext('2d'); ctx.drawImage(bitmap,0,0); const pixel=ctx.getImageData(4,4,1,1).data;
+      bitmap.close(); return {width:canvas.width,height:canvas.height,pixel:Array.from(pixel)};
+    }, convertedBytes.toString('base64'));
+    assert.deepEqual([imageInfo.width,imageInfo.height],[32,20]);
+    assert.ok(imageInfo.pixel[0] > imageInfo.pixel[1], `${target}: red source pixel survives conversion`);
+  }
+  const avifSupported = await page.evaluate(async () => {
+    const canvas=document.createElement('canvas');canvas.width=2;canvas.height=2;
+    const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/avif',0.8));
+    return blob?.type==='image/avif';
+  });
+  await page.locator('#mode').selectOption('image');
+  await page.locator('#format').selectOption('avif');
+  await page.locator('#fileInput').setInputFiles(file);
+  await page.locator('#convertBtn').click();
+  if (avifSupported) await page.locator('#results a[download$=".avif"]').waitFor();
+  else await page.getByText(/cannot encode AVIF/i).waitFor();
+
+  await page.locator('#mode').selectOption('pdf');
+  await page.locator('#fileInput').setInputFiles([file, {...file,name:'second-colors.png'}]);
+  await page.locator('#convertBtn').click();
+  await page.locator('#results a[download$=".pdf"]').waitFor();
+  const pdfDownloadPromise=page.waitForEvent('download');
+  await page.locator('#results a[download]').click();
+  const pdfDownload=await pdfDownloadPromise;
+  const pdfBytes=readFileSync(await pdfDownload.path());
+  assert.equal(pdfBytes.subarray(0,8).toString(),'%PDF-1.4');
+  await page.locator('#mode').selectOption('raster');
+  await page.locator('#format').selectOption('png');
+  await page.locator('#fileInput').setInputFiles({name:'converted.pdf',mimeType:'application/pdf',buffer:pdfBytes});
+  await page.locator('#convertBtn').click();
+  await page.locator('#results .convert-result').nth(1).waitFor();
+  assert.equal(await page.locator('#results a[download$=".png"]').count(),2);
+  const pdfPageDownloadPromise=page.waitForEvent('download');
+  await page.locator('#results a[download$=".png"]').first().click();
+  const pageDownload=await pdfPageDownloadPromise;
+  const rasterBytes=readFileSync(await pageDownload.path());
+  assert.deepEqual(Array.from(rasterBytes.subarray(0,8)),[137,80,78,71,13,10,26,10]);
+  const rasterInfo=await page.evaluate(async encoded=>{const bytes=Uint8Array.from(atob(encoded),ch=>ch.charCodeAt(0));const bmp=await createImageBitmap(new Blob([bytes]));const c=document.createElement('canvas');c.width=bmp.width;c.height=bmp.height;const x=c.getContext('2d');x.drawImage(bmp,0,0);const p=x.getImageData(8,8,1,1).data;bmp.close();return {w:c.width,h:c.height,p:Array.from(p)}},rasterBytes.toString('base64'));
+  assert.deepEqual([rasterInfo.w,rasterInfo.h],[64,40]);
+  assert.ok(rasterInfo.p[0]>rasterInfo.p[1],'PDF raster preserves the red pixel');
+  const zipDownloadPromise=page.waitForEvent('download');
+  await page.locator('#resultStatus button').click();
+  const zipDownload=await zipDownloadPromise;
+  assert.deepEqual(Array.from(readFileSync(await zipDownload.path()).subarray(0,4)),[80,75,3,4]);
+  page.off('request',apiWatch);
+  assert.deepEqual(conversionApis,[],'image and PDF conversion must not upload files or call APIs');
+  assert.deepEqual((await new AxeBuilder({page}).analyze()).violations.map(v=>v.id),[],'converted-image results accessibility');
+  console.log('PASS client-only PNG/JPEG/WebP/AVIF conversion, multipage PDF round-trip, ZIP and bounded outputs');
+  await page.goto(base + '/tools/border.html');
   const slider = async (label, value) => page.getByRole('slider', { name: label }).evaluate((el, n) => { el.value = n; el.dispatchEvent(new Event('input', { bubbles: true })); }, String(value));
   await slider(/Border width/, 4);
   await page.getByText('Rounded corners', { exact: true }).click();
@@ -214,8 +286,35 @@ try {
   assert.deepEqual([out.width,out.height], [20,32]);
   assert.deepEqual(out.tl,[255,0,0,255]); assert.deepEqual(out.bl,[0,0,255,255]);
   await openEditor('resize'); out = await resultPixels(); assert.deepEqual([out.width,out.height],[16,10]);
-  await openEditor('crop'); await slider(/^Left/, 50); await page.waitForTimeout(600); out = await resultPixels();
-  assert.deepEqual([out.width,out.height],[16,20]); assert.deepEqual(out.left,[0,0,255,255]);
+  await slider(/^Percent/,75); await page.waitForTimeout(650); out = await resultPixels();
+  assert.deepEqual([out.width,out.height],[24,15], 'resize control change is captured in history');
+  await page.locator('#undoBtn').click(); await page.waitForTimeout(650); out = await resultPixels();
+  assert.deepEqual([out.width,out.height],[16,10], 'shared undo restores resize parameters');
+  await page.locator('#redoBtn').click(); await page.waitForTimeout(650); out = await resultPixels();
+  assert.deepEqual([out.width,out.height],[24,15], 'shared redo reapplies resize parameters');
+  await openEditor('crop');
+  await page.locator('#cropEditorImg').scrollIntoViewIfNeeded();
+  const cropBox = await page.locator('#cropEditorImg').boundingBox();
+  await page.mouse.move(cropBox.x + cropBox.width * 0.25, cropBox.y + cropBox.height * 0.2);
+  await page.mouse.down();
+  await page.mouse.move(cropBox.x + cropBox.width * 0.75, cropBox.y + cropBox.height * 0.8, { steps: 5 });
+  await page.mouse.up();
+  await page.waitForTimeout(600); out = await resultPixels();
+  assert.deepEqual([out.width,out.height],[16,12], 'drag creates a pixel-accurate crop rectangle');
+  assert.equal(await page.locator('#undoBtn').isDisabled(),false);
+  await page.locator('#undoBtn').click(); await page.waitForTimeout(600); out = await resultPixels();
+  assert.deepEqual([out.width,out.height],[32,20], 'undo restores the original crop bounds');
+  await page.locator('#redoBtn').click(); await page.waitForTimeout(600); out = await resultPixels();
+  assert.deepEqual([out.width,out.height],[16,12], 'redo reapplies the drag crop');
+  const cropLeft = page.locator('#sideControls input[type="range"]').first();
+  const leftBeforeArrow = Number(await cropLeft.inputValue());
+  await page.locator('#cropEditor').focus();
+  await page.keyboard.press('ArrowRight'); await page.waitForTimeout(500);
+  assert.equal(Number(await cropLeft.inputValue()),leftBeforeArrow+1,'arrow key nudges crop selection');
+  await page.keyboard.press('Control+z'); await page.waitForTimeout(500);
+  assert.equal(Number(await cropLeft.inputValue()),leftBeforeArrow,'Ctrl+Z restores the prior selection');
+  await slider(/^Left/, 50); await slider(/^Right/, 100); await page.waitForTimeout(600); out = await resultPixels();
+  assert.deepEqual([out.width,out.height],[16,12]); assert.deepEqual(out.left,[0,0,255,255]);
   await page.getByRole('button', {name:'1:1', exact:true}).click();
   await page.waitForSelector('#downloadBtn:not(.hidden)'); out = await resultPixels();
   assert.deepEqual([out.width,out.height],[20,20], 'square preset center-crops a single image');

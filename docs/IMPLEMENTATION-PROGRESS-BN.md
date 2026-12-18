@@ -94,7 +94,7 @@
 
 ## ফেজ ২ — কাঠামো, ব্যাচ ও পৃষ্ঠা-অভিজ্ঞতা (১৬ ডিসেম্বর ২০২৬)
 
-`docs/AUDIT-PLAN-BN-2026-12-16.md`-এর ফেজ ২-এর local কাজ সম্পন্ন। Remote CI এই branch push না হওয়া পর্যন্ত যাচাই হয়নি; ফেজ ৩ অনুমোদিত নয়।
+`docs/AUDIT-PLAN-BN-2026-12-16.md`-এর ফেজ ২-এর local কাজ সম্পন্ন। Remote CI এই branch push না হওয়া পর্যন্ত যাচাই হয়নি। পরবর্তী ব্যবহারকারী নির্দেশে ফেজ ৩-এর নিরাপদ subset (৩.২ এবং ৩.৩-এর editor work) অনুমোদিত হয়েছে; সব Phase 3 কাজ শেষ হয়েছে এমন দাবি নয়।
 
 - **i18n পুনর্গঠন:** ৪২৮টি মৃত key বাদ দিয়ে `public/js/i18n.en.js` ও `i18n.bn.js`-এ প্রাথমিক split-এ ২৯৩টি করে key ছিল; পরের shell/batch/error/404 feature-এর ২৪টি key যোগ হয়ে এখন ৩১৭টি করে আছে এবং দুই locale-এর key set একই। `i18n.js` এখন import, normalization ও পুরোনো API-র পাতলা facade। Registry gate indirect dotted-literal use এবং dead-key corpus-ও ধরে; negative test-এ মৃত key ও `mkRow()`-এর মাধ্যমে ব্যবহৃত en-only key ধরা পড়েছে।
 - **Shared UI:** ১১টি editor module থেকে অভিন্ন `toast`, `setStatus`, `setProgress`, `formatBytes`, `sweepI18n` ও `bootChrome` `public/js/ui.js`-এ নেওয়া হয়েছে। Per-tool `download`, `loadFile` validation এবং `boot` wiring স্থানীয় রাখা হয়েছে—এগুলো একরকম নয়। সরানো ফাংশনের মোট source line আগে/পরে `git diff`-এ যাচাই করা হয়েছে।
@@ -121,11 +121,20 @@
 
 ## ফেজ ৩.১ — Face/Plate Blur validation harness (প্রস্তুতিমূলক, অসম্পূর্ণ)
 
-ব্যবহারকারী ফেজ ৩ চালিয়ে যেতে বলেছেন এবং প্রথম অগ্রাধিকার face/plate detector assets সরবরাহ করার বিকল্প বেছে নিয়েছেন; এই মুহূর্তে model বা dataset attachment workspace-এ নেই। তাই production detector যোগ/চালু করা হয়নি। `config/tools.json`-এ tool `planned`, UI upload disabled এবং `/api/infer/face-blur` HTTP 501-ই থাকে।
+ব্যবহারকারী Phase 3 এগিয়ে নিতে বলেছেন; এই মুহূর্তে অনুমোদিত detector model বা dataset workspace-এ নেই। তাই production detector যোগ/চালু করা হয়নি। `config/tools.json`-এ tool `planned`, UI upload disabled এবং `/api/infer/face-blur` HTTP 501-ই থাকে।
 
 - `scripts/benchmark-detector.mjs` যোগ: externally supplied JSON annotation ও adapter দিয়ে face/plate-এর class-wise TP/FP/FN, precision, recall, F1; IoU threshold-এ one-to-one maximum matching; negative image-এ false positive গণনা; ঐচ্ছিক minimum recall release gate। কোনো image/model data repo-তে যোগ হয়নি।
 - Synthetic geometry/adapter unit test যোগ হয়েছে (`tests/face-blur-benchmark.mjs`): matching, duplicate/negative false positive, false negative এবং malformed labels/boxes। এগুলো benchmark গণনা যাচাই করে—বাস্তব detector accuracy নয়।
 - `docs/FACE-BLUR-VALIDATION.md`-এ benchmark format, privacy/release gate এবং model provenance লেখা হয়েছে। OpenCV Zoo-র YuNet README + directory MIT license দেখা হয়েছে; YuNet face-only। 2023 ONNX ফাইলটি Git LFS pointer (SHA-256 `8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4`, 232,589 bytes); sandbox redirect করা media host পৌঁছাতে পারে না, তাই model binary load/test হয়নি। প্লেট ডিটেক্টর ও licensed/approved benchmark dataset এখনো দরকার।
-- বর্তমান test command: `npm test` ৪৪/৪৪ PASS। Browser smoke-এ planned tool-এর file input disabled থাকা assert করা হয়েছে। বাস্তব detection/false-positive benchmark, privacy review এবং activation এখনও বাকি।
+- এই harness যোগ করার সময় `npm test` ৪৪/৪৪ PASS ছিল; বর্তমান PR scope-এ ৪৬/৪৬ PASS। Browser smoke-এ planned tool-এর file input disabled থাকা assert করা হয়েছে। বাস্তব detection/false-positive benchmark, privacy review এবং activation এখনও বাকি।
 
 পরবর্তী বাস্তব ধাপ: ব্যবহারকারী-approved, ONNX Runtime-compatible face ও plate model binaries, model licenses/attribution, adapter I/O contract এবং consent/license-সহ labeled benchmark dataset workspace-এ সরবরাহ করা। কোনো sensitive test image Git-এ commit করা হবে না।
+
+
+## ফেজ ৩.২–৩.৩ — নিরাপদ subset (PR scope)
+
+- **Converter/PDF (৩.২):** `convert` registry ও EN/BN UI; PNG/JPEG/WebP রূপান্তর, image→multi-page PDF এবং local PDF.js rasterization→PNG/JPEG/WebP। PDF/image bytes browser-এই থাকে; Chromium network-spy test-এ conversion চলাকালে API call/upload নেই। PDF.js 4.10.38 Apache-2.0 assets local/cache করা। AVIF target native canvas encoder সমর্থন করলে কাজ করে; অসমর্থিত browser-এ স্পষ্ট failure দেখায়—সর্বত্র AVIF encoder থাকার দাবি নয়।
+- **Interactive editors (৩.৩-এর অংশ):** Crop-এ pointer drag-select/move/resize, keyboard nudge, undo/redo, live announcement এবং আগের before/after view। Compress, Grayscale, Rotate, Resize, Adjust, Filter, Text Overlay ও Border-এ settings-only bounded Undo/Redo; Ctrl+Z/Ctrl+Shift+Z/Ctrl+Y; history source bitmap সংরক্ষণ করে না, নতুন image load-এ reset এবং batch mode-এ disabled। All-specialized-tool parity এখনও অসম্পূর্ণ।
+- **Responsive/PWA:** ছোট পর্দায় tool sidebar আর sticky হয়ে preview-এর ওপর পড়ে না। Service-worker shell version `v28`, history module precache-এ।
+- **Local validation:** `npm test` 46/46; `npm run test:browser` (18 pages; crop pixels/history, Resize history, converter/PDF round-trip, accessibility/offline workflows); registry/i18n, shell, page boot, syntax සහ `git diff --check` pass.
+- **Scope/gates:** এই PR-এ converter ও যাচাইকৃত editor subset; Phase 3 সম্পূর্ণ নয়। Face/Plate Blur `planned`, upload disabled এবং API 501—বাস্তব licensed detector, consented dataset ও privacy review ছাড়া বদলাবে না। Account/backup disabled—independent security sign-off ছাড়া বদলাবে না। Privacy/FAQ/About, WebGPU/performance ও OpenAPI/metrics এই PR-এ নেই।

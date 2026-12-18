@@ -207,7 +207,7 @@ html[data-theme='dark'] .iconbtn.primary { color: #0e1116; }
 
 /* tool workspace */
 .tool-layout { display: grid; grid-template-columns: 320px 1fr; gap: 20px; padding: 24px 0 48px; align-items: start; }
-@media (max-width: 900px) { .tool-layout { grid-template-columns: 1fr; } }
+@media (max-width: 900px) { .tool-layout { grid-template-columns: 1fr; } .tool-layout .side { position:static; max-height:none; overflow:visible; } }
 .side {
   background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius);
   box-shadow: var(--shadow); padding: 16px; position: sticky; top: 70px; max-height: calc(100vh - 90px); overflow-y: auto;

@@ -329,10 +329,10 @@ export default [
         "detail": "The endpoint currently returns 501; a model file alone is not enough."
       },
       {
-        "status": "soon",
+        "status": "done",
         "category": "features",
         "title": "Convert tool (PNG / JPEG / WebP / AVIF) and PDF ↔ image",
-        "detail": "Most-requested capability gaps in an image toolkit; both are pure canvas work."
+        "detail": "Image/PDF bytes are processed locally; browser tests cover format conversion, multipage PDF round-trip, raster output and ZIP. AVIF encoding depends on native browser support."
       },
       {
         "status": "later",

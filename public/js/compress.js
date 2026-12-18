@@ -2,6 +2,7 @@
 import { t, pick, setLang, getLang } from './i18n.js';
 import * as store from './store.js';
 import { renderControls } from './controls.js';
+import { createSettingsHistory } from './settings-history.js';
 import { batch, resetBatch, renderBatchGrid, runBatch, downloadBatchZip, loadBatchFiles, revokeBatchUrls } from './batch.js';
 import { toast, setStatus, setProgress, sweepI18n, bootChrome, formatBytes } from './ui.js';
 
@@ -55,6 +56,7 @@ async function loadFile(file, loadId) {
   setProgress(100);
 
   // Auto-compress on load
+  state.history?.reset();
   compressRender();
 }
 
@@ -67,6 +69,7 @@ async function loadFiles(fileList) {
   state.renderId = (state.renderId || 0) + 1;
   if (!files.length) return;
   if (files.length === 1) {
+    state.batchMode = false;
     $('#batchPanel').classList.add('hidden');
     $('#dropzone').classList.remove('hidden');
     resetBatch();
@@ -103,6 +106,7 @@ async function compressRender() {
   state.outBlob = null;
   $('#downloadBtn').classList.add('hidden');
   state.busy = true;
+  state.history?.refresh();
   $('#runBtn').disabled = true;
   setStatus('cc.compressing');
   setProgress(0);
@@ -160,6 +164,7 @@ async function compressRender() {
     toast(err.message || t('err.failed'), 'err');
   } finally {
     state.busy = false;
+    state.history?.refresh();
     $('#runBtn').disabled = false;
   }
 }
@@ -263,9 +268,12 @@ async function boot() {
 
   // renderControls(container, schema, values, opts) — the old call passed
   // (schema, container, values, callback) and threw "schema is not iterable" at boot.
-  const controls = renderControls($('#sideControls'), state.tool?.settings || [], state.settings, {
+  state.controls = renderControls($('#sideControls'), state.tool?.settings || [], state.settings, {
     onChange: (key, val) => { state.settings[key] = val; store.setToolSetting('compress', key, val); scheduleRender(compressRender); },
   });
+
+  state.history = createSettingsHistory({ state, toolId: 'compress', render: compressRender, scheduleRender });
+  state.history.reset();
 
   $('#fileInput').addEventListener('change', (e) => {
     if (e.target.files.length) void loadFiles(Array.from(e.target.files)).catch(reportLoadError);
@@ -293,9 +301,10 @@ async function boot() {
   $('#downloadBtn').addEventListener('click', download);
   $('#resetBtn').addEventListener('click', () => {
     for (const setting of state.tool?.settings || []) {
-      controls.setValue(setting.key, setting.default);
+      state.controls.setValue(setting.key, setting.default);
       store.setToolSetting('compress', setting.key, setting.default);
     }
+    state.history?.record();
     if (state.bitmap) compressRender();
   });
 
