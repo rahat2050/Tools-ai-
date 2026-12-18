@@ -87,7 +87,7 @@ export default [
     "version": "v0.5+",
     "subtitle": "অডিটের সুপারিশ ও বড় উদ্যোগ",
     "items": [
-      {"status":"soon","category":"বৈশিষ্ট্য","title":"Face / Plate Blur চালুর আগে face ও plate detection তৈরি এবং যাচাই","detail":"Endpoint এখন 501 দেয়; শুধু model file যোগ করলেই যথেষ্ট নয়।"},
+      {"status":"soon","category":"বৈশিষ্ট্য","title":"স্বাধীন privacy review ও detector coverage যাচাই না হওয়া পর্যন্ত Face / Plate Blur বন্ধ রাখা","detail":"Validation endpoint আছে, কিন্তু regional plate miss হওয়ায় successful response privacy protection-এর প্রমাণ নয়। অনুমোদিত detector/data provenance ও privacy review না হওয়া পর্যন্ত public upload বন্ধ থাকবে।"},
       {"status":"done","category":"বৈশিষ্ট্য","title":"Convert tool (PNG / JPEG / WebP / AVIF) এবং PDF ↔ image","detail":"ছবি/PDF ব্রাউজারেই প্রসেস হয়; format conversion, multipage PDF round-trip, raster output ও ZIP browser test-এ যাচাই করা। AVIF encoding browser-এর native support-এর ওপর নির্ভরশীল।"},
       {"status":"later","category":"গতি","title":"সম্ভব হলে WebGPU execution provider (jsep WASM build)","detail":"আধুনিক GPU-তে mask ১০× দ্রুত হতে পারে; স্বয়ংক্রিয়ভাবে WASM-এ ফিরে যাবে।"},
       {"status":"later","category":"স্থাপত্য","title":"12টি আলাদা page shell-এর বদলে একটি shared tool shell","detail":"অডিটে ১২টি পেজের markup drift পাওয়া গেছে; shared ui.js helper ইতিমধ্যে আলাদা করা হয়েছে।"},

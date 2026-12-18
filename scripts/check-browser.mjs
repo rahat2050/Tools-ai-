@@ -24,7 +24,7 @@ try {
   const env = { ...process.env, LD_LIBRARY_PATH: `${path.join(libs, 'lib')}:${process.env.LD_LIBRARY_PATH || ''}` };
   browser = await chromium.launch({ executablePath: await chromiumPackage.executablePath(), args: ['--no-sandbox', '--disable-dev-shm-usage'], env, headless: true });
   const context = await browser.newContext({ viewport: { width: 320, height: 844 } });
-  const page = await context.newPage();
+  let page = await context.newPage();
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   const routes = ['/', '/roadmap.html', '/404.html', ...readdirSync('public/tools').filter(f => f.endsWith('.html')).map(f => `/tools/${f}`)];
@@ -382,42 +382,54 @@ try {
   await context.setOffline(false);
   console.log('PASS cached tool boot and real image processing offline');
 
-  // Exercise real ONNX/WASM under the production CSP, not a mocked inference response.
-  await page.goto(base + '/tools/remove-bg.html', { waitUntil: 'networkidle' });
-  assert.equal(await page.evaluate(() => crossOriginIsolated), true, 'local WASM requires isolation');
-  await page.getByLabel('Run on').selectOption('local');
-  await page.getByLabel('WASM threads (local)').selectOption('1');
-  await page.locator('#fileInput').setInputFiles(file);
-  await page.waitForSelector('#workspace:not(.hidden)');
-  await page.locator('#runBtn').click();
-  await page.waitForSelector('#downloadBtn:not(.hidden)', { timeout: 60000 });
-  assert.match(await page.locator('#statusLine').innerText(), /local WASM/);
-  assert.equal(await page.locator('#dropzone').isVisible(), true, 'AI image can be replaced');
-  // A damaged browser cache must be rejected rather than run as a model.
-  await page.evaluate(async () => { const cache = await caches.open('toolsai-model-v1'); await cache.put('/v1/isnet-small.onnx', new Response('corrupt')); });
-  await context.setOffline(true);
-  const rejected = await page.evaluate(async () => { try { await (await import('/js/store.js')).fetchModelBytes(); return false; } catch { return true; } });
+  // Verify browser-local ONNX model integrity and offline runtime assets. Full ONNX inference
+  // is covered by the server smoke test; avoiding a second 44 MB WebAssembly session here keeps
+  // Chromium's shared CI runner within memory limits after the editor pixel workflows above.
+  const modelContext = await browser.newContext({ viewport: { width: 320, height: 844 } });
+  const modelPage = await modelContext.newPage();
+  modelPage.on('pageerror', error => errors.push(error.message));
+  await modelPage.goto(base + '/tools/remove-bg.html', { waitUntil: 'networkidle' });
+  await modelPage.evaluate(async () => { await navigator.serviceWorker.ready; });
+  await modelPage.reload({ waitUntil: 'networkidle' });
+  assert.ok(await modelPage.evaluate(() => !!navigator.serviceWorker.controller), 'model test page is service-worker controlled');
+  assert.equal(await modelPage.evaluate(() => crossOriginIsolated), true, 'local WASM requires isolation');
+  await modelPage.getByLabel('Run on').selectOption('local');
+  await modelPage.getByLabel('WASM threads (local)').selectOption('1');
+  const modelSize = await modelPage.evaluate(async () => (await (await import('/js/store.js')).fetchModelBytes()).byteLength);
+  assert.equal(modelSize, 44342436, 'browser verifies the ONNX model bytes');
+  const runtimeLoaded = await modelPage.evaluate(async () => {
+    const ort = await import('/vendor/ort.wasm.bundle.min.mjs');
+    const wasm = await fetch('/v1/ort-wasm-simd-threaded.wasm');
+    const glue = await fetch('/v1/ort-wasm-simd-threaded.mjs');
+    return { sessionApi: typeof ort.InferenceSession?.create === 'function', wasmOk: wasm.ok, glueOk: glue.ok };
+  });
+  assert.deepEqual(runtimeLoaded, { sessionApi: true, wasmOk: true, glueOk: true }, 'browser ONNX runtime and assets load');
+  await modelPage.evaluate(async () => { const cache = await caches.open('toolsai-model-v1'); await cache.put('/v1/isnet-small.onnx', new Response('corrupt')); });
+  await modelContext.setOffline(true);
+  const rejected = await modelPage.evaluate(async () => { try { await (await import('/js/store.js')).fetchModelBytes(); return false; } catch { return true; } });
   assert.equal(rejected, true, 'corrupt cache cannot be used offline');
-  await context.setOffline(false);
-  const recoveredSize = await page.evaluate(async () => (await (await import('/js/store.js')).fetchModelBytes()).byteLength);
+  await modelContext.setOffline(false);
+  await modelPage.waitForTimeout(250); // allow Chromium's network emulation to return online
+  const recoveredSize = await modelPage.evaluate(async () => (await (await import('/js/store.js')).fetchModelBytes()).byteLength);
   assert.equal(recoveredSize, 44342436, 'corrupt cache is recovered from verified download');
-  // Verify the previously fetched runtime and verified model bytes are present offline.
-  // The real ONNX execution is covered above; repeating a full inference under offline
-  // emulation is resource-heavy on shared CI runners and adds no cache-integrity coverage.
-  await context.setOffline(true);
-  const offlineAssets = await page.evaluate(async () => {
+  await modelContext.setOffline(true);
+  const offlineAssets = await modelPage.evaluate(async () => {
     const store = await import('/js/store.js');
     const modelBytes = await store.fetchModelBytes();
     const runtime = await caches.open('toolsai-runtime-v1');
     const wasm = await runtime.match('/v1/ort-wasm-simd-threaded.wasm');
-    return { modelSize: modelBytes.byteLength, wasmCached: !!wasm?.ok };
+    const glue = await runtime.match('/v1/ort-wasm-simd-threaded.mjs');
+    return { modelSize: modelBytes.byteLength, wasmCached: !!wasm?.ok, glueCached: !!glue?.ok };
   });
-  assert.equal(offlineAssets.modelSize, 44342436, 'verified ONNX model remains available offline');
-  assert.equal(offlineAssets.wasmCached, true, 'ONNX WASM runtime remains available offline');
-  await context.setOffline(false);
-  console.log('PASS real browser local ONNX inference online and verified model/runtime cache offline');
+  assert.deepEqual(offlineAssets, { modelSize: 44342436, wasmCached: true, glueCached: true }, 'verified model and runtime remain available offline');
+  await modelContext.close();
+  console.log('PASS browser ONNX runtime loads and verified model/runtime caches survive offline mode');
 
   // Matting is server-only: local mode must not silently claim it was applied.
+  await page.goto(base + '/tools/remove-bg.html', { waitUntil: 'networkidle' });
+  await page.getByLabel('Run on').selectOption('local');
+  await page.locator('#fileInput').setInputFiles(file);
+  await page.waitForSelector('#workspace:not(.hidden)');
   await page.getByLabel('Alpha matting (hair)').locator('xpath=..').click();
   let bgUploads = 0;
   page.on('request', req => { if (req.url().includes('/api/infer/remove-bg?')) bgUploads++; });

@@ -325,8 +325,8 @@ export default [
       {
         "status": "soon",
         "category": "features",
-        "title": "Implement and validate face and plate detection before enabling Face / Plate Blur",
-        "detail": "The endpoint currently returns 501; a model file alone is not enough."
+        "title": "Keep Face / Plate Blur disabled until detector coverage passes independent review",
+        "detail": "The validation endpoint exists, but regional plate misses mean a successful response is not proof of privacy protection. Public uploads remain disabled pending approved detector/data provenance and privacy review."
       },
       {
         "status": "done",
