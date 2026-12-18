@@ -408,7 +408,9 @@ try {
   await page.locator('#fileInput').setInputFiles(file);
   await page.waitForSelector('#workspace:not(.hidden)');
   await page.locator('#runBtn').click();
-  await page.waitForSelector('#downloadBtn:not(.hidden)', { timeout: 60000 });
+  // The second local inference repeats a 44 MB ONNX load after cache recovery;
+  // allow slower shared CI runners more headroom than the first online smoke.
+  await page.waitForSelector('#downloadBtn:not(.hidden)', { timeout: 120000 });
   assert.match(await page.locator('#statusLine').innerText(), /local WASM/);
   await context.setOffline(false);
   console.log('PASS real browser local ONNX inference online and offline');
