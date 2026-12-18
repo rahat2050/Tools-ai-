@@ -2,7 +2,7 @@
 import { t, pick, setLang, getLang } from './i18n.js';
 import * as store from './store.js';
 import { renderControls } from './controls.js';
-import { installErrorBoundary, showPageError } from './ui.js';
+import { getHistory, clearHistory, removeHistory } from './history.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 
@@ -24,6 +24,88 @@ function toggleFavorite(toolId) {
   if (idx >= 0) favs.splice(idx, 1);
   else favs.push(toolId);
   setFavorites(favs);
+}
+
+/* ---------------------------------------------------------- recent work */
+function relativeTime(iso) {
+  const timestamp = Date.parse(iso);
+  if (!Number.isFinite(timestamp)) return '';
+  const seconds = Math.round((timestamp - Date.now()) / 1000);
+  const absolute = Math.abs(seconds);
+  const [value, unit] = absolute < 60 ? [seconds, 'second']
+    : absolute < 3600 ? [Math.round(seconds / 60), 'minute']
+      : absolute < 86400 ? [Math.round(seconds / 3600), 'hour']
+        : [Math.round(seconds / 86400), 'day'];
+  try {
+    return new Intl.RelativeTimeFormat(getLang() === 'bn' ? 'bn' : 'en', { numeric: 'auto' }).format(value, unit);
+  } catch {
+    return new Date(timestamp).toLocaleString();
+  }
+}
+
+function historyKindLabel(item) {
+  if (item.kind === 'batch') return t('history.batch', { n: item.count || 1 });
+  if (item.kind === 'metadata') return t('history.metadata');
+  return t('history.image');
+}
+
+function renderRecentHistory() {
+  const panel = $('#recentPanel');
+  const grid = $('#recentGrid');
+  if (!panel || !grid) return;
+  const items = getHistory();
+  $('#recentTitle').textContent = t('history.title');
+  $('#recentSub').textContent = t('history.sub');
+  $('#clearHistoryBtn').textContent = t('history.clear');
+  panel.classList.toggle('hidden', items.length === 0);
+  grid.innerHTML = '';
+  for (const item of items) {
+    const card = document.createElement('article');
+    card.className = 'recent-card';
+
+    const visual = document.createElement('div');
+    visual.className = 'recent-thumb' + (item.thumbnail ? '' : ' recent-thumb-empty');
+    if (item.thumbnail) {
+      const image = document.createElement('img');
+      image.src = item.thumbnail;
+      image.alt = item.toolName || t('history.unknown');
+      visual.appendChild(image);
+    } else {
+      visual.textContent = item.kind === 'metadata' ? '🏷️' : item.kind === 'batch' ? '🗂️' : '✨';
+      visual.setAttribute('aria-hidden', 'true');
+    }
+    card.appendChild(visual);
+
+    const body = document.createElement('div');
+    body.className = 'recent-body';
+    const name = document.createElement('strong');
+    name.className = 'recent-name';
+    name.textContent = item.toolName || t('history.unknown');
+    body.appendChild(name);
+    const meta = document.createElement('div');
+    meta.className = 'recent-meta';
+    const age = relativeTime(item.createdAt);
+    meta.textContent = age ? `${historyKindLabel(item)} · ${age}` : historyKindLabel(item);
+    body.appendChild(meta);
+    card.appendChild(body);
+
+    const actions = document.createElement('div');
+    actions.className = 'recent-actions';
+    const open = document.createElement('a');
+    open.className = 'iconbtn primary';
+    open.href = typeof item.page === 'string' && item.page.startsWith('/tools/') ? item.page : '/';
+    open.textContent = t('history.open');
+    actions.appendChild(open);
+    const remove = document.createElement('button');
+    remove.className = 'iconbtn recent-remove';
+    remove.type = 'button';
+    remove.textContent = '×';
+    remove.setAttribute('aria-label', `${t('history.remove')}: ${item.toolName || t('history.unknown')}`);
+    remove.addEventListener('click', () => removeHistory(item.id));
+    actions.appendChild(remove);
+    card.appendChild(actions);
+    grid.appendChild(card);
+  }
 }
 
 function applyTheme(theme) {
@@ -487,8 +569,6 @@ async function boot() {
   const g = store.getGlobal('theme');
   applyTheme(g === 'dark' ? 'dark' : 'light');
   setLang(store.getGlobal('lang') || 'en');
-  installErrorBoundary();
-  for (const el of document.querySelectorAll('[data-i18n]')) { const value = t(el.dataset.i18n); if (value !== el.dataset.i18n) el.textContent = value; }
   document.documentElement.lang = getLang();
   $('#langBtn').textContent = getLang() === 'bn' ? 'EN' : 'বাং';
   $('#langBtn').addEventListener('click', () => {
@@ -501,9 +581,13 @@ async function boot() {
     applyTheme(next);
   });
   $('#settingsBtn').addEventListener('click', () => openGlobalDrawer(null));
+  $('#clearHistoryBtn').addEventListener('click', clearHistory);
+  document.addEventListener('toolsai:history', renderRecentHistory);
+  document.addEventListener('toolsai:language', renderRecentHistory);
 
   store.registerSW();
   const registry = await store.getRegistry();
+  renderRecentHistory();
   renderTools(registry);
 
   // Search
@@ -542,6 +626,5 @@ async function boot() {
 
 boot().catch((e) => {
   console.error(e);
-  showPageError('err.registry', { msg: e.message });
   toast(t('err.registry', { msg: e.message }), 'err');
 });

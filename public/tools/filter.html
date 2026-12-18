@@ -13,6 +13,7 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="theme-color" content="#0f766e">
 <link rel="stylesheet" href="/css/app.css">
+<link rel="stylesheet" href="/css/result-focus.css">
 </head>
 <body>
 <a class="skip-link" href="#main" data-i18n="a11y.skip">Skip to main content</a>
@@ -40,7 +41,7 @@
   <div class="tool-layout">
     <aside class="side">
       <h2 data-i18n="tool.settings">Tool settings</h2>
-      <div id="sideControls"><div class="skeleton-stack" aria-hidden="true"><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line short"></span><span class="skeleton skeleton-control"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-control"></span></div><span class="sr-only" role="status" data-i18n="ui.loadingSettings">Loading settings…</span></div>
+      <div id="sideControls"></div>
       <div class="foot" style="position:static;padding:12px 0 0">
         <button class="iconbtn danger" id="resetBtn" data-i18n="settings.resetTool">Reset to defaults</button>
       </div>
@@ -58,7 +59,7 @@
       <input type="file" id="fileInput" accept="image/png,image/jpeg,image/webp" multiple class="hidden" aria-labelledby="fileInputLabel">
 
       <div id="workspace" class="hidden" style="display:flex;flex-direction:column;gap:14px">
-        <div class="ctl-row" style="flex-wrap:wrap">
+        <div class="ctl-row tool-actions" style="flex-wrap:wrap">
           <button class="iconbtn" id="undoBtn" data-i18n="editor.undo" disabled>Undo</button>
           <button class="iconbtn" id="redoBtn" data-i18n="editor.redo" disabled>Redo</button>
           <button class="iconbtn primary" id="runBtn" data-i18n="flt.apply">Apply</button>
@@ -82,7 +83,7 @@
         </div>
       </div>
             <div id="batchPanel" class="hidden">
-        <div class="ctl-row" style="flex-wrap:wrap;margin:6px 0 10px">
+        <div class="ctl-row batch-actions" style="flex-wrap:wrap;margin:6px 0 10px">
           <strong data-i18n="flt.batch.title">Batch queue</strong>
           <span class="statusline" id="batchProgress" style="min-width:0"></span>
           <span class="spacer"></span>
@@ -100,6 +101,7 @@
 </footer>
 
 <div id="toasts" role="region" aria-label="Notifications" aria-live="polite"></div>
+<script type="module" src="/js/result-focus.js"></script>
 <script type="module" src="/js/filter.js"></script>
 </body>
 </html>

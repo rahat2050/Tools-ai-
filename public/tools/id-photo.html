@@ -13,6 +13,7 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="theme-color" content="#0f766e">
 <link rel="stylesheet" href="/css/app.css">
+<link rel="stylesheet" href="/css/result-focus.css">
 <style>
   .id-preview { border: 2px dashed var(--border); border-radius: var(--radius); background: #fff; position: relative; overflow: hidden; }
   .id-preview img { display: block; max-width: 100%; max-height: 100%; }
@@ -69,7 +70,7 @@
       <input type="file" id="fileInput" accept="image/png,image/jpeg,image/webp" multiple class="hidden" aria-labelledby="fileInputLabel">
 
       <div id="workspace" class="hidden" style="display:flex;flex-direction:column;gap:14px">
-        <div class="ctl-row" style="flex-wrap:wrap">
+        <div class="ctl-row tool-actions" style="flex-wrap:wrap">
           <button class="iconbtn primary" id="runBtn" data-i18n="idp.run">Make ID photo</button>
           <button class="iconbtn" id="downloadBtn" data-i18n="idp.download">Download result</button>
           <span class="spacer"></span>
@@ -100,7 +101,7 @@
         </div>
       </div>
       <div id="batchPanel" class="hidden" aria-label="Batch processing">
-        <div class="ctl-row" style="flex-wrap:wrap;margin:6px 0 10px">
+        <div class="ctl-row batch-actions" style="flex-wrap:wrap;margin:6px 0 10px">
           <strong data-i18n="batch.ai.title">Batch queue</strong>
           <span class="statusline" id="batchProgress" style="min-width:0" aria-live="polite"></span>
           <span class="spacer"></span>
@@ -118,6 +119,7 @@
 </footer>
 
 <div id="toasts" role="region" aria-label="Notifications" aria-live="polite"></div>
+<script type="module" src="/js/result-focus.js"></script>
 <script type="module" src="/js/id-photo.js"></script>
 </body>
 </html>

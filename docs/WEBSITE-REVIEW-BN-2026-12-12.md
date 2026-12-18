@@ -6,7 +6,7 @@
 
 **ধরন:** কোড ও কনফিগারেশন পর্যালোচনা, সীমিত HTTP পরীক্ষা এবং নির্দিষ্ট স্বয়ংক্রিয় পরীক্ষা; পূর্ণ বাস্তব-ব্রাউজার বা নিরাপত্তা পেন-টেস্ট নয়।
 
-> **অগ্রগতি নোট:** নিচের findings নির্দিষ্ট পুরোনো commit-এর snapshot। পরবর্তী পরিবর্তনে account/backup UI সাময়িক বন্ধ, plugin write ও rate-limit hardening, Border rendering/reset, schema-control labels, Face Blur status, কিছু বাংলা সংশোধন ও duplicate shell entry ঠিক করার কাজ করা হয়েছে। বিস্তারিত বর্তমান অবস্থা `docs/IMPLEMENTATION-PROGRESS-BN.md`-এ; অবশিষ্ট কাজ এখনো সম্পূর্ণ নয়।
+> **অগ্রগতি নোট:** নিচের findings নির্দিষ্ট পুরোনো commit-এর snapshot। পরবর্তী পরিবর্তনে account/backup UI সাময়িক বন্ধ, plugin write ও rate-limit hardening, Border rendering/reset, schema-control labels, কিছু বাংলা সংশোধন ও duplicate shell entry ঠিক করার কাজ করা হয়েছে। Face/Plate Blur-এর server prototype এখন আছে, কিন্তু plate coverage review-তে representative German fixtures miss হওয়ায় registry `planned` এবং public upload বন্ধ রাখা হয়েছে। বিস্তারিত বর্তমান অবস্থা `docs/IMPLEMENTATION-PROGRESS-BN.md` এবং `docs/PRIVACY-MODEL-VALIDATION.md`-এ; অবশিষ্ট কাজ এখনো সম্পূর্ণ নয়।
 
 ## ১. নির্বাহী সারসংক্ষেপ
 

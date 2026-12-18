@@ -6,6 +6,7 @@ import { createSettingsHistory } from './settings-history.js';
 import { batch, resetBatch, renderBatchGrid, runBatch, downloadBatchZip, loadBatchFiles, revokeBatchUrls } from './batch.js';
 import { toast, setStatus, setProgress, sweepI18n, bootChrome, formatBytes } from './ui.js';
 
+import { decodeImage } from './image-input.js';
 const $ = (sel, root = document) => root.querySelector(sel);
 
 /* Translate the static markup and restore the saved theme. Until now every tool page
@@ -34,7 +35,7 @@ function notifyStatus(key, vars) {
 async function loadFile(file, loadId) {
   setProgress(0);
   setStatus('rf.loading');
-  const bitmap = await createImageBitmap(file);
+  const bitmap = await decodeImage(file);
   if (loadId !== state.loadId) { bitmap.close?.(); return; }
   state.bitmap?.close?.();
   if (state.origUrl) URL.revokeObjectURL(state.origUrl);

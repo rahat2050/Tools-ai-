@@ -502,13 +502,13 @@
       "icon": "🙈",
       "name": "Face / Plate Blur",
       "nameBn": "মুখ / প্লেট ব্লার",
-      "description": "Planned: blur faces and license plates before sharing. Detection is not implemented yet.",
-      "descriptionBn": "পরিকল্পিত: শেয়ারের আগে মুখ ও নম্বরপ্লেট ব্লার। শনাক্তকরণ এখনো তৈরি হয়নি।",
+      "description": "Planned privacy tool: detector quality and plate coverage are still under review; uploads are disabled.",
+      "descriptionBn": "পরিকল্পিত privacy tool: ডিটেক্টরের মান ও প্লেট coverage এখনো পর্যালোচনাধীন; আপলোড বন্ধ।",
       "tags": [
         "image",
         "privacy"
       ],
-      "model": "yunet",
+      "model": "yunet+lpd-yunet",
       "settings": [
         {
           "key": "detectFaces",

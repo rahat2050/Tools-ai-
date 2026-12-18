@@ -1,4 +1,10 @@
-# Tools AI — full site audit (2026-12-11)
+# Tools AI — full site audit (historical snapshot, 2026-12-11)
+
+> **Current status (2026-12-14):** Face / Plate Blur now has a checked-in, checksum-verified server
+> prototype and API/UI regression coverage, but it remains `planned` and disabled. Validation found
+> that the LPD-YuNet model misses representative German plates, so it is not advertised as general
+> privacy protection. See `docs/PRIVACY-MODEL-VALIDATION.md`; the findings below describe the older
+> commit and are not a current feature inventory.
 
 Scope: every file in the repo at commit `6492fa1` — server, registry, 16 HTML pages,
 23 JS modules, CSS, service worker, docs, CI, Docker.
@@ -88,7 +94,7 @@ Legend: **P0** = users get a broken feature · **P1** = wrong output/data loss �
 ## 6. Missing / unnecessary
 
 * **Missing:** PWA manifest + icon, robots.txt, 304s, rate limiting, JSON errors for bad methods, `.gitignore` newline, per-page meta description, BN translations for 6 keys, `loadI18n`/`setTheme` exports, plugin persistence, `page` fields for two tools, `aria-label` translations.
-* **Unnecessary:** 386-line `i18n.js` with 170 unused keys and two parallel styles (`'x'`+`'xBn'` vs separate `bn` block); 13 unused imports per tool page; dead `INFER_TIMEOUT_MS`; `radius`/`rounded` schema knobs with no implementation (rounded corners were never drawn); `detectPlates` with no detector; a 42 MB model kept in memory in two places (`modelBuffer` + `.cache/isnet-small.onnx`).
+* **Unnecessary at the historical snapshot:** 386-line `i18n.js` with 170 unused keys and two parallel styles (`'x'`+`'xBn'` vs separate `bn` block); 13 unused imports per tool page; dead `INFER_TIMEOUT_MS`; `radius`/`rounded` schema knobs with no implementation (rounded corners were never drawn); `detectPlates` before a detector existed; a 42 MB model kept in memory in two places (`modelBuffer` + `.cache/isnet-small.onnx`). The current Face / Plate prototype is intentionally retained for validation, not advertised as available.
 
 ## 7. Verified working (do not “fix”)
 

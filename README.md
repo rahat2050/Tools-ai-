@@ -3,7 +3,7 @@
 Private-first image tools served by a **zero-dependency Node server**. Fourteen tools — background
 removal (quantized **ISNet-small**), ID photos, **ESPCN 4× upscaling**, compressor, grayscale,
 rotate/flip, resize, crop, colour adjust, filters, text overlay, border/frame, metadata reader and a
-Face/Plate Blur page (planned and disabled; detector implementation and validation are incomplete) — plus ten of them run **entirely in the browser**.
+Face/Plate Blur page with a server-side YuNet prototype kept **quality-gated and disabled** — plus ten of them run **entirely in the browser**.
 
 Inference runs **in your browser** when the environment allows it (cross-origin isolated), and **on
 the server** through the same verified model when it does not. For background removal you can choose the mode; Auto may fall back to the server. Before the first server image upload in a tab, the app asks for consent. Alpha matting requires explicit Server mode; it is not implemented in local WASM mode.
@@ -24,7 +24,7 @@ Requires Node ≥ 18. No npm install — the server has zero dependencies. Test 
 | Batch | queue up to 12 images, sequential processing, per-item status, one-click ZIP download (browser) or one ZIP from the API |
 | API | see the endpoint table below |
 
-Settings live in `localStorage` only. ID Photo and Upscaler send images to the server; Background Remover sends an image when server mode or server fallback is used. Client-side tools process images in the browser.
+Settings live in `localStorage` only. ID Photo and Upscaler send images to the server and ask for explicit consent before upload. The Face/Plate Blur prototype is quality-gated, so its page does not accept or upload images. Background Remover sends an image when server mode or server fallback is used. Client-side tools process images in the browser.
 
 ## Layout
 
@@ -33,14 +33,32 @@ server.js                zero-dependency HTTP server: static app, model assembly
 inference-admission.js    request admission, timeout and cancellation lifecycle
 config/tools.json        tool registry + settings schema + presets (single source of truth)
 public/                  static web app (dashboard, 14 tool pages, roadmap, manifest, service worker)
-public/js/*.js           one module per tool + shared i18n / store / controls / batch / zip
+public/js/*.js           one module per tool + shared i18n / store / controls / batch / zip / result handoff / history / job center
 public/vendor/           onnxruntime-web 1.31.1 browser bundle (wasm EP)
 public/sw.js             PWA service worker: offline shell + runtime-binary cache
-v1/                      versioned assets: isnet-small.onnx split in 3 parts, espcn_x4.onnx, ORT WASM, manifest.json
+
+Every tool page also uses the shared result handoff UI. After a Run/Apply action,
+processing is shown in a compact status dock; when output is ready the page smoothly
+reveals and scrolls to the result, highlights it briefly, and offers View result and
+Download actions. The dock is keyboard-accessible, localized (EN/বাংলা), and honours
+prefers-reduced-motion. Batch and metadata completion use the same handoff. A compact
+Upload → Customize → Result strip keeps the next step obvious, and the dashboard shows
+private, browser-only Recent work cards with small thumbnails (never the original files).
+The shared Job Center also keeps active progress, batch item counts, completed runs,
+partial failures, interrupted work, and dismiss/reopen state in a local status list;
+only job metadata is stored in `localStorage`, never image files or output blobs.
+The registry includes the browser-only Image Converter (image formats and image/PDF workflows); files are processed locally in the browser.
+Mobile tool actions use touch-sized controls, compact upload areas, responsive view tabs,
+and a single-column fallback on narrow screens without changing tool processing behavior.
+Image decoding requests embedded EXIF orientation through one shared helper, with a
+compatibility fallback for older browsers.
+
+v1/                      versioned assets: ISNet parts, ESPCN, YuNet face/plate detectors, ORT WASM, manifest and model licenses
 vendor/                  onnxruntime-web node entry + ort-common used by the server-side engine
 scripts/                 smoke test, registry invariants, page-boot harness
-docs/AUDIT.md            2026-12 full site audit (every duplicate, gap and bug found)
+docs/AUDIT.md            2026-12 historical full site audit (every duplicate, gap and bug found)
 docs/IMPROVEMENTS.md     the service improvement roadmap
+docs/PRIVACY-MODEL-VALIDATION.md  Face / Plate Blur provenance, fixture results and release gate
 ```
 
 ## API
@@ -51,8 +69,10 @@ docs/IMPROVEMENTS.md     the service improvement roadmap
 | GET | `/api/tools` | — | tool registry (config/tools.json + registered plugins) |
 | GET | `/v1/isnet-small.onnx` | — | 3-part model assembled + sha256-verified (42 MB) |
 | GET | `/v1/espcn_x4.onnx` | — | ESPCN ×4 super-resolution model (274 KB) |
+| GET | `/v1/yunet.onnx`, `/v1/lpd_yunet.onnx` | — | checksum-verified prototype detector assets; provenance/licensing and validation notes in `v1/MODEL-LICENSES.md` and `docs/PRIVACY-MODEL-VALIDATION.md` |
 | POST | `/api/infer/remove-bg?w=&h=` | raw RGBA bytes, `image/png`, or JSON `{"url"}` | uint16 mask (dimensions in `X-Mask-Width/Height`; normally 1024×1024, native dimensions for tiled images), or PNG with matting/decontamination |
 | POST | `/api/infer/upscale` | `image/png` or JSON `{"url"}` | PNG upscaled 4× (`X-Upscale-Width/Height` headers) |
+| POST | `/api/infer/face-blur?w=&h=&faces=&plates=&blur=` | raw RGBA bytes or `image/png`; validation route only while the registry page is quality-gated | PNG with detector counts in `X-Blur-*` headers; no-store response |
 | POST | `/api/infer/remove-bg/batch` | JSON `{"items":[{"url"\|"png"}]}` | ZIP of RGBA PNG cutouts + `errors.json` |
 | POST | `/api/fetch-image` | JSON `{"url"}` | image bytes (SSRF-guarded) |
 | GET/POST/DELETE | `/api/plugins`, `/api/plugins/register`, `/api/plugins/<id>` | plugin definition | plugin registry (persisted in `.cache/plugins.json`) |

@@ -2,7 +2,7 @@
   "name": "tools-ai-service",
   "version": "0.3.0",
   "private": true,
-  "description": "Tools AI — zero-dependency service: 14-tool static image app + verified-model inference API",
+  "description": "Tools AI \u2014 zero-dependency service: 14-tool static image app + verified-model inference API",
   "type": "module",
   "main": "server.js",
   "scripts": {
@@ -10,9 +10,9 @@
     "smoke": "node scripts/smoke.mjs",
     "check": "node scripts/check-registry.mjs",
     "check:pages": "node scripts/check-pages.mjs",
-    "check:shell": "node scripts/check-shell.mjs",
-    "test": "node --test tests/priority-fixes.mjs tests/server-priority.mjs tests/tool-workflows.mjs tests/ai-ui-workflows.mjs tests/remove-bg-workflow.mjs tests/metadata.mjs tests/tile-utils.mjs tests/service-worker.mjs tests/png-decoder.mjs tests/jpeg-decoder.mjs tests/inference-admission.mjs tests/batch-lifecycle.mjs tests/face-blur-benchmark.mjs tests/converter-workflows.mjs",
-    "test:browser": "node scripts/check-browser.mjs"
+    "test": "node --test tests/priority-fixes.mjs tests/server-priority.mjs tests/tool-workflows.mjs tests/ai-ui-workflows.mjs tests/remove-bg-workflow.mjs tests/metadata.mjs tests/tile-utils.mjs tests/service-worker.mjs tests/png-decoder.mjs tests/jpeg-decoder.mjs tests/inference-admission.mjs tests/batch-lifecycle.mjs tests/job-center.mjs tests/mobile-layout.mjs tests/image-input.mjs tests/face-blur-benchmark.mjs tests/converter-workflows.mjs",
+    "test:browser": "node scripts/check-browser.mjs",
+    "check:shell": "node scripts/check-shell.mjs"
   },
   "engines": {
     "node": ">=18"

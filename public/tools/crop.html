@@ -13,6 +13,7 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="theme-color" content="#0f766e">
 <link rel="stylesheet" href="/css/app.css">
+<link rel="stylesheet" href="/css/result-focus.css">
 <style>
   .crop-editor { position:relative; width:fit-content; max-width:100%; max-height:480px; margin-inline:auto; outline:2px solid transparent; outline-offset:3px; }
   .crop-editor:focus-visible { outline-color:var(--accent); }
@@ -47,7 +48,7 @@
   <div class="tool-layout">
     <aside class="side">
       <h2 data-i18n="tool.settings">Tool settings</h2>
-      <div id="sideControls"><div class="skeleton-stack" aria-hidden="true"><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line short"></span><span class="skeleton skeleton-control"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-control"></span></div><span class="sr-only" role="status" data-i18n="ui.loadingSettings">Loading settings…</span></div>
+      <div id="sideControls"></div>
       <div class="ctl group-title" data-i18n="cr.presets">Aspect ratio presets</div>
       <div class="ctl-row" id="presetRow" style="flex-wrap:wrap;gap:6px"></div>
       <p class="hint" data-i18n="cr.presetHint">Presets center-crop each image; changing a crop slider returns to manual mode. Ratios are rounded to whole pixels.</p>
@@ -68,7 +69,7 @@
       <input type="file" id="fileInput" accept="image/png,image/jpeg,image/webp" multiple class="hidden" aria-labelledby="fileInputLabel">
 
       <div id="workspace" class="hidden" style="display:flex;flex-direction:column;gap:14px">
-        <div class="ctl-row" style="flex-wrap:wrap">
+        <div class="ctl-row tool-actions" style="flex-wrap:wrap">
           <button class="iconbtn" id="undoBtn" data-i18n="cr.undo" disabled>Undo</button>
           <button class="iconbtn" id="redoBtn" data-i18n="cr.redo" disabled>Redo</button>
           <button class="iconbtn primary" id="runBtn" data-i18n="cr.crop">Crop</button>
@@ -98,7 +99,7 @@
         </div>
       </div>
             <div id="batchPanel" class="hidden">
-        <div class="ctl-row" style="flex-wrap:wrap;margin:6px 0 10px">
+        <div class="ctl-row batch-actions" style="flex-wrap:wrap;margin:6px 0 10px">
           <strong data-i18n="cr.batch.title">Batch queue</strong>
           <span class="statusline" id="batchProgress" style="min-width:0"></span>
           <span class="spacer"></span>
@@ -116,6 +117,7 @@
 </footer>
 
 <div id="toasts" role="region" aria-label="Notifications" aria-live="polite"></div>
+<script type="module" src="/js/result-focus.js"></script>
 <script type="module" src="/js/crop.js"></script>
 </body>
 </html>
