@@ -174,6 +174,8 @@ function renderToolCanvas(bitmap, s) {
   cv.width = outW;
   cv.height = outH;
   const ctx = cv.getContext('2d', { willReadFrequently: true });
+  ctx.imageSmoothingEnabled = true;
+  if ('imageSmoothingQuality' in ctx) ctx.imageSmoothingQuality = s.smoothingQuality || 'high';
   ctx.drawImage(bitmap, 0, 0, outW, outH);
 
 

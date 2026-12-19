@@ -1,14 +1,14 @@
 /* Tools AI service worker — offline shell plus cache-first local runtime assets. */
-const SHELL_VERSION = 'v29';
+const SHELL_VERSION = 'v33';
 const SHELL_CACHE = 'toolsai-shell-' + SHELL_VERSION;
 const RUNTIME_CACHE = 'toolsai-runtime-v1';
 const SHELL = [
-  '/', '/index.html', '/roadmap.html', '/404.html',
-  '/css/app.css', '/css/roadmap.css', '/css/result-focus.css',
+  '/', '/index.html', '/roadmap.html', '/privacy.html', '/faq.html', '/about.html', '/api-docs.html', '/404.html', '/openapi.json',
+  '/css/app.css', '/css/roadmap.css', '/css/privacy.css', '/css/content-pages.css', '/css/quick-tasks.css', '/css/result-focus.css',
   '/js/i18n.js', '/js/i18n.en.js', '/js/i18n.bn.js', '/js/ui.js', '/js/404.js',
   '/js/store.js', '/js/history.js', '/js/job-center.js', '/js/result-focus.js',
   '/js/server-consent.js', '/js/image-input.js', '/js/controls.js', '/js/batch.js', '/js/zip.js',
-  '/js/dashboard.js', '/js/roadmap.js', '/js/roadmap-data.en.js', '/js/roadmap-data.bn.js', '/js/remove-bg.js',
+  '/js/dashboard.js', '/js/roadmap.js', '/js/privacy.js', '/js/content-page.js', '/js/api-docs.js', '/js/roadmap-data.en.js', '/js/roadmap-data.bn.js', '/js/remove-bg.js',
   '/js/compress.js', '/js/grayscale.js', '/js/rotate.js', '/js/resize.js', '/js/crop.js',
   '/js/adjust.js', '/js/border-canvas.js', '/js/filter.js', '/js/text-overlay.js', '/js/border.js', '/js/metadata.js', '/js/metadata-parser.js',
   '/js/face-blur.js', '/js/id-photo.js', '/js/upscale.js', '/js/convert.js', '/js/pdf-writer.js', '/js/settings-history.js',
@@ -67,7 +67,7 @@ self.addEventListener('fetch', (event) => {
   }
 
   // app shell: network-first, cache fallback (offline)
-  if (req.mode === 'navigate' || url.pathname.endsWith('.html') || url.pathname.startsWith('/js/') || url.pathname.startsWith('/css/')) {
+  if (req.mode === 'navigate' || url.pathname.endsWith('.html') || url.pathname.startsWith('/js/') || url.pathname.startsWith('/css/') || url.pathname === '/openapi.json') {
     event.respondWith(
       (async () => {
         try {

@@ -625,6 +625,24 @@
           ],
           "hint": "Scale down large images before compression.",
           "hintBn": "বড় ছবি কম্প্রেস করার আগে ছোট করুন।"
+        },
+        {
+          "key": "targetKB",
+          "group": "compression",
+          "type": "select",
+          "label": "Try to fit a maximum file size",
+          "labelBn": "সর্বোচ্চ ফাইল আকারে ফেলার চেষ্টা",
+          "default": "none",
+          "options": [
+            { "value": "none", "label": "No target", "labelBn": "লক্ষ্য নেই" },
+            { "value": "100", "label": "100 KB", "labelBn": "১০০ KB" },
+            { "value": "250", "label": "250 KB", "labelBn": "২৫০ KB" },
+            { "value": "500", "label": "500 KB", "labelBn": "৫০০ KB" },
+            { "value": "1000", "label": "1 MB", "labelBn": "১ MB" },
+            { "value": "2000", "label": "2 MB", "labelBn": "২ MB" }
+          ],
+          "hint": "JPEG/WebP quality is adjusted to try to meet this size. It is a best effort, not a guarantee.",
+          "hintBn": "এই আকারে পৌঁছাতে JPEG/WebP-এর মান কমানো হয়। এটি চেষ্টা, নিশ্চয়তা নয়।"
         }
       ]
     },
@@ -1026,6 +1044,21 @@
           "step": 5,
           "hint": "Applies to JPEG/WebP.",
           "hintBn": "JPEG/WebP-এর জন্য প্রযোজ্য।"
+        },
+        {
+          "key": "smoothingQuality",
+          "group": "transform",
+          "type": "select",
+          "label": "Resampling quality",
+          "labelBn": "রিস্যাম্পলিং মান",
+          "default": "high",
+          "options": [
+            { "value": "low", "label": "Low", "labelBn": "নিম্ন" },
+            { "value": "medium", "label": "Medium", "labelBn": "মাঝারি" },
+            { "value": "high", "label": "High", "labelBn": "উচ্চ" }
+          ],
+          "hint": "Uses the image-smoothing quality supported by this browser.",
+          "hintBn": "এই ব্রাউজার সমর্থিত image-smoothing মান ব্যবহার করে।"
         }
       ]
     },

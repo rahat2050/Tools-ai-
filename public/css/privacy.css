@@ -1,0 +1,12 @@
+.privacy-section {
+  margin: 18px 0;
+  padding: 18px 20px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+.privacy-section h2 { margin: 0 0 10px; font-size: 19px; }
+.privacy-section p, .privacy-section li { color: var(--muted); line-height: 1.65; }
+.privacy-section p:last-child { margin-bottom: 0; }
+.privacy-section ul { margin: 8px 0; padding-inline-start: 1.4rem; }
+.privacy-note { margin: 24px 0; color: var(--muted); }

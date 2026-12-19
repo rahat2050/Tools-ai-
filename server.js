@@ -2584,7 +2584,7 @@ function publicMetadata(res, pathname) {
   if (pathname === '/sitemap.xml' && !origin) return sendJSON(res, 503, { error: 'Set PUBLIC_ORIGIN to publish a sitemap.' });
   const registry = JSON.parse(readFileSync(path.join(ROOT, 'config', 'tools.json'), 'utf8'));
   const escapeXml = value => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
-  const pages = ['/', '/roadmap.html', ...registry.tools.filter(t => t.status === 'available' && typeof t.page === 'string' && /^\/tools\/[a-z0-9-]+\.html$/.test(t.page)).map(t => t.page)];
+  const pages = ['/', '/roadmap.html', '/privacy.html', '/faq.html', '/about.html', '/api-docs.html', ...registry.tools.filter(t => t.status === 'available' && typeof t.page === 'string' && /^\/tools\/[a-z0-9-]+\.html$/.test(t.page)).map(t => t.page)];
   const body = pathname === '/robots.txt'
     ? `User-agent: *\nAllow: /\nDisallow: /api/\n${origin ? `\nSitemap: ${origin}/sitemap.xml\n` : ''}`
     : `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${pages.map(page => `  <url><loc>${escapeXml(origin + page)}</loc></url>`).join('\n')}\n</urlset>\n`;
@@ -2595,7 +2595,7 @@ function publicMetadata(res, pathname) {
 }
 
 function allowedApiMethods(pathname) {
-  if (['/api/health', '/api/tools'].includes(pathname)) return ['GET', 'HEAD'];
+  if (['/api/health', '/api/tools', '/api/docs'].includes(pathname)) return ['GET', 'HEAD'];
   if (pathname === '/api/plugins') return ['GET'];
   if (['/api/infer/remove-bg', '/api/infer/remove-bg/batch', '/api/infer/upscale', '/api/infer/face-blur', '/api/fetch-image', '/api/plugins/register'].includes(pathname) || /^\/api\/infer\/plugin\/[a-z0-9-]+$/.test(pathname)) return ['POST'];
   if (/^\/api\/plugins\/[a-z0-9-]+$/.test(pathname)) return ['DELETE'];
@@ -2658,6 +2658,9 @@ const server = http.createServer(async (req, res) => {
           plateModel: plateMeta ? { ...plateMeta, cached: true } : { cached: false },
           stats,
         });
+      }
+      if (pathname === '/api/docs') {
+        return serveFile(res, path.join(PUBLIC_DIR, 'api-docs.html'), 'no-cache');
       }
       if (pathname === '/api/tools') {
         const registry = JSON.parse(readFileSync(path.join(ROOT, 'config', 'tools.json'), 'utf8'));

@@ -66,6 +66,13 @@ test('routes distinguish missing resources and methods, serve WASM and use a con
   const { child, url } = await runServer('', 'https://tools.example.org');
   try {
     assert.equal((await fetch(`${url}/api/unknown`)).status, 404);
+    const apiDocs = await fetch(`${url}/api/docs`);
+    assert.equal(apiDocs.status, 200);
+    assert.match(apiDocs.headers.get('content-type'), /text\/html/);
+    const openapi = await (await fetch(`${url}/openapi.json`)).json();
+    assert.equal(openapi.openapi, '3.1.0');
+    assert.ok(openapi.paths['/api/infer/remove-bg']);
+    assert.equal(openapi.paths['/api/infer/face-blur'].post.deprecated, true);
     assert.equal((await fetch(`${url}/api/health`, { headers: { host: '[' } })).status, 200);
     assert.equal((await fetch(`${url}/%zz`)).status, 400);
     assert.equal((await fetch(`${url}/api/health`)).status, 200);
@@ -87,6 +94,10 @@ test('routes distinguish missing resources and methods, serve WASM and use a con
     const robots = await (await fetch(`${url}/robots.txt`)).text();
     assert.match(robots, /https:\/\/tools\.example\.org\/sitemap\.xml/);
     const sitemap = await (await fetch(`${url}/sitemap.xml`, { headers: { host: 'attacker.invalid' } })).text();
+    assert.match(sitemap, /https:\/\/tools\.example\.org\/privacy\.html/);
+    assert.match(sitemap, /https:\/\/tools\.example\.org\/faq\.html/);
+    assert.match(sitemap, /https:\/\/tools\.example\.org\/about\.html/);
+    assert.match(sitemap, /https:\/\/tools\.example\.org\/api-docs\.html/);
     assert.match(sitemap, /https:\/\/tools\.example\.org\/tools\/crop\.html/);
     assert.doesNotMatch(sitemap, /https:\/\/tools\.example\.org\/tools\/face-blur\.html/);
     assert.doesNotMatch(sitemap, /attacker\.invalid/);

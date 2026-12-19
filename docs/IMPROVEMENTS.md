@@ -1,7 +1,7 @@
 # Tools AI — service improvement list
 
-Canonical list of what to improve in the service. The live version lives at `/roadmap.html`.
-Status legend: ✅ shipped · 🚧 in progress / next · ⏳ later. Historical entries may be outdated; see `IMPLEMENTATION-PROGRESS-BN.md` for the current audit and limitations.
+Historical improvement ledger; roadmap status can lag code. The live version is `/roadmap.html`, and the current page/tool inventory plus two-phase audit is `docs/AUDIT-PLAN-BN-2026-12-16.md`.
+Status legend: ✅ shipped · 🚧 in progress / next · ⏳ later. Historical entries may be outdated; use the current inventory and implementation notes before treating any entry as an open issue.
 
 ## v0.2.0 — shipped
 
@@ -81,7 +81,7 @@ Full findings: `docs/AUDIT.md`. This section is the prioritised work list that c
 | 43 | settings | Dashboard settings drawer values are now read by the tool pages (`store.effectiveSettings`); every page hydrates the stored language, theme and per-tool values on boot. |
 | 44 | i18n | One shared `bootChrome()` sweep translates the static markup on every tool page; the `a11y.*`/`telemetry.*`/`acct.*` keys that only existed as `*Bn` are normalised; the Bengali Devanagari typos are fixed; unused/undeclared keys are checked in CI. |
 | 45 | ui | Undefined CSS tokens (`--ok-fg`, `--err-fg`, `--warn-bg`, `--warn-fg`, `--muted-bg`, `--fg`) are defined; all schema groups have EN/BN labels; malformed `crop.html` markup fixed; roadmap styles are a real stylesheet instead of an inline block. |
-| 46 | pwa/SEO | Web app manifest, icon, robots.txt, per-page description/OG tags, and a service worker that precaches all 14 tools, version-busts its cache and never caches an error page. |
+| 46 | pwa/SEO | Web app manifest, icon, robots.txt, per-page description/OG tags, and a service worker that precaches all 15 tool pages, version-busts its cache and never caches an error page. |
 | 47 | infra | `.gitignore`/`.dockerignore` repaired, one version string sourced from `package.json`, and CI split into syntax + invariants + model smoke + real page-boot.
 
 ## Next (recommended, highest value first)

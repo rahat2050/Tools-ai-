@@ -1,5 +1,7 @@
 # অডিট-ভিত্তিক সংশোধনের অগ্রগতি
 
+> **ঐতিহাসিক implementation log:** নিচের phase/tally-গুলো সংশ্লিষ্ট পুরোনো কাজের সময়কার snapshot; বর্তমান page count, release status বা open issue-এর authority নয়। বর্তমান ১৯-page inventory ও দুই-ফেজ অবস্থা `docs/AUDIT-PLAN-BN-2026-12-16.md`-এ।
+
 মূল `WEBSITE-REVIEW-BN-2026-12-12.md` পুরোনো commit-এর ঐতিহাসিক snapshot। নিচের তালিকা পরবর্তী পরিবর্তনের বর্তমান অবস্থা; এটিকে সব সম্ভাব্য ত্রুটি দূর হওয়ার নিশ্চয়তা হিসেবে পড়বেন না।
 
 ## সম্পন্ন

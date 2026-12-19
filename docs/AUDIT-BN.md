@@ -1,6 +1,6 @@
 # Tools AI — সম্পূর্ণ অডিট রিপোর্ট (ঐতিহাসিক snapshot, ১১ ডিসেম্বর ২০২৬)
 
-> **বর্তমান অবস্থা (১৪ ডিসেম্বর ২০২৬):** Face/Plate Blur-এর checksum-verified server prototype ও API/UI regression test আছে, কিন্তু registry-তে `planned` এবং public UI বন্ধ। LPD-YuNet representative German plate fixture-এ ৩টির ৩টিই miss করেছে; তাই এটি সাধারণ privacy protection হিসেবে প্রকাশ করা হচ্ছে না। বিস্তারিত `docs/PRIVACY-MODEL-VALIDATION.md`। নিচের রিপোর্টটি পুরোনো commit-এর findings।
+> **বর্তমান অবস্থা (১৪ ডিসেম্বর ২০২৬):** Face/Plate Blur-এর checksum-verified server prototype ও API/UI regression test আছে, কিন্তু registry-তে `planned` এবং public UI বন্ধ। LPD-YuNet representative German plate fixture-এ ৩টির ৩টিই miss করেছে; তাই এটি সাধারণ privacy protection হিসেবে প্রকাশ করা হচ্ছে না। বিস্তারিত `docs/PRIVACY-MODEL-VALIDATION.md`। নিচের রিপোর্টটি পুরোনো commit-এর findings। বর্তমান পেজ/tool inventory ও status-এর জন্য `docs/AUDIT-PLAN-BN-2026-12-16.md` দেখুন; এখানকার পুরোনো সংখ্যা বা findings বর্তমান bug তালিকা নয়।
 
 **কী আউট হয়েছে:** পুরো সাইট (১৬টি পেজ, ২১টি JS মডিউল, সার্ভার, API, PWA, ডকুমেন্টেশন) স্ক্যান করা হয়েছে।
 সার্ভার চালু করে প্রতিটি পেজ jsdom দিয়ে বুট করানো হয়েছে, প্রতিটি endpoint-এ লাইভ HTTP কল করা হয়েছে,

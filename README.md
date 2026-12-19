@@ -1,9 +1,6 @@
 # Tools AI
 
-Private-first image tools served by a **zero-dependency Node server**. Fourteen tools — background
-removal (quantized **ISNet-small**), ID photos, **ESPCN 4× upscaling**, compressor, grayscale,
-rotate/flip, resize, crop, colour adjust, filters, text overlay, border/frame, metadata reader and a
-Face/Plate Blur page with a server-side YuNet prototype kept **quality-gated and disabled** — plus ten of them run **entirely in the browser**.
+Private-first image tools served by a **zero-dependency Node server**. The dashboard starts with five task-based shortcuts before the full tool catalog. The registry contains 15 tools: 14 available tools — background removal (quantized **ISNet-small**), ID photos, **ESPCN 4× upscaling**, compressor, grayscale, rotate/flip, resize, crop, colour adjust, filters, text overlay, border/frame, metadata reader and image/PDF conversion — plus Face/Plate Blur, which remains **planned and disabled** behind a detector-quality gate. Eleven tools process image files entirely in the browser; Remove BG can use local WASM or consented server inference, while ID Photo and Upscaler use consented server inference.
 
 Inference runs **in your browser** when the environment allows it (cross-origin isolated), and **on
 the server** through the same verified model when it does not. For background removal you can choose the mode; Auto may fall back to the server. Before the first server image upload in a tab, the app asks for consent. Alpha matting requires explicit Server mode; it is not implemented in local WASM mode.
@@ -24,7 +21,7 @@ Requires Node ≥ 18. No npm install — the server has zero dependencies. Test 
 | Batch | queue up to 12 images, sequential processing, per-item status, one-click ZIP download (browser) or one ZIP from the API |
 | API | see the endpoint table below |
 
-Settings live in `localStorage` only. ID Photo and Upscaler send images to the server and ask for explicit consent before upload. The Face/Plate Blur prototype is quality-gated, so its page does not accept or upload images. Background Remover sends an image when server mode or server fallback is used. Client-side tools process images in the browser.
+See `/privacy.html` for a bilingual technical summary of local/server processing, browser storage, logs and disabled features. It is not a substitute for the deployment operator’s legal privacy notice. Settings live in `localStorage` only. ID Photo and Upscaler send images to the server and ask for explicit consent before upload. The Face/Plate Blur prototype is quality-gated, so its page does not accept or upload images. Background Remover sends an image when server mode or server fallback is used. Client-side tools process images in the browser.
 
 ## Layout
 
@@ -32,7 +29,7 @@ Settings live in `localStorage` only. ID Photo and Upscaler send images to the s
 server.js                zero-dependency HTTP server: static app, model assembly, inference + plugin API
 inference-admission.js    request admission, timeout and cancellation lifecycle
 config/tools.json        tool registry + settings schema + presets (single source of truth)
-public/                  static web app (dashboard, 14 tool pages, roadmap, manifest, service worker)
+public/                  static web app (dashboard, roadmap, privacy, FAQ, About, API docs, 15 tool pages, 404, manifest, service worker)
 public/js/*.js           one module per tool + shared i18n / store / controls / batch / zip / result handoff / history / job center
 public/vendor/           onnxruntime-web 1.31.1 browser bundle (wasm EP)
 public/sw.js             PWA service worker: offline shell + runtime-binary cache
@@ -56,7 +53,10 @@ compatibility fallback for older browsers.
 v1/                      versioned assets: ISNet parts, ESPCN, YuNet face/plate detectors, ORT WASM, manifest and model licenses
 vendor/                  onnxruntime-web node entry + ort-common used by the server-side engine
 scripts/                 smoke test, registry invariants, page-boot harness
-docs/AUDIT.md            2026-12 historical full site audit (every duplicate, gap and bug found)
+docs/AUDIT-PLAN-BN-2026-12-16.md  current 22-page inventory and two-phase plan
+docs/PHASE-2-RELEASE-NOTES-BN.md bilingual Phase 2 scope and benchmark notes
+docs/DEPLOYMENT-QA-BN.md deployment + manual QA checklist
+docs/AUDIT.md            historical audit; findings are not automatically current
 docs/IMPROVEMENTS.md     the service improvement roadmap
 docs/PRIVACY-MODEL-VALIDATION.md  Face / Plate Blur provenance, fixture results and release gate
 ```
@@ -98,6 +98,8 @@ npm install --no-save jsdom@24 && npm test && npm run check:pages
 # Optional real Chromium tests (test-only dependencies; server must be running):
 npm install --no-save playwright-core@1.49.1 @sparticuz/chromium@131.0.1 @axe-core/playwright@4.10.2
 npm run test:browser
+npm run check:openapi                 # validate API reference structure and privacy gates
+npm run benchmark:editor               # optional browser decode/draw/encode timing sample (server required)
 node scripts/stress-tiles.mjs          # synthetic 40 MP tile combiner
 node scripts/stress-tiles.mjs --onnx   # resource-intensive: 40 MP, real model
 ```

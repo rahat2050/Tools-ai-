@@ -20,7 +20,7 @@ export default [
       {
         "status": "done",
         "category": "quality",
-        "title": "Shell consistency gate for 17 public pages",
+        "title": "Shell consistency gate for 19 public pages",
         "detail": "Navigation labels, landmarks, footer structure and English fallbacks are checked automatically."
       },
       {
@@ -52,6 +52,18 @@ export default [
         "category": "reach",
         "title": "Roadmap content is data-driven in English and Bengali",
         "detail": "The same section and item structure feeds both locales, keeping shipped and planned work in sync."
+      },
+      {
+        "status": "done",
+        "category": "privacy",
+        "title": "Bilingual privacy and image-processing guide",
+        "detail": "A shared footer link explains which tools process images locally, when consented server processing occurs, and what browser data may be stored."
+      },
+      {
+        "status": "done",
+        "category": "onboarding",
+        "title": "Task-based dashboard shortcuts with local/server processing labels",
+        "detail": "Five common tasks lead directly to their tools, with bilingual descriptions and clear consent/local-processing hints."
       }
     ]
   },

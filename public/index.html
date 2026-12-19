@@ -13,6 +13,7 @@
 <meta name="theme-color" content="#0f766e">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/css/app.css">
+<link rel="stylesheet" href="/css/quick-tasks.css">
 </head>
 <body>
 <a class="skip-link" href="#main" data-i18n="a11y.skip">Skip to main content</a>
@@ -41,12 +42,50 @@
     </div>
   </section>
 
+  <section class="quick-tasks" aria-labelledby="quickTasksTitle">
+    <div class="quick-tasks-head">
+      <div>
+        <h2 id="quickTasksTitle" data-i18n="quick.title">What would you like to do?</h2>
+        <p data-i18n="quick.sub">Start with a task. You can also browse and search every tool below.</p>
+      </div>
+      <a class="quick-privacy" href="/privacy.html" data-i18n="quick.privacy">How image processing works</a>
+    </div>
+    <div class="quick-task-grid">
+      <a class="quick-task" href="/tools/remove-bg.html">
+        <span class="quick-task-icon" aria-hidden="true">✂️</span>
+        <span class="quick-task-copy"><strong data-i18n="quick.remove.title">Remove a background</strong><span data-i18n="quick.remove.desc">Cut out a subject and export a transparent image.</span><small data-i18n="quick.remove.badge">Local when supported · server with consent</small></span>
+        <span class="quick-task-arrow" aria-hidden="true">↗</span>
+      </a>
+      <a class="quick-task" href="/tools/id-photo.html">
+        <span class="quick-task-icon" aria-hidden="true">🪪</span>
+        <span class="quick-task-copy"><strong data-i18n="quick.id.title">Make an ID photo</strong><span data-i18n="quick.id.desc">Prepare a portrait and printable photo sheet.</span><small data-i18n="quick.id.badge">Server processing · consent required</small></span>
+        <span class="quick-task-arrow" aria-hidden="true">↗</span>
+      </a>
+      <a class="quick-task" href="/tools/compress.html">
+        <span class="quick-task-icon" aria-hidden="true">🗜️</span>
+        <span class="quick-task-copy"><strong data-i18n="quick.compress.title">Compress an image</strong><span data-i18n="quick.compress.desc">Reduce file size with browser-side quality controls.</span><small data-i18n="quick.localBadge">Processed in this browser</small></span>
+        <span class="quick-task-arrow" aria-hidden="true">↗</span>
+      </a>
+      <a class="quick-task" href="/tools/convert.html">
+        <span class="quick-task-icon" aria-hidden="true">🔄</span>
+        <span class="quick-task-copy"><strong data-i18n="quick.convert.title">Convert an image or PDF</strong><span data-i18n="quick.convert.desc">Change image formats or convert between images and PDF.</span><small data-i18n="quick.localBadge">Processed in this browser</small></span>
+        <span class="quick-task-arrow" aria-hidden="true">↗</span>
+      </a>
+      <a class="quick-task" href="/tools/upscale.html">
+        <span class="quick-task-icon" aria-hidden="true">🔍</span>
+        <span class="quick-task-copy"><strong data-i18n="quick.upscale.title">Upscale an image 4×</strong><span data-i18n="quick.upscale.desc">Enlarge an image; missing detail is not guaranteed to return.</span><small data-i18n="quick.serverBadge">Server processing · consent required</small></span>
+        <span class="quick-task-arrow" aria-hidden="true">↗</span>
+      </a>
+    </div>
+  </section>
+
   <div class="toolbar" style="margin:16px 0 8px;display:flex;flex-wrap:wrap;gap:8px;align-items:center">
     <label class="searchbox" style="flex:1;min-width:200px;position:relative">
       <span class="sr-only" id="searchLabel">Search tools</span>
       <input type="search" id="toolSearch" placeholder="Search tools…" aria-label="Search tools" aria-labelledby="searchLabel" autocomplete="off">
       <span class="searchicon" aria-hidden="true">🔍</span>
     </label>
+    <label class="category-filter"><span class="sr-only" data-i18n="dash.categoryLabel">Filter tools by category</span><select id="toolCategory" aria-label="Filter tools by category"><option value="all" data-i18n="dash.category.all">All tools</option><option value="ai" data-i18n="dash.category.ai">AI &amp; portraits</option><option value="edit" data-i18n="dash.category.edit">Edit &amp; transform</option><option value="files" data-i18n="dash.category.files">Compress &amp; convert</option><option value="inspect" data-i18n="dash.category.inspect">Inspect metadata</option></select></label>
     <button class="iconbtn" id="favsBtn" title="Favorite tools">★</button>
     <button class="iconbtn danger" id="clearSearchBtn" style="display:none">Clear</button>
   </div>
@@ -71,7 +110,7 @@
     <span data-i18n="footer.built">Built as a zero-dependency Node service + static app.</span>
     <span class="spacer"></span>
     <span data-i18n="footer.model">Model: ISNet-small (quantized) · Runtime: onnxruntime-web 1.31.1 WASM</span>
-  </div>
+   <a href="/privacy.html" data-i18n="footer.privacy">Privacy &amp; data processing</a> <a href="/faq.html" data-i18n="footer.faq">FAQ</a> <a href="/about.html" data-i18n="footer.about">About</a> <a href="/api-docs.html" data-i18n="footer.api">API docs</a></div>
 </footer>
 
 <div id="toasts" role="region" aria-label="Notifications" aria-live="polite"></div>
