@@ -1,0 +1,21 @@
+.content-section {
+  margin: 18px 0;
+  padding: 18px 20px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+.content-section h2 { margin: 0 0 10px; font-size: 19px; }
+.content-section p, .content-section li { color: var(--muted); line-height: 1.65; }
+.content-section p:last-child { margin-bottom: 0; }
+.faq-list { display: grid; gap: 10px; margin: 18px 0 32px; }
+.faq-list details { padding: 14px 18px; }
+.faq-list summary { cursor: pointer; font-weight: 650; }
+.faq-list details p { margin: 12px 0 0; }
+.api-endpoints { display: grid; gap: 10px; margin: 18px 0; }
+.api-endpoint { padding: 14px 18px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); }
+.api-endpoint h2 { margin: 0 0 8px; font-size: 16px; }
+.api-endpoint p { color: var(--muted); line-height: 1.55; }
+.api-method { display: inline-block; min-width: 4.2em; margin-inline-end: 8px; padding: 3px 7px; border-radius: 5px; background: var(--panel-2); color: var(--accent); font: 700 11px ui-monospace, monospace; text-align: center; }
+.api-path { overflow-wrap: anywhere; font: 600 13px ui-monospace, monospace; }
+.api-doc-error { padding: 12px; border-inline-start: 4px solid var(--danger); background: var(--panel); }

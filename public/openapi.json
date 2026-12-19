@@ -1,0 +1,126 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Tools AI API",
+    "version": "0.3.0",
+    "description": "HTTP API for the Tools AI image toolkit. Server inference processes image data on the operator's server. Configure limits and obtain consent before sending files. Face / Plate Blur is a validation-only prototype, not a privacy-protection feature."
+  },
+  "servers": [{ "url": "/", "description": "Current origin" }],
+  "paths": {
+    "/api/docs": {
+      "get": {
+        "operationId": "getApiDocs",
+        "summary": "Open the API reference page",
+        "responses": { "200": { "description": "HTML API documentation" } }
+      }
+    },
+    "/openapi.json": {
+      "get": {
+        "operationId": "getOpenApiSpec",
+        "summary": "Download this OpenAPI specification",
+        "responses": { "200": { "description": "OpenAPI 3.1 JSON", "content": { "application/json": { "schema": { "type": "object" } } } } }
+      }
+    },
+    "/api/health": {
+      "get": {
+        "operationId": "getHealth",
+        "summary": "Service health and runtime status",
+        "responses": { "200": { "description": "Health, model and request information", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Health" } } } } }
+      }
+    },
+    "/api/tools": {
+      "get": {
+        "operationId": "listTools",
+        "summary": "Tool registry and settings schemas",
+        "responses": { "200": { "description": "Registry and registered plugins", "content": { "application/json": { "schema": { "type": "object", "properties": { "tools": { "type": "array", "items": { "type": "object" } } } } } } } }
+      }
+    },
+    "/api/infer/remove-bg": {
+      "post": {
+        "operationId": "removeBackground",
+        "summary": "Run background-removal inference",
+        "description": "Accepts PNG bytes, raw RGBA bytes with width/height query parameters, or JSON containing a remote URL. Server mode requires user consent in the web app.",
+        "parameters": [
+          { "name": "w", "in": "query", "schema": { "type": "integer", "minimum": 1 } },
+          { "name": "h", "in": "query", "schema": { "type": "integer", "minimum": 1 } }
+        ],
+        "requestBody": { "required": true, "content": {
+          "image/png": { "schema": { "type": "string", "format": "binary" } },
+          "application/octet-stream": { "schema": { "type": "string", "format": "binary", "description": "Raw RGBA bytes; supply w and h." } },
+          "application/json": { "schema": { "$ref": "#/components/schemas/RemoteImageRequest" } }
+        } },
+        "responses": {
+          "200": { "description": "PNG result for matting/decontamination or a uint16 mask (dimensions in X-Mask-Width and X-Mask-Height).", "content": { "image/png": { "schema": { "type": "string", "format": "binary" } }, "application/octet-stream": { "schema": { "type": "string", "format": "binary" } } } },
+          "400": { "$ref": "#/components/responses/Error" }, "413": { "$ref": "#/components/responses/Error" }, "422": { "$ref": "#/components/responses/Error" }, "429": { "$ref": "#/components/responses/Error" }, "503": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/infer/remove-bg/batch": {
+      "post": {
+        "operationId": "removeBackgroundBatch",
+        "summary": "Run bounded background-removal batch inference",
+        "description": "Returns a ZIP with successful PNG results and errors.json for failed items. Server-side URL inputs are SSRF-guarded.",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/BatchRequest" } } } },
+        "responses": { "200": { "description": "ZIP archive", "content": { "application/zip": { "schema": { "type": "string", "format": "binary" } } } }, "400": { "$ref": "#/components/responses/Error" }, "413": { "$ref": "#/components/responses/Error" }, "429": { "$ref": "#/components/responses/Error" }, "503": { "$ref": "#/components/responses/Error" } }
+      }
+    },
+    "/api/infer/upscale": {
+      "post": {
+        "operationId": "upscaleImage",
+        "summary": "Upscale an image by 4×",
+        "description": "Server-side ESPCN inference. This enlarges pixels; it does not guarantee recovery of real missing detail. The web app requests consent before sending the image.",
+        "requestBody": { "required": true, "content": { "image/png": { "schema": { "type": "string", "format": "binary" } }, "application/json": { "schema": { "$ref": "#/components/schemas/RemoteImageRequest" } } } },
+        "responses": { "200": { "description": "Upscaled PNG; output dimensions are in X-Upscale-Width and X-Upscale-Height.", "content": { "image/png": { "schema": { "type": "string", "format": "binary" } } } }, "400": { "$ref": "#/components/responses/Error" }, "413": { "$ref": "#/components/responses/Error" }, "429": { "$ref": "#/components/responses/Error" }, "503": { "$ref": "#/components/responses/Error" } }
+      }
+    },
+    "/api/infer/face-blur": {
+      "post": {
+        "operationId": "validateFacePlateBlur",
+        "summary": "Validation-only Face / Plate Blur prototype",
+        "description": "Deprecated for public product use. Registry status remains planned; public uploads are disabled. Detector coverage is insufficient for privacy protection. Do not rely on this endpoint to anonymize an image.",
+        "deprecated": true,
+        "parameters": [ { "name": "w", "in": "query", "required": true, "schema": { "type": "integer", "minimum": 1 } }, { "name": "h", "in": "query", "required": true, "schema": { "type": "integer", "minimum": 1 } } ],
+        "requestBody": { "required": true, "content": { "image/png": { "schema": { "type": "string", "format": "binary" } }, "application/octet-stream": { "schema": { "type": "string", "format": "binary", "description": "RGBA bytes matching w × h × 4." } } } },
+        "responses": { "200": { "description": "Validation output only; no privacy guarantee.", "content": { "image/png": { "schema": { "type": "string", "format": "binary" } } } }, "400": { "$ref": "#/components/responses/Error" }, "422": { "$ref": "#/components/responses/Error" }, "503": { "$ref": "#/components/responses/Error" } }
+      }
+    },
+    "/api/fetch-image": {
+      "post": {
+        "operationId": "fetchRemoteImage",
+        "summary": "Fetch a remote image from the server",
+        "description": "Server-side URL fetch with private/reserved address and redirect checks. Do not disable the SSRF protections in production.",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RemoteImageRequest" } } } },
+        "responses": { "200": { "description": "Fetched image bytes", "content": { "image/png": { "schema": { "type": "string", "format": "binary" } }, "image/jpeg": { "schema": { "type": "string", "format": "binary" } }, "image/webp": { "schema": { "type": "string", "format": "binary" } } } }, "400": { "$ref": "#/components/responses/Error" }, "413": { "$ref": "#/components/responses/Error" } }
+      }
+    },
+    "/api/plugins": {
+      "get": { "operationId": "listPlugins", "summary": "List registered plugins", "responses": { "200": { "description": "Plugin definitions", "content": { "application/json": { "schema": { "type": "object" } } } } } }
+    },
+    "/api/plugins/register": {
+      "post": {
+        "operationId": "registerPlugin",
+        "summary": "Register a plugin (operator key required)",
+        "security": [{ "OperatorKey": [] }],
+        "description": "Plugin writes are disabled unless TOOLS_AI_ADMIN_KEY or ADMIN_KEY is configured. Send the key in x-admin-key or Bearer authorization over HTTPS.",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object" } } } },
+        "responses": { "201": { "description": "Registered plugin" }, "400": { "$ref": "#/components/responses/Error" }, "403": { "$ref": "#/components/responses/Error" }, "429": { "$ref": "#/components/responses/Error" } }
+      }
+    },
+    "/api/plugins/{id}": {
+      "delete": { "operationId": "deletePlugin", "summary": "Delete a plugin (operator key required)", "security": [{ "OperatorKey": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "pattern": "^[a-z0-9-]+$" } }], "responses": { "200": { "description": "Deleted plugin" }, "403": { "$ref": "#/components/responses/Error" }, "404": { "$ref": "#/components/responses/Error" }, "429": { "$ref": "#/components/responses/Error" } } }
+    },
+    "/api/infer/plugin/{id}": {
+      "post": { "operationId": "inferPlugin", "summary": "Run a registered plugin", "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "pattern": "^[a-z0-9-]+$" } }], "requestBody": { "required": true, "content": { "image/png": { "schema": { "type": "string", "format": "binary" } }, "application/octet-stream": { "schema": { "type": "string", "format": "binary" } } } }, "responses": { "200": { "description": "Plugin inference result" }, "404": { "$ref": "#/components/responses/Error" }, "503": { "$ref": "#/components/responses/Error" } } }
+    }
+  },
+  "components": {
+    "securitySchemes": { "OperatorKey": { "type": "apiKey", "in": "header", "name": "x-admin-key", "description": "Configured only when plugin writes are enabled." } },
+    "schemas": {
+      "Error": { "type": "object", "properties": { "error": { "type": "string" }, "timeoutMs": { "type": "integer" } }, "required": ["error"] },
+      "Health": { "type": "object", "properties": { "ok": { "type": "boolean" }, "service": { "type": "string" }, "version": { "type": "string" }, "uptimeSec": { "type": "integer" }, "stats": { "type": "object" } } },
+      "RemoteImageRequest": { "type": "object", "required": ["url"], "properties": { "url": { "type": "string", "format": "uri", "description": "Remote image URL; server-side SSRF checks apply." } } },
+      "BatchRequest": { "type": "object", "required": ["items"], "properties": { "items": { "type": "array", "minItems": 1, "maxItems": 12, "items": { "type": "object", "properties": { "url": { "type": "string", "format": "uri" }, "png": { "type": "string", "format": "byte" } }, "oneOf": [{ "required": ["url"] }, { "required": ["png"] }] } } } }
+    },
+    "responses": { "Error": { "description": "Error response", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } } }
+  }
+}

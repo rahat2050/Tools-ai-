@@ -3,6 +3,7 @@ import { t, pick, setLang, getLang } from './i18n.js';
 import * as store from './store.js';
 import { renderControls } from './controls.js';
 import { getHistory, clearHistory, removeHistory } from './history.js';
+import { sweepI18n } from './ui.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 
@@ -124,6 +125,13 @@ function toast(msg, kind) {
 /* ---------------------------------------------------------- search state */
 let searchFilter = '';
 let showFavorites = false;
+let categoryFilter = 'all';
+const TOOL_GROUPS = {
+  ai: new Set(['remove-bg', 'id-photo', 'upscale', 'face-blur']),
+  edit: new Set(['grayscale', 'rotate', 'resize', 'crop', 'adjust', 'filter', 'text-overlay', 'border']),
+  files: new Set(['compress', 'convert']),
+  inspect: new Set(['metadata']),
+};
 
 /* ---------------------------------------------------------- tool cards */
 function renderTools(registry) {
@@ -135,6 +143,7 @@ function renderTools(registry) {
 
   const filtered = registry.tools.filter((tool) => {
     if (showFavorites && !favs.includes(tool.id)) return false;
+    if (categoryFilter !== 'all' && !TOOL_GROUPS[categoryFilter]?.has(tool.id)) return false;
     if (searchLower) {
       const haystack = ((tool.name || '') + ' ' + (tool.description || '') + ' ' + (tool.tags || []).join(' ')).toLowerCase();
       if (!haystack.includes(searchLower)) return false;
@@ -142,7 +151,7 @@ function renderTools(registry) {
     return true;
   });
 
-  if (filtered.length === 0 && (searchLower || showFavorites)) {
+  if (filtered.length === 0 && (searchLower || showFavorites || categoryFilter !== 'all')) {
     const empty = document.createElement('div');
     empty.className = 'empty';
     empty.style.gridColumn = '1 / -1';
@@ -570,6 +579,7 @@ async function boot() {
   applyTheme(g === 'dark' ? 'dark' : 'light');
   setLang(store.getGlobal('lang') || 'en');
   document.documentElement.lang = getLang();
+  sweepI18n();
   $('#langBtn').textContent = getLang() === 'bn' ? 'EN' : 'বাং';
   $('#langBtn').addEventListener('click', () => {
     store.setGlobal('lang', getLang() === 'bn' ? 'en' : 'bn');
@@ -589,6 +599,12 @@ async function boot() {
   const registry = await store.getRegistry();
   renderRecentHistory();
   renderTools(registry);
+
+  const categorySelect = $('#toolCategory');
+  if (categorySelect) categorySelect.addEventListener('change', () => {
+    categoryFilter = categorySelect.value;
+    renderTools(registry);
+  });
 
   // Search
   const searchInput = $('#toolSearch');

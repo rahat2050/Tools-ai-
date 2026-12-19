@@ -2,7 +2,7 @@
   "name": "tools-ai-service",
   "version": "0.3.0",
   "private": true,
-  "description": "Tools AI \u2014 zero-dependency service: 14-tool static image app + verified-model inference API",
+  "description": "Tools AI — zero-dependency service: 15-tool static image app (14 available, 1 planned) + verified-model inference API",
   "type": "module",
   "main": "server.js",
   "scripts": {
@@ -12,7 +12,9 @@
     "check:pages": "node scripts/check-pages.mjs",
     "test": "node --test tests/priority-fixes.mjs tests/server-priority.mjs tests/tool-workflows.mjs tests/ai-ui-workflows.mjs tests/remove-bg-workflow.mjs tests/metadata.mjs tests/tile-utils.mjs tests/service-worker.mjs tests/png-decoder.mjs tests/jpeg-decoder.mjs tests/inference-admission.mjs tests/batch-lifecycle.mjs tests/job-center.mjs tests/mobile-layout.mjs tests/image-input.mjs tests/face-blur-benchmark.mjs tests/converter-workflows.mjs",
     "test:browser": "node scripts/check-browser.mjs",
-    "check:shell": "node scripts/check-shell.mjs"
+    "check:shell": "node scripts/check-shell.mjs",
+    "check:openapi": "node scripts/check-openapi.mjs",
+    "benchmark:editor": "node scripts/benchmark-editor.mjs"
   },
   "engines": {
     "node": ">=18"

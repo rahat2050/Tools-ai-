@@ -15,6 +15,10 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const pages = [
   'public/index.html',
   'public/roadmap.html',
+  'public/privacy.html',
+  'public/faq.html',
+  'public/about.html',
+  'public/api-docs.html',
   'public/404.html',
   ...readdirSync(path.join(ROOT, 'public/tools'))
     .filter((name) => name.endsWith('.html'))
@@ -39,7 +43,7 @@ for (let i = 0; i < Math.max(roadmapEn.length, roadmapBn.length); i++) {
     const bnItem = bn.items[j];
     if (enItem.status !== bnItem.status || !enItem.title || !enItem.detail || !bnItem.title || !bnItem.detail) {
       fail('roadmap-data', `section ${i + 1}, item ${j + 1} has missing/misaligned content`);
-    } else if (!/[\\u0980-\\u09FF]/.test(bnItem.title + bnItem.detail)) {
+    } else if (!/[\u0980-\u09FF]/.test(bnItem.title + bnItem.detail)) {
       fail('roadmap-data', `section ${i + 1}, item ${j + 1} lacks Bengali script`);
     }
   }
@@ -96,6 +100,10 @@ for (const relative of pages) {
     ['theme toggle', /<button\b[^>]*id="themeBtn"/i],
     ['toast region', /<div\b[^>]*id="toasts"/i],
     ['site footer', /<footer\b[^>]*class="site"/i],
+    ['privacy link', /<a\b[^>]*href="\/privacy\.html"[^>]*data-i18n="footer\.privacy"/i],
+    ['FAQ link', /<a\b[^>]*href="\/faq\.html"[^>]*data-i18n="footer\.faq"/i],
+    ['About link', /<a\b[^>]*href="\/about\.html"[^>]*data-i18n="footer\.about"/i],
+    ['API docs link', /<a\b[^>]*href="\/api-docs\.html"[^>]*data-i18n="footer\.api"/i],
   ];
   for (const [label, pattern] of required) if (!has(src, pattern)) fail(file, `missing ${label}`);
 

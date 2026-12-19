@@ -7,12 +7,14 @@ export default [
     "items": [
       {"status":"done","category":"i18n","title":"ইংরেজি ও বাংলা আলাদা locale module-এ; অব্যবহৃত অনুবাদ key অপসারণ","detail":"Locale completeness gate অনুপস্থিত বা অব্যবহৃত key CI-তে ধরা পড়ে।"},
       {"status":"done","category":"স্থাপত্য","title":"১১টি image editor-এ shared ui.js helper","detail":"Toast, status, progress, byte formatting, static i18n sweep ও page chrome-এর একটিই বাস্তবায়ন।"},
-      {"status":"done","category":"মান","title":"১৭টি public page-এর shell consistency gate","detail":"Navigation label, landmark, footer structure ও English fallback স্বয়ংক্রিয়ভাবে যাচাই হয়।"},
+      {"status":"done","category":"মান","title":"১৯টি public page-এর shell consistency gate","detail":"Navigation label, landmark, footer structure ও English fallback স্বয়ংক্রিয়ভাবে যাচাই হয়।"},
       {"status":"done","category":"বৈশিষ্ট্য","title":"ID Photo Maker ও Image Upscaler-এ batch processing","detail":"একাধিক ছবি নির্বাচন, একটির পর একটি server inference, প্রতি ফাইলের ফল এবং ZIP download — shared batch queue-তে।"},
       {"status":"done","category":"প্রবেশগম্যতা","title":"Loading skeleton এবং page-level runtime error boundary","detail":"Registry-নির্ভর control লোডের সময় placeholder দেখায়; অপ্রত্যাশিত runtime error বর্তমান ভাষায় জানায়।"},
       {"status":"done","category":"নির্ভরযোগ্যতা","title":"সঠিক HTTP status-সহ ব্র্যান্ডেড দ্বিভাষিক 404 পেজ","detail":"অজানা static route-এ site shell থাকে; API error JSON এবং অনুপস্থিত asset-ও 404 থাকে।"},
       {"status":"done","category":"গতি","title":"JavaScript module asset (.mjs)-এও gzip compression","detail":"Lazy-loaded ONNX Runtime bundle-এর বিদ্যমান on-demand compression যাচাই করা হয়েছে।"},
-      {"status":"done","category":"বিস্তার","title":"Roadmap-এর content ইংরেজি ও বাংলায় data-driven","detail":"একই section ও item গঠন দুই locale-এ ব্যবহৃত; সম্পন্ন ও পরিকল্পিত কাজ সঙ্গত থাকে।"}
+      {"status":"done","category":"বিস্তার","title":"Roadmap-এর content ইংরেজি ও বাংলায় data-driven","detail":"একই section ও item গঠন দুই locale-এ ব্যবহৃত; সম্পন্ন ও পরিকল্পিত কাজ সঙ্গত থাকে।"},
+      {"status":"done","category":"গোপনীয়তা","title":"দ্বিভাষিক privacy ও ছবি প্রক্রিয়াকরণ নির্দেশিকা","detail":"সব page-এর footer থেকে স্থানীয় processing, সম্মতিসাপেক্ষ server processing এবং browser-এ থাকা তথ্যের ব্যাখ্যা পাওয়া যায়।"},
+      {"status":"done","category":"নতুন ব্যবহারকারী","title":"Local/server processing label-সহ dashboard-এ কাজভিত্তিক shortcut","detail":"সাধারণ পাঁচটি কাজ থেকে সরাসরি উপযুক্ত tool-এ যাওয়া যায়; EN/BN বর্ণনায় consent ও local processing-এর তথ্য থাকে।"}
     ]
   },
   {

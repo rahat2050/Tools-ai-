@@ -4,7 +4,7 @@
 > prototype and API/UI regression coverage, but it remains `planned` and disabled. Validation found
 > that the LPD-YuNet model misses representative German plates, so it is not advertised as general
 > privacy protection. See `docs/PRIVACY-MODEL-VALIDATION.md`; the findings below describe the older
-> commit and are not a current feature inventory.
+> commit and are not a current feature inventory. The complete current inventory is `docs/AUDIT-PLAN-BN-2026-12-16.md` (19 HTML pages, 15 tool entries); older page counts and findings below are historical, not current bug claims.
 
 Scope: every file in the repo at commit `6492fa1` — server, registry, 16 HTML pages,
 23 JS modules, CSS, service worker, docs, CI, Docker.

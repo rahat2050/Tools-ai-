@@ -47,6 +47,7 @@ function watchBatchSettings(container, opts) {
       if (!item.blobUrl) continue;
       URL.revokeObjectURL(item.blobUrl);
       item.blobUrl = item.downloadName = null;
+      item.warning = null;
       item.status = 'queued';
     }
     doc.getElementById('batchZipBtn')?.classList.add('hidden');
@@ -106,6 +107,13 @@ export function renderBatchGrid(container, opts = {}) {
       st.style.color = item.status === 'done' ? 'var(--ok-fg)' : item.status === 'error' ? 'var(--err-fg)' : 'var(--muted)';
       meta.appendChild(st);
     }
+    if (item.warning) {
+      const warning = document.createElement('div');
+      warning.className = 'batch-warning';
+      warning.textContent = item.warning;
+      warning.setAttribute('role', 'status');
+      meta.appendChild(warning);
+    }
     card.appendChild(meta);
 
     if (showDownload && item.blobUrl && !batch.running) {
@@ -162,6 +170,7 @@ export async function runBatch() {
       item.blobUrl = null;
       item.downloadName = null;
       item.err = null;
+      item.warning = null;
       item.status = 'processing';
       if (batch.onProgress) batch.onProgress(item, 0);
       try {
@@ -173,6 +182,7 @@ export async function runBatch() {
         if (result.blobUrl) {
           item.blobUrl = result.blobUrl;
           item.downloadName = result.downloadName || item.downloadName;
+          item.warning = result.warning || null;
           item.status = 'done';
         } else {
           item.status = 'error';

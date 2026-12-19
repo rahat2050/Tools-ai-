@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FAQ — Tools AI</title><meta name="description" content="Answers about image processing, privacy, file limits and image tools in Tools AI.">
+<meta property="og:title" content="FAQ — Tools AI"><meta property="og:description" content="Answers about image processing and privacy in Tools AI."><meta property="og:type" content="website"><meta name="twitter:card" content="summary">
+<link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#0f766e"><link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/css/app.css"><link rel="stylesheet" href="/css/content-pages.css">
+</head>
+<body>
+<a class="skip-link" href="#main" data-i18n="a11y.skip">Skip to main content</a>
+<header class="site"><div class="wrap bar"><a class="brand" href="/"><span class="logo" aria-hidden="true">✂️</span><span>Tools AI</span></a><nav aria-label="Main navigation"><a class="navlink" href="/" data-i18n="nav.tools">Tools</a><a class="navlink" href="/roadmap.html" data-i18n="nav.roadmap">Roadmap</a><a class="navlink active" href="/faq.html" data-i18n="nav.faq">FAQ</a><button class="iconbtn" id="langBtn" data-i18n-aria="a11y.lang">বাং</button><button class="iconbtn" id="themeBtn" data-i18n-aria="a11y.theme">◐</button></nav></div></header>
+<main class="wrap" id="main" tabindex="-1"><section class="hero"><h1 data-i18n="faq.title">Frequently asked questions</h1><p data-i18n="faq.intro">Quick answers about how the tools work and what to expect.</p></section>
+<div class="faq-list">
+<details class="content-section"><summary data-i18n="faq.q1">Do my images stay on my device?</summary><p data-i18n="faq.a1">It depends on the tool and mode. Many tools are browser-only; Background Remover can use a consented server mode, while ID Photo and Upscaler send images to the server after consent. See Privacy for details.</p></details>
+<details class="content-section"><summary data-i18n="faq.q2">Can I cancel a server upload?</summary><p data-i18n="faq.a2">Yes. Declining the consent prompt cancels the operation before the image request is sent. The host operator controls server and proxy log retention.</p></details>
+<details class="content-section"><summary data-i18n="faq.q3">Does Image Upscaler restore real missing detail?</summary><p data-i18n="faq.a3">No guarantee. It enlarges the image with a fixed model; visual results vary and are not proof of detail that was present in the original.</p></details>
+<details class="content-section"><summary data-i18n="faq.q4">Will an ID photo meet my government's requirements?</summary><p data-i18n="faq.a4">Not guaranteed. Requirements vary by country and purpose. Verify the exact crop, background, print dimensions and current official rules before submitting.</p></details>
+<details class="content-section"><summary data-i18n="faq.q5">Does Metadata remove private EXIF or GPS data?</summary><p data-i18n="faq.a5">No. Metadata is a local reader. It shows supported fields but does not certify that all metadata is present or remove metadata from the original file.</p></details>
+<details class="content-section"><summary data-i18n="faq.q6">Why is Face / Plate Blur unavailable?</summary><p data-i18n="faq.a6">It remains planned because detector coverage is not sufficiently validated for privacy protection. The public page does not accept uploads; do not rely on the prototype to anonymize images.</p></details>
+<details class="content-section"><summary data-i18n="faq.q7">Are accounts or encrypted backups available?</summary><p data-i18n="faq.a7">No. They remain disabled until independent security review is complete. A settings export is not encrypted.</p></details>
+<details class="content-section"><summary data-i18n="faq.q8">What happens to PDF files in Convert?</summary><p data-i18n="faq.a8">PDF rendering and conversion run in the browser. Active scripts and forms are not executed or preserved in exported images; unsupported or damaged PDFs may fail.</p></details>
+</div></main>
+<footer class="site"><div class="wrap"><span data-i18n="footer.built">Built as a zero-dependency Node service + static app.</span><a href="/privacy.html" data-i18n="footer.privacy">Privacy &amp; data processing</a><a href="/about.html" data-i18n="footer.about">About</a><a href="/api-docs.html" data-i18n="footer.api">API docs</a> <a href="/faq.html" data-i18n="footer.faq">FAQ</a></div></footer>
+<div id="toasts" role="region" aria-label="Notifications" aria-live="polite"></div><script type="module" src="/js/content-page.js"></script>
+</body></html>

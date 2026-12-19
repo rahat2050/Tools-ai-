@@ -26,6 +26,10 @@ try {
 const routes = [
   '/',
   '/roadmap.html',
+  '/privacy.html',
+  '/faq.html',
+  '/about.html',
+  '/api-docs.html',
   '/404.html',
   ...readdirSync(path.join(ROOT, 'public', 'tools')).filter((f) => f.endsWith('.html')).map((f) => '/tools/' + f),
 ];
@@ -33,7 +37,9 @@ const routes = [
 const scriptFor = (route) =>
   route === '/' ? 'dashboard.js'
     : route === '/roadmap.html' ? 'roadmap.js'
-      : route.split('/').pop().replace('.html', '.js');
+      : ['/privacy.html', '/faq.html', '/about.html'].includes(route) ? 'content-page.js'
+        : route === '/api-docs.html' ? 'api-docs.js'
+          : route.split('/').pop().replace('.html', '.js');
 
 const failures = [];
 const nodeFetch = globalThis.fetch;

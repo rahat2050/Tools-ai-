@@ -27,7 +27,7 @@ try {
   let page = await context.newPage();
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  const routes = ['/', '/roadmap.html', '/404.html', ...readdirSync('public/tools').filter(f => f.endsWith('.html')).map(f => `/tools/${f}`)];
+  const routes = ['/', '/roadmap.html', '/privacy.html', '/faq.html', '/about.html', '/api-docs.html', '/404.html', ...readdirSync('public/tools').filter(f => f.endsWith('.html')).map(f => `/tools/${f}`)];
   for (const route of routes) {
     const response = await page.goto(base + route, { waitUntil: 'networkidle' });
     if (route === '/404.html') assert.equal(response.status(), 200, 'the 404 template is independently reachable for testing');
@@ -58,16 +58,67 @@ try {
   assert.deepEqual((await new AxeBuilder({page}).analyze()).violations.map(v => v.id), [], 'runtime error boundary accessibility');
   console.log('PASS settings skeleton completion and accessible runtime error boundary');
   await page.goto(base + '/roadmap.html', { waitUntil:'networkidle' });
-  assert.equal(await page.locator('#roadmapContent .rm-item').count(), 53);
+  assert.equal(await page.locator('#roadmapContent .rm-item').count(), 55);
   assert.match(await page.locator('#roadmapContent .what').first().innerText(), /Per-locale English/);
-  await page.locator('#langBtn').click(); await page.waitForLoadState('networkidle');
-  assert.equal(await page.locator('#roadmapContent .rm-item').count(), 53);
+  await Promise.all([page.waitForNavigation({ waitUntil:'networkidle' }), page.locator('#langBtn').click()]);
+  assert.equal(await page.locator('#roadmapContent .rm-item').count(), 55);
   assert.match(await page.locator('#roadmapContent .what').first().innerText(), /ইংরেজি ও বাংলা/);
   assert.deepEqual((await new AxeBuilder({page}).analyze()).violations.map(v => v.id), [], 'Bengali data-driven roadmap accessibility');
-  await page.locator('#langBtn').click(); await page.waitForLoadState('networkidle');
+  await Promise.all([page.waitForNavigation({ waitUntil:'networkidle' }), page.locator('#langBtn').click()]);
   console.log('PASS data-driven roadmap renders aligned EN/BN content and remains accessible');
 
+  await page.goto(base + '/', { waitUntil:'networkidle' });
+  assert.equal(await page.locator('.quick-task').count(), 5);
+  assert.deepEqual(await page.locator('.quick-task').evaluateAll(links => links.map(link => new URL(link.href).pathname)), [
+    '/tools/remove-bg.html', '/tools/id-photo.html', '/tools/compress.html', '/tools/convert.html', '/tools/upscale.html',
+  ]);
+  assert.equal(await page.locator('#quickTasksTitle').innerText(), 'What would you like to do?');
+  assert.equal(await page.locator('#toolGrid .card').count(), 15);
+  await page.locator('#toolCategory').selectOption('edit');
+  assert.equal(await page.locator('#toolGrid .card').count(), 8, 'category filter narrows the editor group');
+  assert.equal(await page.locator('#toolGrid h2').first().innerText(), 'Grayscale Converter');
+  await page.locator('#toolCategory').selectOption('all');
+  await Promise.all([page.waitForNavigation({ waitUntil:'networkidle' }), page.locator('#langBtn').click()]);
+  assert.equal(await page.locator('#quickTasksTitle').innerText(), 'আপনি কী করতে চান?');
+  assert.equal(await page.locator('#toolCategory option[value="ai"]').innerText(), 'AI ও প্রতিকৃতি');
+  await page.locator('#toolCategory').selectOption('files');
+  assert.equal(await page.locator('#toolGrid .card').count(), 2, 'Bengali category filter remains functional');
+  await page.locator('#toolCategory').selectOption('all');
+  assert.match(await page.locator('.quick-task').first().innerText(), /সম্মতিতে সার্ভার/);
+  assert.deepEqual((await new AxeBuilder({page}).analyze()).violations.map(v => v.id), [], 'Bengali task shortcuts accessibility');
+  await Promise.all([page.waitForNavigation({ waitUntil:'networkidle' }), page.locator('#langBtn').click()]);
+  console.log('PASS task-based dashboard shortcuts, destinations, EN/BN copy and accessibility');
 
+  await page.goto(base + '/privacy.html', { waitUntil:'networkidle' });
+  assert.equal(await page.locator('h1').innerText(), 'Privacy & image processing');
+  assert.match(await page.locator('#privacyLocalTitle').innerText(), /Processed in your browser/);
+  assert.equal(await page.locator('footer a[href="/privacy.html"]').count(), 1);
+  await Promise.all([page.waitForNavigation({ waitUntil:'networkidle' }), page.locator('#langBtn').click()]);
+  assert.equal(await page.locator('h1').innerText(), 'গোপনীয়তা ও ছবি প্রক্রিয়াকরণ');
+  assert.match(await page.locator('#privacyServerTitle').innerText(), /যেসব টুলে/);
+  assert.deepEqual((await new AxeBuilder({page}).analyze()).violations.map(v => v.id), [], 'Bengali privacy guide accessibility');
+  await Promise.all([page.waitForNavigation({ waitUntil:'networkidle' }), page.locator('#langBtn').click()]);
+  console.log('PASS bilingual privacy guide, processing notice, footer discovery and accessibility');
+
+  await page.goto(base + '/faq.html', { waitUntil:'networkidle' });
+  assert.equal(await page.locator('details').count(), 8);
+  assert.equal(await page.locator('h1').innerText(), 'Frequently asked questions');
+  await Promise.all([page.waitForNavigation({ waitUntil:'networkidle' }), page.locator('#langBtn').click()]);
+  assert.match(await page.locator('details summary').first().innerText(), /আমার ছবি/);
+  assert.deepEqual((await new AxeBuilder({page}).analyze()).violations.map(v => v.id), [], 'Bengali FAQ accessibility');
+  await Promise.all([page.waitForNavigation({ waitUntil:'networkidle' }), page.locator('#langBtn').click()]);
+
+  await page.goto(base + '/about.html', { waitUntil:'networkidle' });
+  assert.equal(await page.locator('h1').innerText(), 'About Tools AI');
+  await Promise.all([page.waitForNavigation({ waitUntil:'networkidle' }), page.locator('#langBtn').click()]);
+  assert.equal(await page.locator('h1').innerText(), 'Tools AI পরিচিতি');
+  await Promise.all([page.waitForNavigation({ waitUntil:'networkidle' }), page.locator('#langBtn').click()]);
+
+  await page.goto(base + '/api-docs.html', { waitUntil:'networkidle' });
+  assert.ok(await page.locator('.api-endpoint').count() >= 13);
+  assert.ok(await page.locator('.api-endpoint').filter({hasText:'/api/infer/face-blur'}).innerText().then(text => /Deprecated|validation-only/i.test(text)));
+  assert.deepEqual((await new AxeBuilder({page}).analyze()).violations.map(v => v.id), [], 'API docs accessibility');
+  console.log('PASS bilingual FAQ/About, OpenAPI endpoint rendering, release gates and accessibility');
 
   await page.goto(base + '/');
   await page.locator('#settingsBtn').click();
@@ -101,6 +152,10 @@ try {
   const file = { name: 'two-colours.png', mimeType: 'image/png', buffer: Buffer.from(png,'base64') };
 
   await page.goto(base + '/tools/convert.html', { waitUntil:'networkidle' });
+  assert.match(await page.locator('.format-guidance').innerText(), /WebP and AVIF encoding depend on browser support/);
+  await Promise.all([page.waitForNavigation({ waitUntil:'networkidle' }), page.locator('#langBtn').click()]);
+  assert.match(await page.locator('.format-guidance').innerText(), /ব্রাউজার-সমর্থনের ওপর নির্ভরশীল/);
+  await Promise.all([page.waitForNavigation({ waitUntil:'networkidle' }), page.locator('#langBtn').click()]);
   const conversionApis = [];
   const apiWatch = request => { if (new URL(request.url()).pathname.startsWith('/api/')) conversionApis.push(request.url()); };
   page.on('request', apiWatch);
@@ -286,6 +341,12 @@ try {
   assert.deepEqual([out.width,out.height], [20,32]);
   assert.deepEqual(out.tl,[255,0,0,255]); assert.deepEqual(out.bl,[0,0,255,255]);
   await openEditor('resize'); out = await resultPixels(); assert.deepEqual([out.width,out.height],[16,10]);
+  await page.getByLabel('Resampling quality').selectOption('medium'); await page.waitForTimeout(650);
+  assert.equal(await page.getByLabel('Resampling quality').inputValue(), 'medium');
+  await page.locator('#undoBtn').click(); await page.waitForTimeout(650);
+  assert.equal(await page.getByLabel('Resampling quality').inputValue(), 'high', 'undo restores the resize resampling setting');
+  await page.locator('#redoBtn').click(); await page.waitForTimeout(650);
+  assert.equal(await page.getByLabel('Resampling quality').inputValue(), 'medium', 'redo reapplies the resize resampling setting');
   await slider(/^Percent/,75); await page.waitForTimeout(650); out = await resultPixels();
   assert.deepEqual([out.width,out.height],[24,15], 'resize control change is captured in history');
   await page.locator('#undoBtn').click(); await page.waitForTimeout(650); out = await resultPixels();
@@ -306,6 +367,23 @@ try {
   assert.deepEqual([out.width,out.height],[32,20], 'undo restores the original crop bounds');
   await page.locator('#redoBtn').click(); await page.waitForTimeout(600); out = await resultPixels();
   assert.deepEqual([out.width,out.height],[16,12], 'redo reapplies the drag crop');
+  const touchContext = await browser.newContext({ viewport:{width:320,height:844}, hasTouch:true, isMobile:true });
+  const touchPage = await touchContext.newPage();
+  await touchPage.goto(base + '/tools/crop.html', { waitUntil:'networkidle' });
+  await touchPage.locator('#fileInput').setInputFiles(file);
+  await touchPage.waitForSelector('#workspace:not(.hidden)');
+  await touchPage.locator('#cropEditorImg').scrollIntoViewIfNeeded();
+  const touchEditor = await touchPage.locator('#cropEditorImg').boundingBox();
+  const cropBoundsBeforeTouch = await touchPage.locator('#sideControls input[type="range"]').evaluateAll(inputs => inputs.slice(0,4).map(input => input.value));
+  const touchSession = await touchContext.newCDPSession(touchPage);
+  await touchSession.send('Input.dispatchTouchEvent', { type:'touchStart', touchPoints:[{ id:1, x:touchEditor.x+touchEditor.width*0.5, y:touchEditor.y+touchEditor.height*0.5 }] });
+  await touchSession.send('Input.dispatchTouchEvent', { type:'touchMove', touchPoints:[{ id:1, x:touchEditor.x+touchEditor.width*0.75, y:touchEditor.y+touchEditor.height*0.75 }] });
+  await touchSession.send('Input.dispatchTouchEvent', { type:'touchEnd', touchPoints:[] });
+  await touchSession.detach();
+  await touchPage.waitForTimeout(550);
+  const cropBoundsAfterTouch = await touchPage.locator('#sideControls input[type="range"]').evaluateAll(inputs => inputs.slice(0,4).map(input => input.value));
+  assert.notDeepEqual(cropBoundsAfterTouch, cropBoundsBeforeTouch, 'emulated mobile touch-pointer drag changes crop bounds');
+  await touchContext.close();
   const cropLeft = page.locator('#sideControls input[type="range"]').first();
   const leftBeforeArrow = Number(await cropLeft.inputValue());
   await page.locator('#cropEditor').focus();
@@ -341,7 +419,24 @@ try {
   await openEditor('compress');
   const encodedType = await page.evaluate(async () => (await fetch(document.querySelector('#resultImg').src)).blob().then(b => b.type));
   assert.equal(encodedType,'image/jpeg');
-  console.log('PASS real rotate, resize, crop, grayscale, adjust, filter and JPEG encoding pixels');
+  const noisyPng = await page.evaluate(() => {
+    const c = document.createElement('canvas'); c.width = 512; c.height = 512;
+    const ctx = c.getContext('2d'); const image = ctx.createImageData(c.width, c.height); let seed = 17;
+    for (let i = 0; i < image.data.length; i += 4) { seed = (seed * 16807) % 2147483647; image.data[i] = seed & 255; image.data[i+1] = (seed >>> 8) & 255; image.data[i+2] = (seed >>> 16) & 255; image.data[i+3] = 255; }
+    ctx.putImageData(image,0,0); return c.toDataURL('image/png').split(',')[1];
+  });
+  await page.locator('#fileInput').setInputFiles({ name:'noisy-large.png', mimeType:'image/png', buffer:Buffer.from(noisyPng,'base64') });
+  await page.getByLabel('Try to fit a maximum file size').selectOption('100');
+  let targetStatus = '';
+  for (let attempt = 0; attempt < 300; attempt++) {
+    targetStatus = await page.locator('#statusLine').innerText();
+    if (/Size target met|Could not reach/.test(targetStatus)) break;
+    await page.waitForTimeout(100);
+  }
+  const targetCheck = await page.evaluate(async () => ({ size:(await (await fetch(document.querySelector('#resultImg').src)).blob()).size, status:document.querySelector('#statusLine').textContent }));
+  assert.ok(targetCheck.size <= 100 * 1024, `target-size encoder should meet the test fixture budget: ${targetCheck.size} bytes (${targetCheck.status})`);
+  assert.match(targetCheck.status,/Size target met/);
+  console.log('PASS real rotate/resize/crop/filter pixels, resize quality history and compressor target-size encoding');
 
   for (const name of ['compress','grayscale','rotate','resize','crop','adjust','filter','text-overlay','border','metadata']) {
     await page.goto(base + `/tools/${name}.html`, {waitUntil:'networkidle'});
@@ -359,14 +454,14 @@ try {
     assert.ok(scrollWidth <= innerWidth + 1, `${name} batch overflow`);
   }
   await page.goto(base + '/tools/border.html', {waitUntil:'networkidle'});
-  await page.locator('#langBtn').click(); await page.waitForLoadState('networkidle');
+  await Promise.all([page.waitForNavigation({ waitUntil:'networkidle' }), page.locator('#langBtn').click()]);
   await page.locator('#fileInput').setInputFiles([file,{...file,name:'second.png'}]);
   await page.waitForSelector('#batchPanel:not(.hidden)');
   assert.match(await page.locator('#batchGrid').innerText(), /অপেক্ষায়/);
   assert.match(await page.locator('#batchGrid button').first().getAttribute('aria-label'), /সরান/);
   await page.waitForTimeout(250);
   assert.deepEqual((await new AxeBuilder({page}).analyze()).violations.map(v => v.id), [], 'Bengali active batch accessibility');
-  await page.locator('#langBtn').click(); await page.waitForLoadState('networkidle');
+  await Promise.all([page.waitForNavigation({ waitUntil:'networkidle' }), page.locator('#langBtn').click()]);
   console.log('PASS 10 editor/metadata upload and batch states: axe + 320px overflow; Bengali batch labels');
 
   // Once the service worker has installed and claimed the page, the cached shell and registry should boot offline.
@@ -546,7 +641,8 @@ try {
   assert.match(await page.locator('#toasts').innerText(), /wait/i);
   hold.release(); await page.waitForSelector('#downloadBtn:not(.hidden)', { timeout:60000 }); await hold.cleanup();
   assert.match(await page.locator('#statusLine').innerText(), /ID photo ready/);
-  assert.deepEqual((await new AxeBuilder({ page }).analyze()).violations.map(v => v.id), [], 'active ID photo accessibility');
+  const idPhotoA11y = await new AxeBuilder({ page }).analyze();
+  assert.deepEqual(idPhotoA11y.violations.map(v => ({ id:v.id, nodes:v.nodes.map(n => ({ target:n.target, summary:n.failureSummary })) })), [], 'active ID photo accessibility');
   const readDownload = async () => {
     const next = page.waitForEvent('download'); await page.locator('#downloadBtn').click();
     const item = await next; const bytes = readFileSync(await item.path());

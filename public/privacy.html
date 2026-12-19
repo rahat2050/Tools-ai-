@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy & image processing — Tools AI</title>
+<meta name="description" content="Learn where Tools AI processes images, what is stored in your browser, and when images are sent to a server.">
+<meta property="og:title" content="Privacy & image processing — Tools AI">
+<meta property="og:description" content="A plain-language overview of local and server image processing in Tools AI.">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#0f766e">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/css/app.css">
+<link rel="stylesheet" href="/css/privacy.css">
+</head>
+<body>
+<a class="skip-link" href="#main" data-i18n="a11y.skip">Skip to main content</a>
+<header class="site">
+  <div class="wrap bar">
+    <a class="brand" href="/"><span class="logo" aria-hidden="true">✂️</span><span>Tools AI</span></a>
+    <nav aria-label="Main navigation">
+      <a class="navlink" href="/" data-i18n="nav.tools">Tools</a>
+      <a class="navlink" href="/roadmap.html" data-i18n="nav.roadmap">Roadmap</a>
+      <a class="navlink active" href="/privacy.html" data-i18n="nav.privacy">Privacy</a>
+      <button class="iconbtn" id="langBtn" data-i18n-aria="a11y.lang">বাং</button>
+      <button class="iconbtn" id="themeBtn" data-i18n-aria="a11y.theme">◐</button>
+    </nav>
+  </div>
+</header>
+<main class="wrap" id="main" tabindex="-1">
+  <section class="hero">
+    <h1 data-i18n="privacy.title">Privacy & image processing</h1>
+    <p data-i18n="privacy.intro">This page describes what the app does. The operator of the server hosting this site controls hosting, proxy and log retention.</p>
+  </section>
+  <section class="privacy-section" aria-labelledby="privacyLocalTitle">
+    <h2 id="privacyLocalTitle" data-i18n="privacy.localTitle">Processed in your browser</h2>
+    <p data-i18n="privacy.localBody">These tools process the selected image in this browser and do not send the image file to the Tools AI inference API:</p>
+    <p data-i18n="privacy.localTools">Adjust, Border, Compress, Convert (including PDF workflows), Crop, Filter, Grayscale, Metadata, Resize, Rotate and Text Overlay.</p>
+  </section>
+  <section class="privacy-section" aria-labelledby="privacyServerTitle">
+    <h2 id="privacyServerTitle" data-i18n="privacy.serverTitle">Tools that can send image data to a server</h2>
+    <ul>
+      <li data-i18n="privacy.removeBg">Background Remover: Local mode processes in this browser. Server mode sends image data to this site's server; Auto may use the server after asking for consent.</li>
+      <li data-i18n="privacy.idPhoto">ID Photo Maker: sends image data to this site's server for background removal after consent.</li>
+      <li data-i18n="privacy.upscale">Image Upscaler: sends image data to this site's server for 4× upscaling after consent.</li>
+      <li data-i18n="privacy.faceBlur">Face / Plate Blur is planned and unavailable. Its public page does not accept or upload images.</li>
+    </ul>
+    <p data-i18n="privacy.serverRetention">Server processing means the image reaches the server operator. The app handles inference input in memory; operational logs can contain dimensions, timing or error details. Hosting, reverse-proxy and platform retention are controlled by the operator, not this page. Do not send sensitive images unless you trust the site operator.</p>
+  </section>
+  <section class="privacy-section" aria-labelledby="privacyBrowserTitle">
+    <h2 id="privacyBrowserTitle" data-i18n="privacy.browserTitle">Data kept in this browser</h2>
+    <p data-i18n="privacy.browserBody">Settings, favorites, job status and small Recent Work thumbnails may be stored in browser storage. Original image files and output blobs are not stored there as Recent Work items. If enabled, model files may be cached for local inference. Clear browser storage or use the app's available reset/cache controls to remove local data.</p>
+    <p data-i18n="privacy.telemetry">Performance statistics are opt-in and stay in this browser; the app does not upload them.</p>
+  </section>
+  <section class="privacy-section" aria-labelledby="privacyAccountTitle">
+    <h2 id="privacyAccountTitle" data-i18n="privacy.accountTitle">Accounts, backups and exports</h2>
+    <p data-i18n="privacy.accountBody">Accounts and encrypted backups are disabled pending independent security review. Settings export is not encrypted; treat an exported file as sensitive.</p>
+  </section>
+  <p class="muted" data-i18n="privacy.note">This is a technical behavior summary, not a legal privacy policy. A deployment operator must publish its own accurate retention and contact details.</p>
+</main>
+<footer class="site"><div class="wrap"><span data-i18n="footer.built">Built as a zero-dependency Node service + static app.</span><a href="/privacy.html" data-i18n="footer.privacy">Privacy & data processing</a> <a href="/faq.html" data-i18n="footer.faq">FAQ</a> <a href="/about.html" data-i18n="footer.about">About</a> <a href="/api-docs.html" data-i18n="footer.api">API docs</a></div></footer>
+<div id="toasts" role="region" aria-label="Notifications" aria-live="polite"></div>
+<script type="module" src="/js/privacy.js"></script>
+</body>
+</html>

@@ -58,6 +58,7 @@
         <option value="webp">WebP</option>
         <option value="avif">AVIF</option>
       </select>
+      <p class="convert-note format-guidance" data-i18n="cv.formatGuidance">PNG is lossless; JPEG does not retain transparency; WebP and AVIF encoding depend on browser support. Unsupported encoders report an error.</p>
       <label id="qualityWrap" for="quality"><span data-i18n="cv.qualityName">Quality</span>: <output id="qualityValue">90</output>%
         <input id="quality" type="range" min="10" max="100" step="5" value="90">
       </label>
@@ -83,7 +84,7 @@
     <div id="results" class="convert-results" role="region" aria-label="Converted files" data-i18n-aria="cv.results"></div>
   </section>
 </main>
-<footer class="site"><div class="wrap"><span data-i18n="footer.tool.convert">Image Converter · image formats and PDF, processed in-browser</span></div></footer>
+<footer class="site"><div class="wrap"><span data-i18n="footer.tool.convert">Image Converter · image formats and PDF, processed in-browser</span> <a href="/privacy.html" data-i18n="footer.privacy">Privacy &amp; data processing</a> <a href="/faq.html" data-i18n="footer.faq">FAQ</a> <a href="/about.html" data-i18n="footer.about">About</a> <a href="/api-docs.html" data-i18n="footer.api">API docs</a></div></footer>
 <div id="toasts" role="region" aria-label="Notifications" aria-live="polite"></div>
 <script type="module" src="/js/convert.js"></script>
 </body>

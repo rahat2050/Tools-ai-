@@ -1,171 +1,97 @@
-# Tools AI — সম্পূর্ণ পেজ তালিকা, বর্তমান অবস্থা-স্ক্যান ও ৩-ফেজ পরিকল্পনা
+# Tools AI — বর্তমান পেজ ইনভেন্টরি ও দুই-ফেজ উন্নয়ন পরিকল্পনা
 
-**তারিখ:** ১৬ ডিসেম্বর ২০২৬ · **স্ক্যান করা কমিট:** `eda0498` (main) · **শাখা:** `arena/97e8ae94-tools-ai`
-**অবস্থা (১৭ ডিসেম্বর ২০২৬):** ✅ **ফেজ ১ সম্পন্ন** — সব সংশোধন প্রয়োগ, নতুন CI গেট চালু, সব টেস্ট পাস (৪১/৪১ regression, ১৬-পেজ boot, পূর্ণ Chromium suite), PR #১০ বন্ধ। বিস্তারিত `docs/IMPLEMENTATION-PROGRESS-BN.md`-এর "ফেজ ১" অনুচ্ছেদে। ফেজ ২ শুরু হবে আপনার অনুমতি পাওয়ার পরে।
+**রিভিউয়ের ভিত্তি:** বর্তমান checkout-এর `config/tools.json`, `public/`, `public/js/`, `server.js`, বিদ্যমান test scripts ও security/privacy notes।
+**সীমা:** এটি repository/code ও স্বয়ংক্রিয় পরীক্ষার পর্যালোচনা; live production deployment, বাস্তব ফোন, Safari/Firefox, screen reader বা স্বাধীন security audit-এর ফল নয়। পুরোনো audit-এর historical findings-কে বর্তমান bug হিসেবে ধরা হয়নি।
+**বর্তমান branch:** `arena/aef3dc04-tools-ai`।
+**Phase 1 status:** Repository-side fixes and local gates completed; deployment/operator-specific and physical-device checklist remains an external release gate. See `docs/DEPLOYMENT-QA-BN.md`.
 
----
+## সারসংক্ষেপ
 
-## ১. ওয়েবসাইটের সব পেইজের তালিকা (১৬টি HTML পেজ)
+- **২২টি HTML page:** Dashboard, Roadmap, Privacy, FAQ, About, API docs, styled 404 এবং ১৫টি tool page।
+- **১৫টি registry tool:** ১৪টি `available`; Face / Plate Blur `planned`।
+- Page title, H1 ও meta description-এর ২২টি page-এ উপস্থিতি source scan-এ দেখা হয়েছে। এটি পূর্ণ SEO বা usability audit নয়।
+- Browser-local tools-এর পাশাপাশি Remove BG, ID Photo ও Upscale-এ server inference path আছে। Tool অনুযায়ী consent ও network behavior আলাদা।
+- Face / Plate Blur public upload বন্ধ ও quality-gated। Account/backup independent security sign-off না হওয়া পর্যন্ত বন্ধ।
+- **এই branch-এ local validation:** `npm run check`, `npm run check:openapi`, `npm run check:shell` (২২ পেজ), `npm run check:pages` (২২ পেজ), `npm test` (৫১/৫১), `npm run test:browser` (২২ page, 320px light/dark axe/overflow, EN/BN content, offline/runtime, tool workflows), optional `npm run benchmark:editor`, syntax sweep ও `git diff --check` পাস। Live deployment/physical-device QA আলাদা release gate।
 
-### মূল পেজ (২)
+## ১. HTML পেজের সম্পূর্ণ তালিকা
 
-| # | পাথ | পেইজ | স্ক্রিপ্ট | কাজ | অবস্থা (আজ যাচাইকৃত) |
-|---|-----|-------|-----------|-----|------------------------|
-| ১ | `/` | হোম / ড্যাশবোর্ড (`index.html`) | `dashboard.js` | ১৪টি টুলের কার্ড, সার্চ, ফেভারিট, গ্লোবাল সেটিংস, থিম/ভাষা | ✅ 200, বুট পাস, og-ট্যাগ নেই |
-| ২ | `/roadmap.html` | রোডম্যাপ | `roadmap.js` | Shipped / Next / Later ফিচার তালিকা | ✅ 200, বুট পাস; আইটেমগুলো শুধু ইংরেজি (৪৪টি আইটেমে মাত্র ১২টি `data-i18n`) |
+### মূল পেজ
 
-### টুল পেজ (১৪) — `public/tools/<id>.html`
+| Path | পেজ/কাজ | বর্তমানে আছে | সমস্যা/যাচাই সীমা |
+|---|---|---|---|
+| `/` | Home / Dashboard | পাঁচটি task shortcut, category filter, tool cards/search/favorites/settings, theme/language, recent work/job center | Help/FAQ/About/API/privacy pages footer-এ linked; live deployment পরীক্ষা করা হয়নি। |
+| `/roadmap.html` | Roadmap | English/Bengali data-driven roadmap | Roadmap-এর status ও release বাস্তব shipped code-এর সঙ্গে নিয়মিত মিলিয়ে রাখা দরকার। |
+| `/privacy.html` | Privacy & image processing | EN/BN-এ browser-local বনাম server processing, browser storage, operational logs, Face Blur ও account/backup status; shared footer link | Deployment operator-এর retention/contact/legal তথ্য আলাদাভাবে প্রকাশ করতে হবে; পেজটি নিজে legal policy নয়। |
+| `/faq.html` | Frequently Asked Questions | ছবি কোথায় process হয়, consent, Upscale, ID Photo, Metadata, Face Blur, account/backup ও PDF সম্পর্কে দ্বিভাষিক উত্তর | Host-specific policy/rules বদলালে operator-কে copy যাচাই করতে হবে। |
+| `/about.html` | About Tools AI | Product scope, architecture ও safeguards-এর EN/BN পরিচিতি | Model/license details-এর canonical source license docs-ই থাকবে। |
+| `/api-docs.html` (`/api/docs`) | API Documentation | OpenAPI 3.1 JSON থেকে endpoint list; upload/limit/prototype সতর্কতা; bilingual introduction | API schema server contract বদলালে একই release-এ আপডেট ও test করতে হবে। |
+| `/404.html` | Not found | Styled branded 404 page | আগের audit-এর “unstyled” finding বর্তমান নয়; বাস্তব deployment-এ ভুল URL ও ভাষা আচরণ আলাদাভাবে smoke-test করা যেতে পারে। |
 
-| # | ID | পেইজ | ধরন | প্রসেসিং | Batch | অবস্থা |
-|---|----|-------|------|----------|-------|--------|
-| ৩ | `remove-bg` | Background Remover | AI | ব্রাউজার WASM + সার্ভার (ISNet-small) | ✅ | available |
-| ৪ | `id-photo` | ID Photo Maker | AI | সার্ভার API (remove-bg ধাপ + কম্পোজিট) | ❌ | available |
-| ৫ | `upscale` | Image Upscaler | AI | সার্ভার API (ESPCN ৪× tile) | ❌ | available |
-| ৬ | `face-blur` | Face / Plate Blur | AI | ডিটেক্টর নেই; endpoint 501 | ❌ | **planned (নিষ্ক্রিয়)** |
-| ৭ | `compress` | Image Compressor | ক্লায়েন্ট | ক্যানভাস JPEG/WebP | ✅ | available |
-| ৮ | `grayscale` | Grayscale Converter | ক্লায়েন্ট | ৬টি মোড | ✅ | available |
-| ৯ | `rotate` | Rotate / Flip | ক্লায়েন্ট | কোণ + ফ্লিপ | ✅ | available |
-| ১০ | `resize` | Image Resizer | ক্লায়েন্ট | % / width / height / exact | ✅ | available |
-| ১১ | `crop` | Image Crop | ক্লায়েন্ট | স্লাইডার + ৪টি aspect preset | ✅ | available |
-| ১২ | `adjust` | Color Adjust | ক্লায়েন্ট | brightness/contrast/saturation/hue | ✅ | available |
-| ১৩ | `filter` | Image Filters | ক্লায়েন্ট | ৬টি ফিল্টার | ✅ | available |
-| ১৪ | `text-overlay` | Text Overlay | ক্লায়েন্ট | টেক্সট/স্ট্রোক/পজিশন | ✅ | available |
-| ১৫ | `border` | Border / Frame | ক্লায়েন্ট | বর্ডার/রাউন্ডেড/ইনার | ✅ | available |
-| ১৬ | `metadata` | Image Metadata | ক্লায়েন্ট | EXIF/PNG/WebP পাঠক | ✅ (নিজস্ব প্যানেল) | available |
+### Tool পেজ
 
-**গণনা:** ১৪ টুল (১৩ available + ১ planned) · ৭৯টি settings · ৪টি preset (remove-bg) · ১৬ পেইজেই footer + আলাদা `<title>` + meta description আছে (সব 200)।
+| Path | নাম | বর্তমানে কী আছে | অবস্থা / যাচাইয়ের বিষয় |
+|---|---|---|---|
+| `/tools/adjust.html` | Color Adjust | Brightness, contrast, saturation, hue; browser processing; batch/history controls | Available; বিভিন্ন input/browser-এ visual output পরীক্ষা চলমান থাকা উচিত। |
+| `/tools/border.html` | Border / Frame | Border, rounded/inner options; browser processing; batch/history | Available; অতিরিক্ত frame preset ও pixel-level output যাচাই করা যায়। |
+| `/tools/compress.html` | Image Compressor | Browser-side JPEG/WebP compression, resize ও batch; bounded best-effort target size | Available; target miss স্পষ্ট জানায়; encoder/browser পার্থক্য বাস্তব device-এ যাচাই করতে হবে। |
+| `/tools/convert.html` | Image Converter | PNG/JPEG/WebP/AVIF এবং PDF↔image; local browser processing | Available; AVIF encoding browser support-নির্ভর; encrypted/damaged/unsupported PDF ব্যর্থ হতে পারে। |
+| `/tools/crop.html` | Image Crop | Interactive selection, aspect options, keyboard interaction, history এবং 320px Chromium touch emulation regression | Available; physical touch devices ও বিভিন্ন browser-এ হাতে পরীক্ষা দরকার। |
+| `/tools/face-blur.html` | Face / Plate Blur | Planned notice; upload/drop/paste fail-closed/বন্ধ | **Available নয়।** Plate detector-এর regional coverage ব্যর্থতায় privacy quality gate অসম্পূর্ণ; public upload চালু করা যাবে না। |
+| `/tools/filter.html` | Image Filters | Filter controls, browser processing, batch/history | Available; intensity presets/preview উন্নত করা যায়। |
+| `/tools/grayscale.html` | Grayscale Converter | একাধিক grayscale mode, invert ও batch/history | Available; বড় blocker শনাক্ত নয়; preset/preview উন্নত করা যায়। |
+| `/tools/id-photo.html` | ID Photo Maker | Photo ratio/background/print sheet; server background-removal; batch | Available; দেশভেদে official photo rules পরিবর্তিত—সরকারি compliance guarantee নয়। Server path-এর consent স্পষ্ট থাকতে হবে। |
+| `/tools/metadata.html` | Image Metadata | Browser-local metadata পাঠক; batch/panel | Available; এটি metadata reader—metadata removal দাবি নয়। Parser-এর supported formats/limits ব্যাখ্যা করা যেতে পারে। |
+| `/tools/remove-bg.html` | Background Remover | Browser WASM ও consent-সাপেক্ষ server inference; batch/ZIP | Available; local বনাম server path ও বড় image memory/performance-এর trade-off পরিষ্কার রাখা দরকার। |
+| `/tools/resize.html` | Image Resizer | Percentage/width/height/exact sizing, high/medium/low resampling quality, aspect controls, batch/history | Available; অতিবৃহৎ output-এর memory প্রভাব physical device-এ মাপা বাকি। |
+| `/tools/rotate.html` | Rotate / Flip | Rotation/flip, browser processing, batch/history | Available; EXIF orientation-যুক্ত mobile photo-তে end-to-end behavior পুনরায় যাচাই করা উচিত। |
+| `/tools/text-overlay.html` | Text Overlay | Text/font/color/position controls, batch/history | Available; touch placement, wrapping ও mobile ergonomics উন্নত করা যায়। |
+| `/tools/upscale.html` | Image Upscaler | Server-side ESPCN 4× inference; batch/ZIP | Available; upscale নতুন দৃশ্যমান detail নিশ্চিতভাবে উদ্ধার করে না; server processing ও consent বোঝাতে হবে। |
 
-### পেজ নয় এমন রুট
+## ২. পেজ নয়, কিন্তু সাইটের কার্যকরী অংশ
 
-| রুট | কাজ | অবস্থা |
-|------|-----|--------|
-| `GET /api/health`, `GET /api/tools` | হেলথ + রেজিস্ট্রি (১৪ টুল) | ✅ কাজ করে |
-| `POST /api/infer/remove-bg` (+ `/batch`, `/upscale`, `/fetch-image`, plugins) | ইনফারেন্স API | ✅; `face-blur` → 501 (সঠিক) |
-| `GET /v1/isnet-small.onnx`, `/v1/espcn_x4.onnx` | মডেল (sha256-verified) | ✅ |
-| `/robots.txt` | ক্রল নীতি | ✅; `PUBLIC_ORIGIN` থাকলে sitemap link যোগ করে |
-| `/sitemap.xml` | সাইটম্যাপ | ⚠️ `PUBLIC_ORIGIN` ছাড়া 503 (নকশা অনুযায়ী); সেট করলে ১৫টি URL সঠিক |
-| `/manifest.webmanifest`, `/icon.svg`, `/sw.js` | PWA | ✅; SW shell-এ কোনো ডুপ্লিকেট নেই |
-| `/css/*`, `/js/*`, `/vendor/*` | স্ট্যাটিক | ✅ |
-| অচেনা পাথ | 404 | ⚠️ কাজ করে কিন্তু অস্টাইলড খালি HTML (সাইট চ্রোম/ভাষা নেই) |
+| অংশ | বর্তমান অবস্থা | করণীয়/সতর্কতা |
+|---|---|---|
+| Shared UI ও localization | Shared UI, English/Bengali strings ও roadmap locale data আছে | নতুন/পরিবর্তিত text দুই locale-এ পূর্ণ; dynamic status/toast-ও অন্তর্ভুক্ত—এটি CI-তে বজায় রাখা। |
+| Batch/history/result UI | একাধিক tool-এ batch; কিছু tool-এ undo/redo/history ও shared result controls | সব tool-এ parity ধরে নেওয়া যাবে না; tool-ভিত্তিক tests-এ বাস্তব coverage নথিভুক্ত করা। |
+| PWA/service worker | Manifest, service worker, offline shell/cache | Versioned cache, failed response caching ও offline recovery regression tests বজায় রাখা। |
+| API routes | `/api/health`, `/api/tools`, `/api/infer/remove-bg`, `/api/infer/remove-bg/batch`, `/api/infer/upscale`, `/api/infer/face-blur`, `/api/fetch-image`, plugin routes | API response/status ও privacy/consent tests বজায় রাখা; OpenAPI/API reference অনুপস্থিত। Face-blur route validation prototype—public feature নয়। |
+| Model/static routes | `/v1/isnet-small.onnx`, `/v1/espcn_x4.onnx`, static assets, `/robots.txt`, `/sitemap.xml` | `PUBLIC_ORIGIN` deploy-এ configure/verify করা; sitemap origin request Host থেকে অনুমান করা হয় না। |
+| Unknown routes | Unknown page-এর জন্য styled 404; unknown API route-এর JSON error handling | পুরোনো “unstyled 404” বা “face-blur 501” status-কে বর্তমান বলে পুনরাবৃত্তি নয়; exact behavior runtime tests দিয়ে যাচাই করতে হবে। |
+| Privacy/security | Remove BG-তে server consent flow; converter/PDF local-only; Face Blur planned; Account/backup disabled | Processing location স্পষ্টভাবে জানাতে হবে। Account/backup independent security sign-off ছাড়া চালু নয়। |
+| Content pages | Bilingual Privacy, FAQ, About ও API docs page আছে | Deployment-operator-specific retention/contact notice আলাদাভাবে পূরণ করা; API schema server contract-এর সঙ্গে sync রাখা। |
+| Testing | Registry, page boot, Node regression ও browser test scripts আছে | Test pass live deployment, all browser compatibility বা independent audit-এর বিকল্প নয়। |
 
----
+## ৩. দুই-ফেজ পরিকল্পনা
 
-## ২. বর্তমান অবস্থার স্ক্যান ফলাফল (আজ সত্যিকারে চালানো)
+### ফেজ ১ — ভুল/অসম্পূর্ণতা ঠিক করা
 
-| যাচাই | ফলাফল |
-|-------|--------|
-| `node scripts/check-registry.mjs` | ✅ PASS |
-| `npm test` (৪১টি রিগ্রেশন টেস্ট, Node 22) | ✅ 41/41 PASS |
-| `check-pages.mjs` (১৬ পেইজের jsdom বুট) | ✅ PASS — কোনো console error নেই |
-| `npm run test:browser` (আসল Chromium: axe, pixel, offline, ONNX, batch, upscale, ID photo) | ✅ সব ১১টি স্যুট PASS |
-| ১৬ পেইজ + robots/manifest/icon/SW HTTP status | ✅ সব 200 |
-| সিকিউরিটি হেডার (COOP/COEP, CSP, nosniff, Referrer-Policy, Permissions-Policy) | ✅ উপস্থিত |
-| `/api/health`, `/api/tools` (১৪ টুল), face-blur 501, অচেনা API 404 | ✅ সঠিক |
-| `PUBLIC_ORIGIN` দিয়ে sitemap + robots | ✅ সঠিক ডোমেইনে তৈরি (পরীক্ষিত) |
-| GitHub CI (main) | ✅ সবুজ (২ দিন আগে) |
-| খোলা PR #13 (`arena/244203d9`) | ⚠️ browser job fail (সেই শাখার WIP — আমাদের শাখা নয়) |
-| খোলা PR #10 (`arena/94f398ef`) | ⚠️ ১১ ডিসেম্বর থেকে খোলা (সম্ভাব্য পুরনো) |
+**লক্ষ্য:** বর্তমান কাজ ও সীমা সঠিকভাবে জানানো, privacy ও compatibility ঝুঁকি কমানো এবং যাচাইযোগ্য quality gate বজায় রাখা।
 
-**সারকথা:** আগের অডিটের (২০২৬-১১/১২) সব P0/P1 বাগ সংশোধিত ও টেস্ট-প্রমাণিত। অ্যাকাউন্ট/ব্যাকআপ নিরাপদে বন্ধ, face-blur স্পষ্টভাবে planned, plugin-লেখা admin-key দিয়ে বন্ধ। বর্তমানে কোনো P0/P1 বাগ নেই — যা আছে তা মূলত ভাষা/i18n, SEO ও রক্ষণাবেক্ষণ-স্তরের (P2–P4)।
+- ✅ **Audit ও repository metadata sync:** ২২ page/১৫ tool/API inventory অনুযায়ী; package description আপডেট। পুরোনো audit historical হিসেবেই রাখা।
+- ✅ **Privacy ও processing explanation:** `/privacy.html` দ্বিভাষিক; প্রতিটি page-এর footer থেকে link; local/server processing, consent, browser storage, logs, planned Face Blur ও disabled account/backup ব্যাখ্যা।
+- ✅ **Tool claims:** ID Photo-র official compliance disclaimer বজায়; Metadata reader/removal পার্থক্য স্পষ্ট; Convert-এর local workflow ও Upscale/server behavior নথিভুক্ত।
+- ✅ **Localization/content audit:** Privacy copy EN/BN; locale completeness, shell fallback ও bilingual roadmap CI checks-এ অন্তর্ভুক্ত।
+- ✅ **Repository/deploy checklist:** `docs/DEPLOYMENT-QA-BN.md`-এ `PUBLIC_ORIGIN`, robots/sitemap, headers, HTTPS, limits, PWA ও operator privacy notice-এর test points। Shell cache version bump করে Privacy page precache।
+- ✅ **Manual QA procedure:** একই checklist-এ mobile/touch, keyboard, screen reader, Firefox/Safari, local-vs-server network behavior-র record template।
 
----
+**স্থানীয় exit gates:** `npm run check`, `npm run check:shell`, `npm test`, `npm run check:pages` এবং `npm run test:browser` pass; ২২ page boot; Face Blur/account disabled অবস্থায় থাকা।
+**বাস্তব release gate:** production deployment-specific checklist ও বাস্তব physical-device/browser/screen-reader QA এই workspace থেকে সম্পন্ন হয়েছে বলা যাবে না; deployment owner-কে `docs/DEPLOYMENT-QA-BN.md` পূরণ করতে হবে। তাই repository Phase 1 complete; production sign-off pending.
 
-## ৩. পাওয়া সমস্যা ও প্রস্তাবিত পরিবর্তন — সাইড-বাই-সাইড
+### ফেজ ২ — উন্নত/নতুন সক্ষমতা
 
-| # | অগ্রাধিকার | সমস্যা (প্রমাণসহ) | বর্তমান অবস্থা | কী পরিবর্তন করা হবে |
-|---|-----------|--------------------|-----------------|----------------------|
-| ১ | P2 | **বাংলায় অনুবাদ ঘাটতি** — ব্যবহৃত ৫টি কী-তে BN অনুবাদ নেই: `cc.batch.title/runAll/zip`, `status.idle`, `status.error` | কম্প্রেসের ব্যাচ প্যানেল + **সব এডিটরের স্ট্যাটাস লাইন** বাংলা মোডেও ইংরেজি দেখায় ("Ready.", "Batch queue", "Run all") | BN dict-এ ৫টি কী যোগ + নিচের #৬ গেট দিয়ে ভবিষ্যতে রোধ |
-| ২ | P2 | **বাংলা টাইপো** — i18n.js-এ "টেক্সত"×৪ (`to.applying` ইউজার-দৃশ্যমান), "নিখিল মাত্রা", "মোড়ে"; tools.json crop-এর বাম হিন্ট "**বন** ডান প্রান্ত (%)" | ভুল বানান বাংলা UI-তে দৃশ্যমান | "টেক্সট", "নির্দিষ্ট মাত্রা", "মোডে", "বাম প্রান্ত (%)" — সব সংশোধন + নতুন টাইপো-স্ক্যান টেস্ট |
-| ৩ | P2 | **২২টি hardcoded ইংরেজি toast** (১৩টি JS ফাইল) — যেমন "Image encoding failed", "Failed to load tool" | বাংলা মোডেও ইংরেজি এরর বার্তা | i18n key-এ রূপান্তর + `check-registry`-তে নতুন invariant |
-| ৪ | P2 | **CI গেটের ফাঁক** — `check-registry` শুধু দেখে কী-টি i18n.js-র **কোথাও** আছে; প্রতি-লোকেল (EN/BN প্রত্যেকে) আছে কিনা দেখে না; `notifyStatus(`/`toast(` স্ক্যান করে না | #১ ও #৩ ধরার পরেও CI সবুজ থাকত | per-locale যাচাই + `notifyStatus`/`toast` স্ক্যান যোগ (ফলে #১–#৩ ধরার নিশ্চয়তা) |
-| ৫ | P3 | EN dict-এ বাংলা টেক্সট: `telemetry.title` = 'পারফরম্যান্স টেলিমেট্রি' (এটি কাজে অব্যবহৃত dead key) | ভুল লোকেল স্ট্রিং | সংশোধন বা মুছে ফেলা (#৮-এর সঙ্গে) |
-| ৬ | P3 | **~১৮০টি অব্যবহৃত i18n key** (স্কিমা-ড্রিভেন UI-তে যাদের স্থান নেই — `gs.*`, `rs.*`, `cr.*` ইত্যাদি) | i18n.js ১০০০+ লাইনের বোঝা; ভুল ধারণা তৈরি করে | পরিষ্কার + per-locale JSON-এ ভাগ (#৬২) — ফলে নতুন key যোগ করাও সহজ |
-| ৭ | P3 | `index.html`-এ og/twitter ট্যাগ **নেই**, `<title>` শুধু "Tools AI"; বাকি ১৫ পেইজে og আছে | শেয়ার/SEO অসম্পূর্ণ | বর্ণনামূলক title + og/twitter যোগ (রেজিস্ট্রি থেকে তৈরি, বাকি পেজের মতো) |
-| ৮ | P3 | `roadmap.html`-এর ৪৪টি আইটেম শুধু ইংরেজি (১২টি `data-i18n` কী) | বাংলা ব্যবহারকারী ইংরেজি রোডম্যাপ পড়েন | আইটেমগুলোতে কী/সোর্স-ভিত্তিক অনুবাদ বা কমপক্ষে গুরুত্বপূর্ণ অংশে বাংলা |
-| ৯ | P3 | `config/tools.json`-এর `models`-এ শুধু `isnet-small`; টুলগুলো `espcn-x4`/`yunet` রেফার করে যা শুধু `v1/manifest.json`-এ — **দ্বৈত উৎস**; `yunet.onnx` ফাইল নেই (স্বীকৃত) | `/api/tools` consumer মডেল রেফারেন্স সমাধান করতে পারে না; দুই ফাইল মিলিয়ে রাখা যায় | এক উৎসে আনা বা চেকার দিয়ে দুই ফাইলের মিল নিশ্চিত করা |
-| ১০ | P2 (deploy) | `PUBLIC_ORIGIN` ছাড়া `/sitemap.xml` → 503 ও robots-এ sitemap link নেই | কোড সঠিক, কিন্তু deploy চেকলিস্টে না থাকলে SEO মিস | deploy docs/checklist-এ বাধ্যতামূলক ধাপ; (কোনো কোড পরিবর্তন নয়) |
-| ১১ | P4 | 404 পেজ অস্টাইলড খালি HTML | দৃশ্যে অপেশাদার | সাইট শেলসহ styled, i18n 404 পেজ |
-| ১২ | P4 | ডকুমেন্ট ও পুরনো প্ল্যান হালনাগাদ নয় — IMPROVEMENTS #৫০ (border pixel test) আসলে ship হয়ে গেছে; রোডম্যাপে CI-র বর্ণনা অসম্পূর্ণ; PR #১০ পুরনো | ভুল ধারণা | ডক-সিঙ্ক + PR #১০ নিয়ে সিদ্ধান্ত (merge/close) |
-| ১৩ | P3 | PR #১৩-এর browser CI fail — সেই শাখার কাজ (face-blur/EXIF) অসম্পূর্ণ ছাড়া merge করা যাবে না | main সবুজ, PR #১৩ লাল | ওই PR-এর ব্যর্থতার কারণ সংশোধন করা (আমাদের কাজের অংশ নয়, তবে নজর রাখব) |
+**লক্ষ্য:** Phase 1-এর verified foundation-এর ওপর ছোট, পরীক্ষাযোগ্য উন্নয়ন করা।
 
----
+1. **Dashboard onboarding — সম্পন্ন:** পাঁচটি task shortcut, local/server processing label, responsive bilingual copy এবং AI/portrait, editing, conversion ও metadata category filter। Search/favorites-এর সঙ্গে filter behavior browser-tested।
+2. **Editor experience — সম্পন্ন local scope:** interactive crop/pointer workflow, keyboard controls, before/after preview এবং supported editor settings-এর bounded undo/redo; resize interpolation quality option, single/batch output parity এবং 320px Chromium mobile-touch emulation test। এটি বাস্তব phone/tablet touch QA বা সব editor-এ identical history guarantee নয়; physical-device QA বাকি।
+3. **Targeted tool enhancements — সম্পন্ন:** JPEG/WebP target-size best-effort workflow (সীমাবদ্ধ quality search, failure notice, batch warning); Resize resampling-quality; ID Photo-তে US/international/India/visa dimension presets ও compliance disclaimer; Convert-এ PNG/JPEG/WebP/AVIF/PDF guidance, browser encoder support অনুযায়ী error handling।
+4. **Performance work — পরিমাপযোগ্য local subset সম্পন্ন:** optional `npm run benchmark:editor` 12.58 MP input-এ browser decode/draw/encode ও sampled Chromium-process-tree RSS রিপোর্ট করে; existing image/PDF ceilings, sequential bitmap decoding, lazy PDF.js/ONNX loads, gzip ও WASM fallback বজায়। Sandbox samples release notes-এ আছে; RSS প্রতি 100 ms-এ মাপা, app server বাদ, সংক্ষিপ্ত peak miss হতে পারে—বাস্তব ডিভাইসে দীর্ঘমেয়াদি profiling deployment/physical QA-তে বাকি। WebGPU enable করা হয়নি—integrity-pinned provider/runtime, representative benchmark ও tested fallback path নেই; unverified acceleration ইচ্ছাকৃতভাবে বাদ।
+5. **Help/documentation — সম্পন্ন:** bilingual FAQ/About, privacy guide এবং OpenAPI 3.1 API reference; sitemap, service-worker shell, i18n, page-boot, accessibility, API spec checks-এ অন্তর্ভুক্ত। `docs/PHASE-2-RELEASE-NOTES-BN.md`-এ bilingual release summary ও measured scope আছে।
+6. **Face / Plate Blur — release gate অক্ষত:** approved model provenance/license, representative regional benchmark, measured false-negative/false-positive thresholds, independent privacy review এবং user warning/review process পূর্ণ নয়; UI planned/disabled, endpoint deprecated validation-only।
+7. **Account/backup — disabled:** আলাদা security design ও independent sign-off ছাড়া সক্রিয় নয়।
 
-## ৪. আরও কী কী ভালো হতে পারে — সাইড-বাই-সাইড
+**ফেজ ২ local acceptance:** registry/i18n, shell, page-boot, OpenAPI schema, 51 unit/integration checks, real Chromium functional/accessibility/offline suite, optional measured editor benchmark, syntax sweep ও clean diff check পাস করতে হবে। এটি production deployment, physical-device, Firefox/Safari, screen-reader, independent security বা দীর্ঘমেয়াদি peak-RSS QA sign-off নয়। Gated features তাদের অনুমোদিত সীমায় অপরিবর্তিত থাকবে।
 
-| # | বিষয় | এখন যা আছে | কী যোগ/পরিবর্তন হলে ভালো হবে |
-|---|-------|-------------|-------------------------------|
-| ১ | **Face / Plate Blur** | planned; run বোতাম ও কন্ট্রোল নিষ্ক্রিয়; endpoint 501; `yunet.onnx` নেই; ডিটেক্টর নেই | পূর্ণ ইমপ্লিমেন্ট: ডিটেক্টর + লাইসেন্স + টেস্ট ডেটাসেট + privacy review → তারপর `available` (#৪৮) |
-| ২ | **নতুন টুল: Convert/PDF** | PNG↔JPEG↔WebP শুধু প্রতিটি টুলের ভেতরে; AVIF/PDF নেই | আলাদা "Convert" টুল (format ↔) ও PDF↔image — সবচেয়ে বেশি চাহিদার (#৪৯) |
-| ৩ | **কোড ডুপ্লিকেশন** | ১২টি পেজে `toast/setStatus/setProgress/formatBytes/download/loadFile` কপি-পেস্ট (~১৩ KB); header/dropzone/footer markup পুনরাবৃত্ত | একটি `ui.js` + একটি শেয়ারড tool-shell — এক জায়গায় ফিক্স = সব পেজে (#৫৩, #৫৪) |
-| ৪ | **Batch** | ১১/১৪ টুলে batch আছে; `id-photo`, `upscale`-এ নেই (face-blur planned) | id-photo ও upscale-এ batch যোগ (#৫৯) |
-| ৫ | **ছবি উল্টে আসা** | EXIF auto-orient নেই — ফোনের ছবি ঘুরে থাকতে পারে | `createImageBitmap(..., {imageOrientation:'from-image'})` (#৫২) — PR #১৩ চেষ্টা করছে, সেটির ফল দেখব |
-| ৬ | **এডিটর অভিজ্ঞতা** | আলাদা পেজ-পার-টুল; ক্রপ স্লাইডার-ভিত্তিক (ড্র্যাগ নেই); undo/redo নেই; সব টুলে before/after নেই | ইন্টারঅ্যাক্টিভ ড্র্যাগ ক্রপ, undo/redo, সর্বজনীন before/after slider (#৮ পর্যালোচনা) |
-| ৭ | **গতি** | gzip/ETag আছে; JS বা মডেল lazy-load নেই | pre-compressed অ্যাসেট + per-tool module lazy-load (~৪০% ছোট JS, #৫৫); WebGPU fallback (#৫৬) |
-| ৮ | **নিরাপত্তা পাতা** | privacy/FAQ/About পেজ নেই (`nav.about` key আছে কিন্তু পেজ নেই) | Privacy notice (কোথায় ছবি যায়), FAQ, About পেজ — আস্থা বাড়ায় |
-| ৯ | **API ডকুমেন্টেশন** | README-এ হাতে-লেখা টেবিল | `/api/docs` + OpenAPI ফাইল (auto-generated, #৬৩); `/api/metrics` (#৬৪) |
-| ১০ | **Accessibility** | axe automated pass (৩২০px, light/dark); skip-link/ARIA আছে | WCAG 2.2 AA স্বাধীন অডিট + screen-reader টেস্ট (#২৬) — axe pass মানে compliance নয় |
-| ১১ | **লোডিং/এরর** | একটিমাত্র toast; "Failed to load tool" আগে অদৃশ্য ছিল | প্রতি পেজে skeleton/loading state + স্পষ্ট error boundary (#৬১) |
-| ১২ | **অ্যাকাউন্ট/সিঙ্ক** | নিরাপদে বন্ধ (crypto সমস্যার জন্য); সাধারণ JSON export অ্যানক্রিপ্টেড | নিরাপদ crypto নকশা + স্বাধীন review-এর পর পুনরায় চালু (#২৩) — তার আগে নয় |
-| ১৩ | **সাম্প্রতিক ফাইল/ইউজার লুপ** | প্রতিবার নতুন আপলোড | ড্যাশবোর্ডে "recent files" থাম্বনেইল + একাধিক ফাইল → এক ZIP (#৬০) |
+## ৪. তথ্যের উৎস ও সীমাবদ্ধতা
 
----
-
-## ৫. সম্পূর্ণ প্ল্যান — মাত্র ৩টি ফেজ
-
-> নিয়ম: এক ফেজ শেষ → যাচাই → আপনার অনুমতি → পরবর্তী ফেজ। কোনো ফেজের কাজ শুরু হবে না অনুমতি ছাড়া।
-
-### 🟦 ফেজ ১ — সংশোধন ও সত্যতা (ঠিক করা, কাঠামো অপরিবর্তিত) — ✅ সম্পন্ন (২০২৬-১২-১৭)
-*লক্ষ্য: বাংলা UI-র সব দৃশ্যমান ত্রুটি দূর + ভবিষ্যতে আর না ফেরার CI গেট। ঝুঁকিহীন, ছোট পরিবর্তন।*
-
-| কাজ | ডিটেইল | শেষ হলে যা যাচাই হবে |
-|-----|---------|------------------------|
-| ১.১ BN অনুবাদ ঘাটতি (#১) | `cc.batch.title/runAll/zip`, `status.idle`, `status.error` — BN dict-এ যোগ | বাংলা মোডে কম্প্রেস ব্যাচ প্যানেল ও স্ট্যাটাস লাইন বাংলায় |
-| ১.২ বাংলা টাইপো (#২) | "টেক্সত"→"টেক্সট" (৪ জায়গা), "নিখিল মাত্রা"→"নির্দিষ্ট মাত্রা", "মোড়ে"→"মোডে", tools.json "বন ডান প্রান্ত"→"বাম প্রান্ত" | টাইপো-স্ক্যান grep + রেজিস্ট্রি চেক |
-| ১.৩ Hardcoded toast (#৩) | ২২টি ইংরেজি এরর বার্তা i18n key-এ + BN অনুবাদ | বাংলা মোডে এরর টোস্ট বাংলায় |
-| ১.৪ CI গেট শক্তিশালী (#৪) | `check-registry`: per-locale যাচাই + `notifyStatus`/`toast` স্ক্যান + নতুন key-গুলো দুই লোকেলে বাধ্যতামূলক | ইচ্ছাকৃতভাবে একটি BN key মুছে CI লাল হয় (নিশ্চয়তা) |
-| ১.৫ EN dict ত্রুটি (#৫) | `telemetry.title` বাংলা টেক্সট সংশোধন/অপসারণ | per-locale চেক পাস |
-| ১.৬ SEO og/twitter (#৭) | `index.html`-এ বর্ণনামূলক title + og/twitter ট্যাগ (বাকি পেজের ধাঁচে) | সোর্স যাচাই + শেয়ার প্রিভিউ |
-| ১.৭ ডক-সিঙ্ক (#১২) | IMPROVEMENTS/রোডম্যাপে পুরনো এন্ট্রি হালনাগাদ; PR #১০ নিয়ে সিদ্ধান্ত | ডক পড়লে বর্তমান অবস্থা মেলে |
-
-**ফেজ ১ শর্ত:** `check-registry` (নতুন গেটসহ), `npm test`, `check:pages`, `test:browser` — চারটেই পাস + বাংলা মোডে হাতে-করে দৃশ্যমান যাচাই।
-
-### 🟨 ফেজ ২ — মান, গঠন ও দৈনন্দিন অভিজ্ঞতা (dedup + UX polish)
-*লক্ষ্য: একই বাগ আর ১২ জায়গায় না করতে হোক; বাংলা/গতি/অ্যাক্সেসিবিলিটি চরম পর্যায়ে।*
-
-| কাজ | ডিটেইল | শেষ হলে যা যাচাই হবে |
-|-----|---------|------------------------|
-| ২.১ i18n পুনর্গঠন (#৬) ✅ | per-locale module, মৃত key অপসারণ, নতুন dead-key/indirect-use gate এবং bilingual data-driven roadmap | EN/BN-এ বর্তমানে ৩১৭টি সমান key; ৫৩টি roadmap item দুই locale-এ |
-| ২.২ Shared `ui.js` (#৩) ✅ | ১১ editor-এ `toast/setStatus/setProgress/formatBytes/sweepI18n/bootChrome` shared; `download/loadFile` per-tool রাখা | ৪১ regression + পূর্ণ Chromium suite পাস; common helpers-এর duplicate অপসারিত |
-| ২.৩ Shell consistency (#৩) ✅ | ১৭ পেজে shared landmark/nav/footer ও static English fallback checker; কিছু বাস্তব drift সংশোধন। এক template-এ পেজ একীভূত করা আলাদা backlog | CI checker, ১৭-পেজ boot ও Chromium/axe suite পাস |
-| ২.৪ Batch: id-photo, upscale (#৪) ✅ | shared batch module, multi-select, per-file status, consent-protected sequential inference, ZIP | দুটো tool-এই Chromium batch/ZIP test পাস |
-| ২.৫ Loading/error states (#১১) ✅ | settings/card skeleton ও localized runtime error boundary | skeleton completion + synthetic uncaught error alert browser test পাস |
-| ২.৬ styled 404 (#১১ তালিকার #১১) ✅ | bilingual branded page; server missing static routes-এ 404 status বজায় | HTTP/HEAD 404, API JSON semantics, page boot ও axe যাচাই |
-| ২.৭ গতি (#৭) ✅ (সীমিত) | বিদ্যমান on-demand gzip-এ `.mjs` যোগ; lazy-loaded ORT bundle যাচাই। Precompressed assets/lazy-load redesign বা ৪০% সাশ্রয়ের দাবি নয় | HTTP gzip header/ratio test + সব suite পাস |
-| ২.৮ ডক/PR পরিষ্কার (#১২, #১৩) ✅ (রিপোর্টসহ) | PR #১৩ ইতিমধ্যে merged; run 49915064023-এর browser check failed, rerun GitHub-এ blocked (“workflow file may be broken”). বর্তমান branch-এর local Chromium suite পাস; remote ওই run সবুজ বলে দাবি নয় | docs/backlog সিঙ্ক; বর্তমান branch-এ commit/push/CI watch বাকি |
-| ২.৯ Roadmap EN/BN ✅ | ৫৩টি item-সহ সমগঠন locale data, dynamic rendering এবং structure/script gate | ইংরেজি/বাংলা toggle-এ item count ৫৩, axe শূন্য |
-
-**ফেজ ২ শর্ত:** সব টেস্ট স্যুট পাস; axe violation শূন্য থাকে; ডুপ্লিকেট কোডের পরিমাণ মাপা যায় (আগে/পরে); বাংলা ও ইংরেজি দুই মোডে হাতে-করে QA।
-
-### 🟩 ফেজ ৩ — নতুন ফিচার ও উন্নয়ন (প্রয়োজন অনুযায়ী অগ্রাধিকার ক্রমে)
-*লক্ষ্য: প্রোডাক্টের ঘাটতি ফিচার পূরণ — প্রতিটি আলাদা অনুমতি ও যাচাইসহ।*
-
-| কাজ | ডিটেইল | শেষ হলে যা যাচাই হবে |
-|-----|---------|------------------------|
-| ৩.১ Face/Plate Blur (#১) | **Blocked / planned:** ডিটেক্টর মডেল, লাইসেন্স, বাস্তব test dataset ও privacy review দরকার; tool `available` করা যাবে না | Gate পূরণ না হওয়া পর্যন্ত upload disabled, endpoint 501; accuracy দাবি নেই |
-| ৩.২ Convert/PDF টুল (#২) ✅ | PNG/JPEG/WebP, PDF↔image browser-এ; AVIF native canvas encoder থাকলে | Browser pixel/round-trip/ZIP test, network spy-তে API upload নেই |
-| ৩.৩ ইন্টারঅ্যাক্টিভ এডিটর (#৬) ◐ | Crop drag/keyboard + Undo/Redo; ৮টি schema editor-এ settings Undo/Redo; specialized editor coverage অসম্পূর্ণ | Chromium keyboard/pixel/history test; পূর্ণ all-tool parity এখনও বাকি |
-| ৩.৪ Privacy/FAQ/About পেজ (#৮) | ছবি কোথায় যায়, কী সংরক্ষিত হয় — স্পষ্ট লেখা | পেজগুলো sitemap-এ, i18n সম্পূর্ণ |
-| ৩.৫ WebGPU + পারফরম্যান্স (#৭) | WebGPU EP (fallback WASM), model streaming | বেঞ্চমার্ক + fallback টেস্ট |
-| ৩.৬ API docs/metrics (#৯) | OpenAPI + `/api/docs` + `/api/metrics` | ডক রুট কাজ করে, লগে গোপনীয়তা-নিরাপদ |
-| ৩.৭ অ্যাকাউন্ট পুনর্গঠন (#১২) | **Blocked / disabled:** নিরাপদ crypto redesign-এর পর independent review দরকার | স্বতন্ত্র security sign-off ছাড়া চালু হবে না |
-
-**ফেজ ৩ শর্ত:** প্রতিটি ফিচার আলাদা PR + নিজস্ব টেস্ট; বিদ্যমান সব স্যুট অক্ষত থাকে; নতুন দাবি (যেমন "সব ছবি ডিভাইস ছাড়ে না") যাচাইযোগ্য হলেই তবে প্রকাশিত।
-
----
-
-## ৬. পরবর্তী ধাপ
-
-1. ~~এই তালিকা দেখুন~~ → **ফেজ ১ সম্পন্ন** (২০২৬-১২-১৭): সব সংশোধন + CI গেট + PR #১০ বন্ধ।
-2. **ফেজ ২ সম্পন্ন ও যাচাইকৃত:** commit `cc9d6d6` push হয়েছে; remote CI run `50075959653` ৫/৫ success। Phase 3-এর বর্তমান PR scope হলো validated ৩.২ এবং ৩.৩-এর safe subset; ৩.১/৩.৭ gated, ৩.৪–৩.৬ বাকি।
-
-*সীমাবদ্ধতা: এই স্ক্যান কোড + চালানো টেস্ট-ভিত্তিক। বাস্তব ফোন/Firefox/Safari, screen reader ও স্বাধীন নিরাপত্তা অডিট এখনও আলাদা কাজ।*
+প্রাথমিক উৎস: `config/tools.json`, `public/*.html`, `public/tools/*.html`, `public/js/`, `server.js`, `scripts/`, `tests/`, `docs/PRIVACY-MODEL-VALIDATION.md`, `docs/FACE-BLUR-VALIDATION.md`। Registry status-কে tool availability-র উৎস ধরা হয়েছে; route থাকা মানেই public feature available—এমন নয়। Live production host বা বাস্তব user device এই audit-এ পরীক্ষা করা হয়নি।

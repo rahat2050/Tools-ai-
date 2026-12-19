@@ -99,6 +99,30 @@ function extFor(format) {
   return format === 'webp' ? 'webp' : format === 'jpeg' ? 'jpg' : 'png';
 }
 
+function encodeCanvas(canvas, mime, quality) {
+  return new Promise((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error(t('err.encode'))), mime, quality));
+}
+
+async function encodeWithSizeTarget(canvas, mime, quality, targetKB, onProgress = () => {}) {
+  const targetBytes = Number(targetKB) * 1024;
+  if (!Number.isFinite(targetBytes) || targetBytes <= 0) return { blob: await encodeCanvas(canvas, mime, quality), reached: true, quality: Math.round(quality * 100) };
+  let blob = await encodeCanvas(canvas, mime, quality);
+  if (blob.size <= targetBytes) return { blob, reached: true, quality: Math.round(quality * 100) };
+
+  const minQuality = 0.1;
+  let lowBlob = await encodeCanvas(canvas, mime, minQuality);
+  if (lowBlob.size > targetBytes) return { blob: lowBlob, reached: false, quality: 10 };
+  let best = lowBlob;
+  let low = minQuality, high = quality;
+  for (let attempt = 0; attempt < 6; attempt++) {
+    onProgress(65 + Math.round((attempt / 6) * 25));
+    const mid = (low + high) / 2;
+    const candidate = await encodeCanvas(canvas, mime, mid);
+    if (candidate.size <= targetBytes) { best = candidate; low = mid; }
+    else high = mid;
+  }
+  return { blob: best, reached: true, quality: Math.round(low * 100) };
+}
 
 /* ---------------------------------------------------------- compress (client-side canvas) */
 async function compressRender() {
@@ -140,24 +164,27 @@ async function compressRender() {
     const mime = s.format === 'webp' ? 'image/webp' : 'image/jpeg';
     const quality = s.quality / 100;
 
-    cv.toBlob((blob) => {
-      if (renderId !== state.renderId) return;
-      if (!blob) { setStatus('status.error'); toast(t('err.encode'), 'err'); return; }
-      if (state.outUrl) URL.revokeObjectURL(state.outUrl);
-      state.outBlob = blob;
-      state.outUrl = URL.createObjectURL(blob);
-      $('#resultImg').src = state.outUrl;
-      document.getElementById('resultSize').textContent = formatBytes(blob.size);
-      document.getElementById('viewResult').classList.remove('hidden');
-      document.getElementById('downloadBtn').classList.remove('hidden');
+    const target = await encodeWithSizeTarget(cv, mime, quality, s.targetKB, setProgress);
+    if (renderId !== state.renderId) return;
+    const blob = target.blob;
+    if (state.outUrl) URL.revokeObjectURL(state.outUrl);
+    state.outBlob = blob;
+    state.outUrl = URL.createObjectURL(blob);
+    $('#resultImg').src = state.outUrl;
+    document.getElementById('resultSize').textContent = formatBytes(blob.size);
+    document.getElementById('viewResult').classList.remove('hidden');
+    document.getElementById('downloadBtn').classList.remove('hidden');
 
-      const saving = ((state.origFile.size - blob.size) / state.origFile.size * 100);
-      { const _sl = document.getElementById('savingLabel'); if (_sl) _sl.textContent = t('cc.saving', { pct: Math.round(saving) }); }
+    const saving = ((state.origFile.size - blob.size) / state.origFile.size * 100);
+    { const _sl = document.getElementById('savingLabel'); if (_sl) _sl.textContent = t('cc.saving', { pct: Math.round(saving) }); }
 
-      const ms = Math.round(performance.now() - t0);
-      setStatus('cc.done', { ms });
-      setProgress(100);
-    }, mime, quality);
+    const ms = Math.round(performance.now() - t0);
+    if (Number(s.targetKB) > 0) {
+      setStatus(target.reached ? 'cc.targetReached' : 'cc.targetMissed', {
+        target: s.targetKB, size: (blob.size / 1024).toFixed(0), quality: target.quality,
+      });
+    } else setStatus('cc.done', { ms });
+    setProgress(100);
 
   } catch (err) {
     console.error(err);
@@ -195,16 +222,16 @@ async function processBatchItem(item, onProgress) {
   const mime = s.format === 'webp' ? 'image/webp' : 'image/jpeg';
   const quality = s.quality / 100;
 
-  return new Promise((resolve) => {
-    cv.toBlob((blob) => {
-      const blobUrl = URL.createObjectURL(blob);
-      const ext = s.format === 'webp' ? 'webp' : 'jpg';
-      resolve({
-        blobUrl,
-        downloadName: item.name.replace(/\.[a-z]+$/i, '') + '-compressed.' + ext,
-      });
-    }, mime, quality);
-  });
+  const target = await encodeWithSizeTarget(cv, mime, quality, s.targetKB, onProgress);
+  const blobUrl = URL.createObjectURL(target.blob);
+  const ext = s.format === 'webp' ? 'webp' : 'jpg';
+  return {
+    blobUrl,
+    downloadName: item.name.replace(/\.[a-z]+$/i, '') + '-compressed.' + ext,
+    warning: Number(s.targetKB) > 0 && !target.reached
+      ? t('cc.targetBatchMissed', { target: s.targetKB, size: (target.blob.size / 1024).toFixed(0) })
+      : null,
+  };
 }
 
 /* ---------------------------------------------------------- download */
