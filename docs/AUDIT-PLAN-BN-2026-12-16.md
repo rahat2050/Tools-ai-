@@ -46,7 +46,7 @@
 | `/tools/resize.html` | Image Resizer | Percentage/width/height/exact sizing, high/medium/low resampling quality, aspect controls, batch/history | Available; অতিবৃহৎ output-এর memory প্রভাব physical device-এ মাপা বাকি। |
 | `/tools/rotate.html` | Rotate / Flip | Rotation/flip, browser processing, batch/history | Available; EXIF orientation-যুক্ত mobile photo-তে end-to-end behavior পুনরায় যাচাই করা উচিত। |
 | `/tools/text-overlay.html` | Text Overlay | Text/font/color/position controls, batch/history | Available; touch placement, wrapping ও mobile ergonomics উন্নত করা যায়। |
-| `/tools/upscale.html` | Image Upscaler | Server-side ESPCN 4× inference; batch/ZIP | Available; upscale নতুন দৃশ্যমান detail নিশ্চিতভাবে উদ্ধার করে না; server processing ও consent বোঝাতে হবে। |
+| `/tools/upscale.html` | Image Upscaler | Server-side ESPCN 2×/4× output; 2× downsamples x4; batch/ZIP | Available; upscale নতুন দৃশ্যমান detail নিশ্চিতভাবে উদ্ধার করে না; server processing ও consent বোঝাতে হবে। |
 
 ## ২. পেজ নয়, কিন্তু সাইটের কার্যকরী অংশ
 

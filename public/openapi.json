@@ -67,8 +67,9 @@
     "/api/infer/upscale": {
       "post": {
         "operationId": "upscaleImage",
-        "summary": "Upscale an image by 4×",
-        "description": "Server-side ESPCN inference. This enlarges pixels; it does not guarantee recovery of real missing detail. The web app requests consent before sending the image.",
+        "summary": "Upscale an image by 2× or 4×",
+        "description": "Server-side ESPCN inference. scale=4 (the default) uses the native x4 model. scale=2 runs that x4 model and bilinearly downsamples its result by 2; it is not a separate native x2 model. This enlarges pixels; it does not guarantee recovery of real missing detail. The web app requests consent before sending the image.",
+        "parameters": [ { "name": "scale", "in": "query", "required": false, "description": "Output factor: 4 for native ESPCN x4, or 2 for downsampled x4 output.", "schema": { "type": "integer", "enum": [2, 4], "default": 4 } } ],
         "requestBody": { "required": true, "content": { "image/png": { "schema": { "type": "string", "format": "binary" } }, "application/json": { "schema": { "$ref": "#/components/schemas/RemoteImageRequest" } } } },
         "responses": { "200": { "description": "Upscaled PNG; output dimensions are in X-Upscale-Width and X-Upscale-Height.", "content": { "image/png": { "schema": { "type": "string", "format": "binary" } } } }, "400": { "$ref": "#/components/responses/Error" }, "413": { "$ref": "#/components/responses/Error" }, "429": { "$ref": "#/components/responses/Error" }, "503": { "$ref": "#/components/responses/Error" } }
       }

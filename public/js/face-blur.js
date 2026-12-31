@@ -1,6 +1,7 @@
 /* Tools AI — Face / Plate Blur tool page */
 import { t, pick, setLang, getLang } from './i18n.js';
 import * as store from './store.js';
+import { mountRocketProgress } from './rocket-progress.js';
 import { renderControls } from './controls.js';
 import { ensureServerConsent } from './server-consent.js';
 
@@ -18,6 +19,7 @@ function sweepI18n() {
   for (const el of document.querySelectorAll('[data-i18n-aria]')) el.setAttribute('aria-label', t(el.dataset.i18nAria));
 }
 function bootChrome() {
+  mountRocketProgress();
   store.loadAll();
   setLang(store.getGlobal('lang') || 'en');
   document.documentElement.dataset.theme = store.getGlobal('theme') === 'dark' ? 'dark' : 'light';

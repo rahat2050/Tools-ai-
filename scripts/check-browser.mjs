@@ -32,6 +32,7 @@ try {
     const response = await page.goto(base + route, { waitUntil: 'networkidle' });
     if (route === '/404.html') assert.equal(response.status(), 200, 'the 404 template is independently reachable for testing');
     if (route.startsWith('/tools/') && await page.locator('#sideControls').count()) assert.equal(await page.locator('#sideControls .skeleton').count(), 0, `${route}: settings skeleton should clear after boot`);
+    if (route.startsWith('/tools/') && await page.locator('#progress').count()) assert.equal(await page.locator('[data-rocket-launch]').count(), 1, `${route}: shared rocket progress should be mounted`);
     if (route === '/tools/face-blur.html') assert.equal(await page.locator('#fileInput').isDisabled(), true, 'face/plate upload stays disabled until both detectors are validated');
     assert.equal(await page.locator('#langBtn').getAttribute('aria-label'), 'Change language', `${route}: language button label`);
     for (const theme of ['light', 'dark']) {
@@ -151,8 +152,52 @@ try {
   });
   const file = { name: 'two-colours.png', mimeType: 'image/png', buffer: Buffer.from(png,'base64') };
 
+  await page.goto(base + '/tools/compress.html', { waitUntil:'networkidle' });
+  await page.locator('#fileInput').setInputFiles(file);
+  await page.waitForSelector('#workspace:not(.hidden)');
+  await page.getByLabel('Format', { exact:true }).selectOption('webp');
+  assert.match(await page.locator('#formatRecText').innerText(), /already using/i);
+  assert.equal(await page.locator('#formatRecApply').isHidden(), true);
+  await page.getByLabel('Format', { exact:true }).selectOption('jpeg');
+  assert.match(await page.locator('#formatRecText').innerText(), /WebP/);
+  assert.equal(await page.locator('#formatRecApply').isVisible(), true);
+  console.log('PASS compressor manual format changes refresh WebP recommendations');
+
   await page.goto(base + '/tools/convert.html', { waitUntil:'networkidle' });
+  await page.locator('[data-rocket-launch]').waitFor({ state: 'attached' });
+  assert.equal(await page.locator('[data-rocket-launch]').isHidden(),true,'rocket stays hidden while the converter is idle');
   assert.match(await page.locator('.format-guidance').innerText(), /WebP and AVIF encoding depend on browser support/);
+  assert.equal(await page.locator('#formatMatrixBody tr').count(),5);
+  assert.equal(await page.locator('#formatMatrixBody td').count(),25);
+  assert.equal(await page.locator('#formatMatrixBody td.active').count(),16);
+  assert.equal(await page.locator('td[data-input="pdf"][data-output="pdf"]').getAttribute('data-status'),'unavailable');
+  await page.locator('#encoderSupport:not(.is-checking)').waitFor();
+  assert.match(await page.locator('#encoderSupport').innerText(),/WebP|AVIF/);
+  if (await page.locator('#encoderSupport').evaluate(el => el.classList.contains('is-warning'))) {
+    assert.match(await page.locator('#encoderSupport').innerText(),/PNG or JPEG/);
+  }
+  const unsupportedEncoderPage = await context.newPage();
+  await unsupportedEncoderPage.addInitScript(() => {
+    const original = HTMLCanvasElement.prototype.toBlob;
+    HTMLCanvasElement.prototype.toBlob = function (callback, type, ...args) {
+      if (type === 'image/avif') {
+        callback(new Blob(['not-avif'], { type: 'image/png' }));
+        return;
+      }
+      return original.call(this, callback, type, ...args);
+    };
+  });
+  await unsupportedEncoderPage.goto(base + '/tools/convert.html', { waitUntil: 'networkidle' });
+  await unsupportedEncoderPage.locator('#encoderSupport.is-warning').waitFor();
+  assert.match(await unsupportedEncoderPage.locator('#encoderSupport').innerText(), /AVIF.*PNG or JPEG/);
+  assert.match(await unsupportedEncoderPage.locator('#format option[value="avif"]').innerText(), /unavailable/);
+  await unsupportedEncoderPage.close();
+  await page.locator('#mode').selectOption('pdf');
+  assert.equal(await page.locator('#formatMatrixBody td.active').count(),4);
+  await page.locator('#mode').selectOption('raster');
+  assert.equal(await page.locator('#formatMatrixBody td.active').count(),4);
+  await page.locator('#mode').selectOption('image');
+  assert.equal(await page.locator('#formatMatrixBody td.active').count(),16);
   await Promise.all([page.waitForNavigation({ waitUntil:'networkidle' }), page.locator('#langBtn').click()]);
   assert.match(await page.locator('.format-guidance').innerText(), /ব্রাউজার-সমর্থনের ওপর নির্ভরশীল/);
   await Promise.all([page.waitForNavigation({ waitUntil:'networkidle' }), page.locator('#langBtn').click()]);
@@ -194,8 +239,39 @@ try {
 
   await page.locator('#mode').selectOption('pdf');
   await page.locator('#fileInput').setInputFiles([file, {...file,name:'second-colors.png'}]);
+  await page.evaluate(() => {
+    const original = HTMLCanvasElement.prototype.toBlob;
+    window.__pdfOriginalToBlob = original;
+    let delayed = false;
+    HTMLCanvasElement.prototype.toBlob = function (callback, type, ...args) {
+      if (type === 'image/jpeg' && !delayed) {
+        delayed = true;
+        return original.call(this, blob => {
+          window.__releasePdfEncode = () => callback(blob);
+          document.body.dataset.pdfEncodeReady = 'true';
+        }, type, ...args);
+      }
+      return original.call(this, callback, type, ...args);
+    };
+  });
   await page.locator('#convertBtn').click();
+  await page.locator('[data-rocket-launch]:not(.hidden)').waitFor();
+  await page.locator('body[data-pdf-encode-ready="true"]').waitFor();
+  assert.equal(await page.locator('[data-rocket-launch]').getAttribute('data-state'),'running','rocket launches while the first PDF page is being encoded');
+  assert.equal(await page.locator('[data-rocket-launch]').evaluate(el => el.style.getPropertyValue('--rocket-progress')),'0%','rocket starts at the bottom before PDF encoding finishes');
+  const launchGeometry=await page.evaluate(()=>{const panel=document.querySelector('[data-rocket-launch]').getBoundingClientRect();const rocket=document.querySelector('.rocket-launch__rocket').getBoundingClientRect();return {panelTop:panel.top,panelBottom:panel.bottom,rocketTop:rocket.top,rocketBottom:rocket.bottom};});
+  assert.ok(launchGeometry.rocketTop>=launchGeometry.panelTop-1&&launchGeometry.rocketBottom<=launchGeometry.panelBottom+1,'rocket is visible on the launchpad at 0%');
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),'rocket launch does not overflow mobile layout');
+  await page.evaluate(() => {
+    window.__releasePdfEncode();
+    HTMLCanvasElement.prototype.toBlob = window.__pdfOriginalToBlob;
+    delete document.body.dataset.pdfEncodeReady;
+  });
   await page.locator('#results a[download$=".pdf"]').waitFor();
+  assert.equal(await page.locator('[data-rocket-launch]').getAttribute('data-state'),'complete','rocket reaches the top when the PDF is ready');
+  assert.equal(await page.locator('[data-rocket-launch]').evaluate(el => el.style.getPropertyValue('--rocket-progress')),'100%','rocket completion matches real PDF progress');
+  const completeGeometry=await page.evaluate(()=>{const panel=document.querySelector('[data-rocket-launch]').getBoundingClientRect();const rocket=document.querySelector('.rocket-launch__rocket').getBoundingClientRect();return {panelTop:panel.top,panelBottom:panel.bottom,rocketTop:rocket.top,rocketBottom:rocket.bottom};});
+  assert.ok(completeGeometry.rocketTop>=completeGeometry.panelTop-1&&completeGeometry.rocketBottom<=completeGeometry.panelBottom+1,'rocket is fully visible at the top when the PDF is ready');
   const pdfDownloadPromise=page.waitForEvent('download');
   await page.locator('#results a[download]').click();
   const pdfDownload=await pdfDownloadPromise;
@@ -213,16 +289,44 @@ try {
   const rasterBytes=readFileSync(await pageDownload.path());
   assert.deepEqual(Array.from(rasterBytes.subarray(0,8)),[137,80,78,71,13,10,26,10]);
   const rasterInfo=await page.evaluate(async encoded=>{const bytes=Uint8Array.from(atob(encoded),ch=>ch.charCodeAt(0));const bmp=await createImageBitmap(new Blob([bytes]));const c=document.createElement('canvas');c.width=bmp.width;c.height=bmp.height;const x=c.getContext('2d');x.drawImage(bmp,0,0);const p=x.getImageData(8,8,1,1).data;bmp.close();return {w:c.width,h:c.height,p:Array.from(p)}},rasterBytes.toString('base64'));
-  assert.deepEqual([rasterInfo.w,rasterInfo.h],[64,40]);
+  assert.deepEqual([rasterInfo.w,rasterInfo.h],[32,20],'default PDF raster keeps the original pixel dimensions');
   assert.ok(rasterInfo.p[0]>rasterInfo.p[1],'PDF raster preserves the red pixel');
+  assert.equal(await page.locator('#pdfScale').inputValue(),'1','PDF raster defaults to original-size output');
+
+  // The optional high-quality mode remains available without changing the default.
+  await page.locator('#pdfScale').selectOption('2');
+  await page.locator('#convertBtn').click();
+  await page.locator('#results .convert-result').nth(1).waitFor();
+  const highResDownloadPromise=page.waitForEvent('download');
+  await page.locator('#results a[download$=".png"]').first().click();
+  const highResDownload=await highResDownloadPromise;
+  const highResBytes=readFileSync(await highResDownload.path());
+  const highResInfo=await page.evaluate(async encoded=>{const bytes=Uint8Array.from(atob(encoded),ch=>ch.charCodeAt(0));const bmp=await createImageBitmap(new Blob([bytes]));const info={w:bmp.width,h:bmp.height};bmp.close();return info;},highResBytes.toString('base64'));
+  assert.deepEqual([highResInfo.w,highResInfo.h],[64,40],'optional 2× PDF raster retains higher-resolution output');
   const zipDownloadPromise=page.waitForEvent('download');
   await page.locator('#resultStatus button').click();
   const zipDownload=await zipDownloadPromise;
   assert.deepEqual(Array.from(readFileSync(await zipDownload.path()).subarray(0,4)),[80,75,3,4]);
+  await page.locator('#pdfScale').selectOption('1');
+
+  // PDF page picker: thumbnails load locally and a range converts only that page.
+  await page.locator('#fileInput').setInputFiles({name:'converted.pdf',mimeType:'application/pdf',buffer:pdfBytes});
+  const pageRange = page.locator('.pdf-file-panel input[type="text"]');
+  await pageRange.waitFor();
+  await page.locator('.pdf-file-panel input[type="text"]:not([disabled])').waitFor();
+  await page.locator('.pdf-page-thumb canvas').nth(1).waitFor();
+  assert.equal(await page.locator('.pdf-page-card').count(),2);
+  await pageRange.fill('2');
+  await pageRange.press('Tab');
+  assert.equal(await page.locator('#convertBtn').isDisabled(),false);
+  await page.locator('#convertBtn').click();
+  await page.locator('#results .convert-result').waitFor();
+  assert.equal(await page.locator('#results .convert-result').count(),1);
+  assert.match(await page.locator('#results a[download]').getAttribute('download'),/page 2\.png$/);
   page.off('request',apiWatch);
   assert.deepEqual(conversionApis,[],'image and PDF conversion must not upload files or call APIs');
   assert.deepEqual((await new AxeBuilder({page}).analyze()).violations.map(v=>v.id),[],'converted-image results accessibility');
-  console.log('PASS client-only PNG/JPEG/WebP/AVIF conversion, multipage PDF round-trip, ZIP and bounded outputs');
+  console.log('PASS client-only PNG/JPEG/WebP/AVIF conversion, multipage PDF round-trip, page selection, ZIP and bounded outputs');
   await page.goto(base + '/tools/border.html');
   const slider = async (label, value) => page.getByRole('slider', { name: label }).evaluate((el, n) => { el.value = n; el.dispatchEvent(new Event('input', { bubbles: true })); }, String(value));
   await slider(/Border width/, 4);
@@ -300,6 +404,7 @@ try {
   });
   await page.locator('#batchRunBtn').click();
   await page.evaluate(() => window.__firstEncode);
+  assert.equal(await page.locator('[data-rocket-launch]').getAttribute('data-state'),'running','batch rocket launches during the delayed item');
   assert.equal(await page.getByLabel('Format', {exact:true}).isDisabled(), true);
   assert.equal(await page.locator('#resetBtn').isDisabled(), true);
   assert.equal(await page.locator('#batchRunBtn').isDisabled(), true);
@@ -309,6 +414,8 @@ try {
   assert.deepEqual((await new AxeBuilder({page}).analyze()).violations.map(v => ({id:v.id,nodes:v.nodes.map(n=>n.target)})), [], 'running batch accessibility');
   await page.evaluate(() => window.__releaseEncode());
   await page.locator('#batchGrid .batch-item.done a[download]').nth(1).waitFor();
+  assert.equal(await page.locator('[data-rocket-launch]').getAttribute('data-state'),'complete','batch rocket reaches the top after all items succeed');
+  assert.equal(await page.locator('[data-rocket-launch]').evaluate(el => el.style.getPropertyValue('--rocket-progress')),'100%','batch rocket completion matches overall item progress');
   assert.deepEqual(await page.locator('#batchGrid a[download]').evaluateAll(links => links.map(link => link.download)), ['two-colours-bordered.png','second-bordered.png']);
   assert.deepEqual((await new AxeBuilder({page}).analyze()).violations.map(v => v.id), [], 'completed batch accessibility');
   await page.getByLabel('Format', {exact:true}).selectOption('jpeg');
@@ -595,7 +702,38 @@ try {
   assert.equal(uploads,1);
   const upscaled = await resultPixels();
   assert.deepEqual([upscaled.width, upscaled.height],[128,80]);
+  assert.match(await page.locator('#outputDimensions').innerText(), /128×80/);
   assert.deepEqual((await new AxeBuilder({ page }).analyze()).violations.map(v => v.id), [], 'active upscale accessibility');
+
+  await page.locator('#setting-scale').selectOption('2');
+  assert.match(await page.locator('#outputDimensions').innerText(), /64×40/);
+  await page.locator('#runBtn').click();
+  await page.waitForSelector('#downloadBtn:not(.hidden)', { timeout:60000 });
+  assert.deepEqual([(await resultPixels()).width,(await resultPixels()).height],[64,40]);
+  await page.locator('#regionToggleBtn').click();
+  assert.match(await page.locator('#regionDimensions').innerText(), /16×10/);
+  await page.locator('#regionEditor').focus();
+  await page.keyboard.press('ArrowRight');
+  assert.match(await page.locator('#regionSelectionStatus').innerText(), /x 1/);
+  await page.locator('#regionPreviewBtn').click();
+  await page.waitForSelector('#regionResult:not(.hidden)', { timeout:60000 });
+  const regionSizes = await page.evaluate(async () => {
+    const size = async selector => { const img = document.querySelector(selector); await img.decode(); return [img.naturalWidth, img.naturalHeight]; };
+    return { editor: await size('#regionEditorImg'), crop: await size('#regionCropImg'), result: await size('#regionResultImg') };
+  });
+  assert.deepEqual(regionSizes.editor, [32,20], 'selection editor keeps the original image coordinates');
+  assert.deepEqual(regionSizes.crop, [8,5]);
+  assert.deepEqual(regionSizes.result, [16,10], 'region preview crops before 2× inference');
+  assert.deepEqual((await new AxeBuilder({ page }).analyze()).violations.map(v => v.id), [], 'region preview accessibility');
+  const regionEditorBox = await page.locator('#regionEditorImg').boundingBox();
+  await page.mouse.move(regionEditorBox.x + regionEditorBox.width * 0.5, regionEditorBox.y + regionEditorBox.height * 0.5);
+  await page.mouse.down();
+  await page.mouse.move(regionEditorBox.x + regionEditorBox.width * 0.75, regionEditorBox.y + regionEditorBox.height * 0.75, { steps: 4 });
+  await page.mouse.up();
+  assert.equal(await page.locator('#regionResult').isHidden(), true, 'a new selection invalidates the old preview');
+  assert.match(await page.locator('#regionSelectionStatus').innerText(), /Region selected/);
+  console.log('PASS upscale scale selection, output dimensions and cropped region preview');
+  await page.locator('#setting-scale').selectOption('4');
 
   // Hold real network requests to verify new files cannot replace an in-flight image.
   const holdNextInference = async pattern => {

@@ -1906,6 +1906,33 @@ function capUpscaleInput(rgba, w, h) {
   return { rgba: out, w: nw, h: nh };
 }
 
+/** Bilinearly downsample an RGBA image; used only for the explicit 2× mode. */
+function downscaleRgba(input, width, height, factor = 2) {
+  const ow = Math.max(1, Math.round(width / factor));
+  const oh = Math.max(1, Math.round(height / factor));
+  const output = Buffer.alloc(ow * oh * 4);
+  const sx = width / ow;
+  const sy = height / oh;
+  for (let y = 0; y < oh; y++) for (let x = 0; x < ow; x++) {
+    const srcX = Math.max(0, Math.min(width - 1, (x + 0.5) * sx - 0.5));
+    const srcY = Math.max(0, Math.min(height - 1, (y + 0.5) * sy - 0.5));
+    const x0 = Math.floor(srcX), y0 = Math.floor(srcY);
+    const x1 = Math.min(width - 1, x0 + 1), y1 = Math.min(height - 1, y0 + 1);
+    const fx = srcX - x0, fy = srcY - y0;
+    const dst = (y * ow + x) * 4;
+    for (let c = 0; c < 4; c++) {
+      const p00 = input[(y0 * width + x0) * 4 + c];
+      const p10 = input[(y0 * width + x1) * 4 + c];
+      const p01 = input[(y1 * width + x0) * 4 + c];
+      const p11 = input[(y1 * width + x1) * 4 + c];
+      const top = p00 + (p10 - p00) * fx;
+      const bottom = p01 + (p11 - p01) * fx;
+      output[dst + c] = Math.max(0, Math.min(255, Math.round(top + (bottom - top) * fy)));
+    }
+  }
+  return { w: ow, h: oh, rgba: output };
+}
+
 async function runUpscale(input, width, height, signal) {
   return queueInfer(async () => {
     signal?.throwIfAborted();
@@ -2315,11 +2342,15 @@ async function handleFetchImage(req, res) {
   res.end(buf);
 }
 
-/** POST /api/infer/upscale — server-side 4x upscale via ESPCN.
+/** POST /api/infer/upscale — server-side ESPCN upscaling.
  * Accepts image/png or JSON {"url": "https://…"} (SSRF-guarded fetch + decode).
- * Returns upscaled image/png (input capped at 512px max dim -> 2048px output max).
+ * scale=4 (default) is native x4; scale=2 is x4 followed by bilinear 2× downsample.
+ * Input is capped at 512px max dim; final output is at most 2048px (4×) or 1024px (2×).
  */
 async function handleUpscale(req, res, url, work) {
+  const scaleParam = url.searchParams.get('scale');
+  const scale = scaleParam === null ? 4 : Number(scaleParam);
+  if (scale !== 2 && scale !== 4) return sendJSON(res, 400, { error: 'scale must be 2 or 4' });
   const ctype = String(req.headers['content-type'] || '').split(';')[0].trim();
   let w;
   let h;
@@ -2351,13 +2382,18 @@ async function handleUpscale(req, res, url, work) {
   }
   const t0 = Date.now();
   work.signal.throwIfAborted();
-  const { w: ow, h: oh, rgba: outRgba } = await work.run(runUpscale(rgba, w, h, work.signal));
+  const upscaled = await work.run(runUpscale(rgba, w, h, work.signal));
+  // The checked-in model is x4. The optional 2× mode is explicitly a
+  // downsampled x4 result, not a claim of a separate native x2 model.
+  const { w: ow, h: oh, rgba: outRgba } = scale === 2
+    ? downscaleRgba(upscaled.rgba, upscaled.w, upscaled.h, 2)
+    : upscaled;
   work.signal.throwIfAborted();
   const png = encodePNG(ow, oh, outRgba);
   const ms = Date.now() - t0;
   stats.inferRequests += 1;
   stats.inferMsTotal += ms;
-  console.log(`[tools-ai] upscale ${w}x${h} -> ${ow}x${oh} in ${ms}ms`);
+  console.log(`[tools-ai] upscale ${w}x${h} -> ${ow}x${oh} (scale ${scale}) in ${ms}ms`);
   securityHeaders(res);
   res.writeHead(200, {
     'Content-Type': 'image/png',
@@ -2836,6 +2872,7 @@ export {
   plateRegionsFromOutputs,
   suppressRegions,
   blurPrivacyRegions,
+  downscaleRgba,
 };
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);

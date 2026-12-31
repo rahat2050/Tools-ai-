@@ -1,17 +1,17 @@
 /* Tools AI service worker — offline shell plus cache-first local runtime assets. */
-const SHELL_VERSION = 'v33';
+const SHELL_VERSION = 'v37';
 const SHELL_CACHE = 'toolsai-shell-' + SHELL_VERSION;
 const RUNTIME_CACHE = 'toolsai-runtime-v1';
 const SHELL = [
   '/', '/index.html', '/roadmap.html', '/privacy.html', '/faq.html', '/about.html', '/api-docs.html', '/404.html', '/openapi.json',
   '/css/app.css', '/css/roadmap.css', '/css/privacy.css', '/css/content-pages.css', '/css/quick-tasks.css', '/css/result-focus.css',
-  '/js/i18n.js', '/js/i18n.en.js', '/js/i18n.bn.js', '/js/ui.js', '/js/404.js',
+  '/js/i18n.js', '/js/i18n.en.js', '/js/i18n.bn.js', '/js/ui.js', '/js/rocket-progress.js', '/js/404.js',
   '/js/store.js', '/js/history.js', '/js/job-center.js', '/js/result-focus.js',
-  '/js/server-consent.js', '/js/image-input.js', '/js/controls.js', '/js/batch.js', '/js/zip.js',
+  '/js/server-consent.js', '/js/image-input.js', '/js/controls.js', '/js/batch.js', '/js/zip.js', '/js/tool-page.js',
   '/js/dashboard.js', '/js/roadmap.js', '/js/privacy.js', '/js/content-page.js', '/js/api-docs.js', '/js/roadmap-data.en.js', '/js/roadmap-data.bn.js', '/js/remove-bg.js',
   '/js/compress.js', '/js/grayscale.js', '/js/rotate.js', '/js/resize.js', '/js/crop.js',
   '/js/adjust.js', '/js/border-canvas.js', '/js/filter.js', '/js/text-overlay.js', '/js/border.js', '/js/metadata.js', '/js/metadata-parser.js',
-  '/js/face-blur.js', '/js/id-photo.js', '/js/upscale.js', '/js/convert.js', '/js/pdf-writer.js', '/js/settings-history.js',
+  '/js/face-blur.js', '/js/id-photo.js', '/js/upscale.js', '/js/convert.js', '/js/pdf-writer.js', '/js/pdf-page-utils.js', '/js/settings-history.js',
   '/tools/remove-bg.html', '/tools/id-photo.html', '/tools/upscale.html', '/tools/face-blur.html', '/tools/convert.html',
   '/tools/compress.html', '/tools/grayscale.html', '/tools/rotate.html', '/tools/resize.html',
   '/tools/crop.html', '/tools/adjust.html', '/tools/filter.html', '/tools/text-overlay.html',

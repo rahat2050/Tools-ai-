@@ -62,7 +62,26 @@
       <label id="qualityWrap" for="quality"><span data-i18n="cv.qualityName">Quality</span>: <output id="qualityValue">90</output>%
         <input id="quality" type="range" min="10" max="100" step="5" value="90">
       </label>
+      <label id="pdfScaleWrap" for="pdfScale" class="hidden">
+        <span data-i18n="cv.pdfScaleName">PDF output resolution</span>
+        <select id="pdfScale">
+          <option value="1" data-i18n="cv.pdfScaleOriginal">1× (original size)</option>
+          <option value="2" data-i18n="cv.pdfScaleHigh">2× (higher quality, larger files)</option>
+        </select>
+      </label>
     </div>
+    <div class="format-matrix-scroll" tabindex="0" role="region" aria-label="Supported format matrix" data-i18n-aria="cv.formatMatrix">
+      <table id="formatMatrix" class="format-matrix">
+        <caption data-i18n="cv.formatMatrix">Supported format matrix</caption>
+        <thead><tr>
+          <th scope="col" data-i18n="cv.matrixDirection">Input ↓ / Output →</th>
+          <th scope="col">PNG</th><th scope="col">JPEG</th><th scope="col">WebP</th><th scope="col">AVIF</th><th scope="col">PDF</th>
+        </tr></thead>
+        <tbody id="formatMatrixBody"></tbody>
+      </table>
+    </div>
+    <p class="format-matrix-legend" data-i18n="cv.formatMatrixHint">Highlighted cells match the selected mode. ✓ supported · ! encoder unavailable · — not available.</p>
+    <p id="encoderSupport" class="convert-note encoder-support is-checking" role="status" aria-live="polite" data-i18n="cv.encoderChecking">Checking WebP and AVIF encoder support…</p>
     <div role="button" tabindex="0" aria-label="Choose files" data-i18n-aria="cv.chooseFiles" class="dropzone" id="dropzone">
       <div><div class="big" aria-hidden="true">🔁</div>
         <p data-i18n="cv.drop">Drop files here, or click to browse</p>
@@ -72,6 +91,15 @@
     <label for="fileInput" class="sr-only" data-i18n="cv.fileLabel">Choose files to convert</label>
     <input type="file" id="fileInput" class="hidden" multiple>
     <p id="pdfPrivacy" class="convert-note hidden" data-i18n="cv.privacyWarning">PDF content is rendered locally. Active PDF scripts and forms are not executed or preserved in exported images.</p>
+    <section id="pdfPageSelection" class="pdf-page-selection hidden" aria-labelledby="pdfPageSelectionTitle">
+      <div class="ctl-row">
+        <strong id="pdfPageSelectionTitle" data-i18n="cv.pageSelection">PDF page selection</strong>
+        <span class="spacer"></span>
+        <span class="convert-note" data-i18n="cv.pageSelectionDefault">All pages are selected by default.</span>
+      </div>
+      <p class="convert-note" data-i18n="cv.pageSelectionHint">For each PDF, choose pages or a range such as 1-3, 5. Thumbnails are generated locally.</p>
+      <div id="pdfPagePanels"></div>
+    </section>
     <div id="fileSummary" class="statusline" aria-live="polite" data-i18n="cv.noFiles">No files selected.</div>
     <div class="ctl-row" style="margin-top:12px;flex-wrap:wrap">
       <button class="iconbtn primary" id="convertBtn" disabled data-i18n="cv.convert">Convert</button>

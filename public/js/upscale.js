@@ -7,6 +7,9 @@ import { decodeImage, imageToPng } from './image-input.js';
 import { batch, renderBatchGrid, runBatch, downloadBatchZip, loadBatchFiles } from './batch.js';
 import { installErrorBoundary, showPageError } from './ui.js';
 import { getTelemetryEnabled, recordTelemetry, recordInferMs, registerSW } from './store.js';
+import { mountRocketProgress } from './rocket-progress.js';
+
+mountRocketProgress();
 const TOOL_ID = 'upscale';
 
 // i18n + theme
@@ -42,7 +45,7 @@ try {
 const side = document.getElementById('sideControls');
 side.innerHTML = '';
 document.getElementById('toolName').textContent = toolDef ? pick(toolDef, 'name') : 'Image Upscaler';
-document.getElementById('toolDesc').textContent = toolDef ? pick(toolDef, 'description') : 'Upscale an image 4× with ESPCN super-resolution.';
+document.getElementById('toolDesc').textContent = toolDef ? pick(toolDef, 'description') : 'Upscale an image 2× or 4× with ESPCN super-resolution.';
 if (toolDef) {
   const saved = store.effectiveSettings(toolDef);
   for (const s of toolDef.settings || []) {
@@ -78,6 +81,8 @@ if (toolDef) {
     lbl.htmlFor = input.id;
     input.addEventListener(input.type === 'range' ? 'input' : 'change', () => {
       store.setToolSetting(TOOL_ID, s.key, input.type === 'range' ? Number(input.value) : input.value);
+      if (region) invalidateRegionPreview();
+      updateScaleUi();
       if (resultUrl) { downloadBtn.classList.add('hidden'); statusLine.textContent = t('ai.settingsChanged'); }
     });
     wrap.appendChild(input);
@@ -86,7 +91,7 @@ if (toolDef) {
 }
 
 // Default settings
-const defaults = toolDef ? Object.fromEntries(toolDef.settings.map(s => [s.key, s.default])) : { maxIn: '512' };
+const defaults = toolDef ? Object.fromEntries(toolDef.settings.map(s => [s.key, s.default])) : { maxIn: '512', scale: '4' };
 
 function getSettings() {
   const s = {};
@@ -103,8 +108,213 @@ document.getElementById('resetBtn').onclick = () => {
     const el = document.getElementById('setting-' + k);
     if (el) el.value = defaults[k];
   }
+  if (region) invalidateRegionPreview();
+  updateScaleUi();
   if (resultUrl) { downloadBtn.classList.add('hidden'); statusLine.textContent = t('ai.settingsChanged'); }
 };
+
+function clearRegionPreviewArtifacts() {
+  if (regionResultUrl) URL.revokeObjectURL(regionResultUrl);
+  if (regionUrl) URL.revokeObjectURL(regionUrl);
+  regionResultUrl = null;
+  regionUrl = null;
+  document.getElementById('regionResult')?.classList.add('hidden');
+  document.getElementById('regionCropImg')?.removeAttribute('src');
+  if (originalUrl) document.getElementById('regionEditorImg').src = originalUrl;
+}
+
+function invalidateRegionPreview() {
+  const wasBusy = regionPreviewBusy;
+  regionPreviewId += 1;
+  regionPreviewBusy = false;
+  clearRegionPreviewArtifacts();
+  const button = document.getElementById('regionPreviewBtn');
+  const runButton = document.getElementById('runBtn');
+  const wholeImageBusy = runButton?.disabled && !wasBusy;
+  if (button && !wholeImageBusy) button.disabled = false;
+  // A region request temporarily disables the whole-image run button.
+  if (wasBusy && runButton) runButton.disabled = false;
+}
+
+function updateRegionSelection() {
+  if (!region) return;
+  const sx = document.getElementById('regionEditorImg');
+  const rect = document.getElementById('regionEditor').getBoundingClientRect();
+  const imageRect = sx.getBoundingClientRect();
+  if (!imageRect.width || !imageRect.height) return;
+  const el = document.getElementById('regionSelection');
+  el.style.left = `${region.x / originalWidth * imageRect.width + imageRect.left - rect.left}px`;
+  el.style.top = `${region.y / originalHeight * imageRect.height + imageRect.top - rect.top}px`;
+  el.style.width = `${region.w / originalWidth * imageRect.width}px`;
+  el.style.height = `${region.h / originalHeight * imageRect.height}px`;
+}
+
+function setRegion(next, announce = false) {
+  if (!originalWidth || !originalHeight || !Number.isFinite(next.x) || !Number.isFinite(next.y) || !Number.isFinite(next.w) || !Number.isFinite(next.h)) return;
+  if (regionPreviewBusy || regionResultUrl || regionUrl) invalidateRegionPreview();
+  const w = Math.max(1, Math.min(originalWidth, Math.round(next.w)));
+  const h = Math.max(1, Math.min(originalHeight, Math.round(next.h)));
+  region = {
+    x: Math.max(0, Math.min(originalWidth - w, Math.round(next.x))),
+    y: Math.max(0, Math.min(originalHeight - h, Math.round(next.y))),
+    w, h,
+  };
+  updateRegionSelection();
+  const status = document.getElementById('regionSelectionStatus');
+  const dimensions = document.getElementById('regionDimensions');
+  const scale = selectedScale();
+  const capped = cappedDimensions(region.w, region.h, getSettings().maxIn);
+  if (dimensions) dimensions.textContent = t('us.region.output', { w: capped.w * scale, h: capped.h * scale, scale });
+  if (status && announce) status.textContent = t('us.region.selected', { x: region.x, y: region.y, w: region.w, h: region.h });
+}
+
+function finishRegionDrag() {
+  if (!regionDrag) return;
+  const { editor, pointerId } = regionDrag;
+  if (editor.hasPointerCapture?.(pointerId)) editor.releasePointerCapture(pointerId);
+  regionDrag = null;
+}
+
+function regionSourcePoint(event) {
+  const image = document.getElementById('regionEditorImg');
+  const rect = image.getBoundingClientRect();
+  if (!rect.width || !rect.height) return { x: 0, y: 0 };
+  return {
+    x: Math.max(0, Math.min(originalWidth, (event.clientX - rect.left) / rect.width * originalWidth)),
+    y: Math.max(0, Math.min(originalHeight, (event.clientY - rect.top) / rect.height * originalHeight)),
+  };
+}
+
+function onRegionPointerDown(event) {
+  if (!region || event.button !== 0) return;
+  event.preventDefault();
+  const editor = event.currentTarget;
+  const point = regionSourcePoint(event);
+  const handle = document.getElementById('regionHandle').getBoundingClientRect();
+  const resizing = event.clientX >= handle.left && event.clientX <= handle.right && event.clientY >= handle.top && event.clientY <= handle.bottom;
+  const inside = point.x >= region.x && point.x <= region.x + region.w && point.y >= region.y && point.y <= region.y + region.h;
+  if (resizing) {
+    regionDrag = { mode: 'resize', start: point, original: { ...region }, pointerId: event.pointerId, editor };
+  } else if (inside) {
+    regionDrag = { mode: 'move', start: point, original: { ...region }, pointerId: event.pointerId, editor };
+  } else {
+    regionDrag = { mode: 'draw', start: point, original: { ...region }, pointerId: event.pointerId, editor };
+    editor.setPointerCapture?.(event.pointerId);
+    setRegion({ x: point.x, y: point.y, w: 1, h: 1 }, true);
+    return;
+  }
+  editor.setPointerCapture?.(event.pointerId);
+}
+
+function onRegionPointerMove(event) {
+  if (!regionDrag || event.pointerId !== regionDrag.pointerId) return;
+  const point = regionSourcePoint(event);
+  const start = regionDrag.start, original = regionDrag.original;
+  if (regionDrag.mode === 'draw') {
+    setRegion({ x: Math.min(start.x, point.x), y: Math.min(start.y, point.y), w: Math.abs(point.x - start.x) + 1, h: Math.abs(point.y - start.y) + 1 }, true);
+  } else if (regionDrag.mode === 'move') {
+    setRegion({ x: original.x + point.x - start.x, y: original.y + point.y - start.y, w: original.w, h: original.h }, true);
+  } else {
+    setRegion({ x: original.x, y: original.y, w: point.x - original.x + 1, h: point.y - original.y + 1 }, true);
+  }
+}
+
+async function cropOriginalRegion() {
+  if (!originalBlob || !region) throw new Error(t('us.region.required'));
+  const bitmap = await decodeImage(originalBlob);
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = region.w;
+    canvas.height = region.h;
+    const context = canvas.getContext('2d');
+    if (!context) throw new Error(t('status.error'));
+    context.drawImage(bitmap, region.x, region.y, region.w, region.h, 0, 0, region.w, region.h);
+    return await new Promise((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('crop failed')), 'image/png'));
+  } finally { bitmap.close?.(); }
+}
+
+async function previewRegion() {
+  if (!originalBlob || !region) { toast(t('us.region.required')); return; }
+  if (runBtn.disabled || regionPreviewBusy) { toast(t('ai.wait')); return; }
+  const id = ++regionPreviewId;
+  const button = document.getElementById('regionPreviewBtn');
+  const status = document.getElementById('regionStatus');
+  const result = document.getElementById('regionResult');
+  regionPreviewBusy = true;
+  runBtn.disabled = true;
+  button.disabled = true;
+  clearRegionPreviewArtifacts();
+  status.textContent = t('privacy.serverConsent');
+  try {
+    if (!ensureServerConsent()) { status.textContent = t('privacy.cancelled'); return; }
+    const blob = await cropOriginalRegion();
+    if (id !== regionPreviewId) return;
+    regionUrl = URL.createObjectURL(blob);
+    const settings = getSettings();
+    const scale = selectedScale();
+    const png = await imageToPng(blob, Number(settings.maxIn) || 512);
+    if (id !== regionPreviewId) return;
+    const response = await fetch(upscaleEndpoint(scale), {
+      method: 'POST', headers: { 'content-type': 'image/png' }, body: png,
+    });
+    if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error || `HTTP ${response.status}`);
+    if (!(response.headers.get('content-type') || '').includes('image/png')) throw new Error('Unexpected server response');
+    const resultBlob = await response.blob();
+    if (id !== regionPreviewId) return;
+    regionResultUrl = URL.createObjectURL(resultBlob);
+    document.getElementById('regionCropImg').src = regionUrl;
+    document.getElementById('regionResultImg').src = regionResultUrl;
+    result.classList.remove('hidden');
+    status.textContent = t('us.region.complete', { scale });
+  } catch (err) {
+    if (id === regionPreviewId) status.textContent = err.message || t('status.error');
+  } finally {
+    if (id === regionPreviewId) {
+      regionPreviewBusy = false;
+      runBtn.disabled = false;
+      button.disabled = false;
+    }
+  }
+}
+
+function onRegionKeyDown(event) {
+  if (!region || !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return;
+  event.preventDefault();
+  const amount = event.shiftKey ? 10 : 1;
+  const dx = event.key === 'ArrowLeft' ? -amount : event.key === 'ArrowRight' ? amount : 0;
+  const dy = event.key === 'ArrowUp' ? -amount : event.key === 'ArrowDown' ? amount : 0;
+  setRegion({ x: region.x + dx, y: region.y + dy, w: region.w, h: region.h }, true);
+}
+
+function initRegionEditor() {
+  const toggle = document.getElementById('regionToggleBtn');
+  const panel = document.getElementById('regionPanel');
+  const editor = document.getElementById('regionEditor');
+  const image = document.getElementById('regionEditorImg');
+  toggle.disabled = true;
+  toggle.addEventListener('click', () => {
+    if (!originalBlob) return;
+    const open = panel.classList.contains('hidden');
+    panel.classList.toggle('hidden', !open);
+    toggle.setAttribute('aria-expanded', String(open));
+    if (open) {
+      image.src = originalUrl;
+      if (!region) setRegion({
+        x: 0, y: 0,
+        w: Math.min(originalWidth, 64, Math.max(1, Math.floor(originalWidth / 4))),
+        h: Math.min(originalHeight, 64, Math.max(1, Math.floor(originalHeight / 4))),
+      });
+      updateRegionSelection();
+    }
+  });
+  image.addEventListener('load', updateRegionSelection);
+  editor.addEventListener('pointerdown', onRegionPointerDown);
+  editor.addEventListener('pointermove', onRegionPointerMove);
+  editor.addEventListener('pointerup', finishRegionDrag);
+  editor.addEventListener('pointercancel', finishRegionDrag);
+  editor.addEventListener('keydown', onRegionKeyDown);
+  document.getElementById('regionPreviewBtn').addEventListener('click', previewRegion);
+}
 
 function setView(view) {
   for (const name of ['original', 'result', 'compare']) {
@@ -136,7 +346,56 @@ const progressBar = progress.querySelector('div');
 let originalBlob = null;
 let originalUrl = null;
 let resultUrl = null;
+let originalWidth = 0;
+let originalHeight = 0;
+let region = null;
+let regionDrag = null;
+let regionUrl = null;
+let regionResultUrl = null;
+let regionPreviewId = 0;
+let regionPreviewBusy = false;
 let uploadId = 0;
+
+function selectedScale() {
+  return Number(getSettings().scale) === 2 ? 2 : 4;
+}
+
+function upscaleEndpoint(scale = selectedScale()) {
+  // Keep the original endpoint unchanged for the default/native 4× path.
+  return scale === 2 ? '/api/infer/upscale?scale=2' : '/api/infer/upscale';
+}
+
+function cappedDimensions(width, height, maxDimension) {
+  const cap = Number(maxDimension) || 512;
+  const scale = Math.min(1, cap / Math.max(width, height));
+  return {
+    w: Math.max(1, Math.round(width * scale)),
+    h: Math.max(1, Math.round(height * scale)),
+  };
+}
+
+function updateOutputPreview() {
+  const el = document.getElementById('outputDimensions');
+  if (!el) return;
+  if (!originalWidth || !originalHeight) { el.textContent = ''; return; }
+  const settings = getSettings();
+  const scale = selectedScale();
+  const capped = cappedDimensions(originalWidth, originalHeight, settings.maxIn);
+  el.textContent = t('us.outputDimensions', { w: capped.w * scale, h: capped.h * scale, scale });
+}
+
+function updateScaleUi() {
+  const scale = selectedScale();
+  const run = document.getElementById('runBtn');
+  if (run) run.textContent = t('us.runScale', { scale });
+  updateOutputPreview();
+  if (region) {
+    const dimensions = document.getElementById('regionDimensions');
+    const capped = cappedDimensions(region.w, region.h, getSettings().maxIn);
+    if (dimensions) dimensions.textContent = t('us.region.output', { w: capped.w * scale, h: capped.h * scale, scale });
+  }
+}
+
 function toast(message) {
   const box = document.getElementById('toasts');
   const el = document.createElement('div'); el.className = 'toast err';
@@ -144,8 +403,17 @@ function toast(message) {
   setTimeout(() => el.remove(), 3600);
 }
 function clearUrls() {
+  regionPreviewId += 1;
+  regionPreviewBusy = false;
+  clearRegionPreviewArtifacts();
   if (originalUrl) URL.revokeObjectURL(originalUrl);
   if (resultUrl) URL.revokeObjectURL(resultUrl);
+  if (regionDrag) finishRegionDrag();
+  region = null;
+  const panel = document.getElementById('regionPanel');
+  if (panel) panel.classList.add('hidden');
+  const toggle = document.getElementById('regionToggleBtn');
+  if (toggle) { toggle.setAttribute('aria-expanded', 'false'); toggle.disabled = true; }
   originalUrl = resultUrl = null;
 }
 window.addEventListener('pagehide', clearUrls);
@@ -173,10 +441,13 @@ async function loadFile(file) {
   if (!/^image\/(png|jpeg|webp)$/.test(file.type)) { toast(t('batch.readError')); return; }
   try {
     const bitmap = await decodeImage(file);
-    const tooBig = bitmap.width * bitmap.height > 40_000_000;
+    const width = bitmap.width, height = bitmap.height;
+    const tooBig = width * height > 40_000_000;
     bitmap.close?.();
     if (id !== uploadId) return;
     if (tooBig) { toast(t('rb.fileTooBig')); return; }
+    originalWidth = width;
+    originalHeight = height;
   } catch { if (id === uploadId) toast(t('batch.readError')); return; }
   clearUrls();
   originalBlob = file;
@@ -195,9 +466,12 @@ async function loadFile(file) {
   progressBar.parentElement.setAttribute('aria-valuenow', '0');
   document.querySelectorAll('#viewTabs button').forEach(button => { button.disabled = button.dataset.view !== 'original'; });
   statusLine.textContent = t('ai.ready');
+  document.getElementById('regionToggleBtn').disabled = false;
+  updateScaleUi();
 }
 
 async function loadBatchQueue(files) {
+  if (runBtn.disabled || regionPreviewBusy) { toast(t('ai.wait')); return; }
   const items = await loadBatchFiles(files);
   if (!items.length) return;
   batch.mode = 'upscale';
@@ -209,8 +483,9 @@ async function loadBatchQueue(files) {
 
 async function processUpscaleBatchItem(item) {
   const settings = getSettings();
+  const scale = Number(settings.scale) === 2 ? 2 : 4;
   const png = await imageToPng(item.file, Number(settings.maxIn) || 512);
-  const response = await fetch('/api/infer/upscale', {
+  const response = await fetch(upscaleEndpoint(scale), {
     method: 'POST', headers: { 'Content-Type': 'image/png' }, body: png,
   });
   if (!response.ok) {
@@ -220,13 +495,14 @@ async function processUpscaleBatchItem(item) {
   if (!(response.headers.get('content-type') || '').includes('image/png')) throw new Error('Unexpected server response');
   const blob = await response.blob();
   const stem = item.name.replace(/\.[a-z0-9]+$/i, '') || 'image';
-  return { blobUrl: URL.createObjectURL(blob), downloadName: `${stem}-upscaled-4x.png` };
+  return { blobUrl: URL.createObjectURL(blob), downloadName: `${stem}-upscaled-${scale}x.png` };
 }
 
 function setupBatchControls() {
   const run = document.getElementById('batchRunBtn');
   const zip = document.getElementById('batchZipBtn');
   run.addEventListener('click', async () => {
+    if (runBtn.disabled || regionPreviewBusy) { toast(t('ai.wait')); return; }
     if (!batch.items.length || !ensureServerConsent()) { if (batch.items.length) statusLine.textContent = t('privacy.cancelled'); return; }
     batch.processFn = processUpscaleBatchItem;
     batch.onProgress = (item, pct) => {
@@ -249,7 +525,9 @@ async function runUpscale() {
   if (!ensureServerConsent()) { statusLine.textContent = t('privacy.cancelled'); return; }
   ++uploadId; // invalidate image decoding started before this run
   const settings = getSettings();
+  const scale = Number(settings.scale) === 2 ? 2 : 4;
   runBtn.disabled = true;
+  document.getElementById('regionPreviewBtn').disabled = true;
   document.querySelectorAll('#sideControls input, #sideControls select, #resetBtn').forEach(el => { el.disabled = true; });
   downloadBtn.classList.add('hidden');
   statusLine.textContent = t('ai.upscaling');
@@ -260,7 +538,7 @@ async function runUpscale() {
 
   try {
     const png = await imageToPng(originalBlob, Number(settings.maxIn) || 512);
-    const r = await fetch('/api/infer/upscale', {
+    const r = await fetch(upscaleEndpoint(scale), {
       method: 'POST',
       headers: { 'Content-Type': 'image/png' },
       body: png,
@@ -283,11 +561,11 @@ async function runUpscale() {
     downloadBtn.onclick = () => {
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
-      a.download = 'upscaled-4x.png';
+      a.download = `upscaled-${scale}x.png`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 5000);
     };
-    statusLine.textContent = t('ai.upscaled');
+    statusLine.textContent = t('ai.upscaledScale', { scale });
     progressBar.style.width = '100%';
     progressBar.parentElement.setAttribute('aria-valuenow', '100');
     progressBar.parentElement.setAttribute('aria-label', t('a11y.progress', { pct: 100 }));
@@ -301,11 +579,14 @@ async function runUpscale() {
     console.error(e);
   } finally {
     runBtn.disabled = false;
+    document.getElementById('regionPreviewBtn').disabled = false;
     document.querySelectorAll('#sideControls input, #sideControls select, #resetBtn').forEach(el => { el.disabled = false; });
   }
 }
 
 runBtn.onclick = runUpscale;
+initRegionEditor();
+updateScaleUi();
 registerSW();
 document.addEventListener('keydown', (e) => {
   if ((e.ctrlKey && e.key === 'Enter') || (e.ctrlKey && e.key === 's')) {

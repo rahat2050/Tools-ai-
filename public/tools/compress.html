@@ -30,6 +30,12 @@
 </header>
 
 <main class="wrap" id="main" tabindex="-1">
+  <div id="pageSkeleton" class="skeleton-stack" aria-hidden="true">
+    <span class="skeleton skeleton-line"></span>
+    <span class="skeleton skeleton-line short"></span>
+    <span class="skeleton skeleton-control"></span>
+    <span class="skeleton skeleton-control"></span>
+  </div>
   <div class="hero" style="padding-bottom:0">
     <h1 id="toolName">Image Compressor</h1>
     <p id="toolDesc"></p>
@@ -70,16 +76,25 @@
         <div class="progress" id="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Compression progress"><div></div></div>
         <div class="statusline" id="statusLine" aria-live="polite">Idle</div>
 
+        <div id="formatRec" class="recommend hidden" role="status" aria-live="polite">
+          <span class="recommend-text" id="formatRecText"></span>
+          <button class="iconbtn primary" id="formatRecApply" data-i18n="cc.useRecommended">Use recommended</button>
+        </div>
+
         <div class="ctl group-title" data-i18n="cc.compare">Before / After</div>
-        <div class="compare-grid">
-          <div class="previewbox checker hidden" id="viewOriginal">
+        <div class="compare-slider hidden" id="compareSlider">
+          <div class="previewbox checker compare-base">
+            <img id="resultImg" alt="compressed result">
+            <div class="size-badge" id="resultSize"></div>
+            <span class="compare-tag compare-tag-after" data-i18n="cc.after">After</span>
+          </div>
+          <div class="previewbox checker compare-overlay" id="compareOverlay">
             <img id="originalImg" alt="original">
             <div class="size-badge" id="origSize"></div>
+            <span class="compare-tag compare-tag-before" data-i18n="cc.before">Before</span>
           </div>
-          <div class="previewbox checker hidden" id="viewResult">
-            <img id="resultImg" alt="compressed">
-            <div class="size-badge" id="resultSize"></div>
-          </div>
+          <input type="range" min="0" max="100" value="50" id="compareRange" class="compare-range" aria-label="Compare original and compressed image">
+          <span class="compare-handle" id="compareHandle" aria-hidden="true">⇄</span>
         </div>
 
         <div class="foot" style="background:var(--muted-bg);padding:10px;border-radius:8px;font-size:12.5px">

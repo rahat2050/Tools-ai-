@@ -26,7 +26,7 @@ for (const tool of ['id-photo', 'upscale']) {
         get src() { return this._src; }
       }
       set('Image', FakeImage);
-      set('createImageBitmap', async () => ({ width: 640, height: 320, close() {} }));
+      set('createImageBitmap', async file => ({ width: file?._testWidth || 640, height: file?._testHeight || 320, close() {} }));
       win.URL.createObjectURL = () => 'blob:test';
       win.URL.revokeObjectURL = () => {};
       set('URL', win.URL);
@@ -38,7 +38,10 @@ for (const tool of ['id-photo', 'upscale']) {
       win.HTMLCanvasElement.prototype.toDataURL = () => 'data:image/png;base64,AA==';
       win.HTMLCanvasElement.prototype.toBlob = function (callback, type) {
         encoded.push({ width: this.width, height: this.height, type });
-        callback(new win.Blob(['test'], { type }));
+        const blob = new win.Blob(['test'], { type });
+        blob._testWidth = this.width;
+        blob._testHeight = this.height;
+        callback(blob);
       };
       const requests = [];
       set('fetch', async (url, options = {}) => {
@@ -54,6 +57,8 @@ for (const tool of ['id-photo', 'upscale']) {
       setting.dispatchEvent(new win.Event('change'));
       assert.equal(JSON.parse(win.localStorage.getItem('toolsai.settings.v1')).tools[tool][tool === 'id-photo' ? 'format' : 'maxIn'], setting.value);
       const file = new win.File(['image'], 'portrait.jpg', { type: 'image/jpeg' });
+      file._testWidth = 640;
+      file._testHeight = 320;
       const input = document.getElementById('fileInput');
       Object.defineProperty(input, 'files', { configurable: true, value: [file] });
       input.dispatchEvent(new win.Event('change'));
@@ -74,6 +79,27 @@ for (const tool of ['id-photo', 'upscale']) {
         assert.ok(encoded.some(e => e.width === 256 && e.height === 128));
         document.querySelector('#viewTabs [data-view="original"]').click();
         assert.equal(document.getElementById('viewOriginal').classList.contains('hidden'), false);
+        const scaleSetting = document.getElementById('setting-scale');
+        assert.ok(scaleSetting, 'upscale exposes a scale setting');
+        scaleSetting.value = '2';
+        scaleSetting.dispatchEvent(new win.Event('change'));
+        assert.match(document.getElementById('outputDimensions').textContent, /512×256/);
+        document.getElementById('runBtn').click();
+        await delay(50);
+        assert.equal(requests.length, 2);
+        assert.equal(requests[1].url, '/api/infer/upscale?scale=2');
+        document.getElementById('regionToggleBtn').click();
+        assert.equal(document.getElementById('regionPanel').classList.contains('hidden'), false);
+        assert.match(document.getElementById('regionDimensions').textContent, /128×128/);
+        document.getElementById('regionEditor').dispatchEvent(new win.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+        assert.match(document.getElementById('regionSelectionStatus').textContent, /x 1/);
+        document.getElementById('regionPreviewBtn').click();
+        await delay(50);
+        assert.equal(requests.length, 3);
+        assert.equal(requests[2].url, '/api/infer/upscale?scale=2');
+        assert.equal(encoded.at(-1).width, 64);
+        assert.equal(encoded.at(-1).height, 64);
+        assert.equal(document.getElementById('regionResult').classList.contains('hidden'), false);
       }
       assert.equal(document.getElementById('downloadBtn').classList.contains('hidden'), false);
     } finally {
