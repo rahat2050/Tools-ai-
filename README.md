@@ -1,6 +1,6 @@
 # Tools AI
 
-Private-first image tools served by a **zero-dependency Node server**. The dashboard starts with five task-based shortcuts before the full tool catalog. The registry contains 15 tools: 14 available tools — background removal (quantized **ISNet-small**), ID photos, **ESPCN 4× upscaling**, compressor, grayscale, rotate/flip, resize, crop, colour adjust, filters, text overlay, border/frame, metadata reader and image/PDF conversion — plus Face/Plate Blur, which remains **planned and disabled** behind a detector-quality gate. Eleven tools process image files entirely in the browser; Remove BG can use local WASM or consented server inference, while ID Photo and Upscaler use consented server inference.
+Private-first image tools served by a **zero-dependency Node server**. The dashboard starts with five task-based shortcuts before the full tool catalog. The registry contains 15 tools: 14 available tools — background removal (quantized **ISNet-small**), ID photos, **ESPCN 2×/4× upscaling (2× downsamples the x4 result)**, compressor, grayscale, rotate/flip, resize, crop, colour adjust, filters, text overlay, border/frame, metadata reader and image/PDF conversion — plus Face/Plate Blur, which remains **planned and disabled** behind a detector-quality gate. Eleven tools process image files entirely in the browser; Remove BG can use local WASM or consented server inference, while ID Photo and Upscaler use consented server inference.
 
 Inference runs **in your browser** when the environment allows it (cross-origin isolated), and **on
 the server** through the same verified model when it does not. For background removal you can choose the mode; Auto may fall back to the server. Before the first server image upload in a tab, the app asks for consent. Alpha matting requires explicit Server mode; it is not implemented in local WASM mode.
@@ -71,7 +71,7 @@ docs/PRIVACY-MODEL-VALIDATION.md  Face / Plate Blur provenance, fixture results 
 | GET | `/v1/espcn_x4.onnx` | — | ESPCN ×4 super-resolution model (274 KB) |
 | GET | `/v1/yunet.onnx`, `/v1/lpd_yunet.onnx` | — | checksum-verified prototype detector assets; provenance/licensing and validation notes in `v1/MODEL-LICENSES.md` and `docs/PRIVACY-MODEL-VALIDATION.md` |
 | POST | `/api/infer/remove-bg?w=&h=` | raw RGBA bytes, `image/png`, or JSON `{"url"}` | uint16 mask (dimensions in `X-Mask-Width/Height`; normally 1024×1024, native dimensions for tiled images), or PNG with matting/decontamination |
-| POST | `/api/infer/upscale` | `image/png` or JSON `{"url"}` | PNG upscaled 4× (`X-Upscale-Width/Height` headers) |
+| POST | `/api/infer/upscale?scale=2\|4` | `image/png` or JSON `{"url"}`; `scale` defaults to 4 | PNG upscaled 2× or 4× (`X-Upscale-Width/Height` headers); 2× is downsampled x4 output |
 | POST | `/api/infer/face-blur?w=&h=&faces=&plates=&blur=` | raw RGBA bytes or `image/png`; validation route only while the registry page is quality-gated | PNG with detector counts in `X-Blur-*` headers; no-store response |
 | POST | `/api/infer/remove-bg/batch` | JSON `{"items":[{"url"\|"png"}]}` | ZIP of RGBA PNG cutouts + `errors.json` |
 | POST | `/api/fetch-image` | JSON `{"url"}` | image bytes (SSRF-guarded) |

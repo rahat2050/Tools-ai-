@@ -32,7 +32,7 @@ Status legend: ✅ shipped · 🚧 in progress / next · ⏳ later. Historical e
 
 | # | Area | Improvement | Why it matters |
 |---|------|-------------|----------------|
-| 16 | features | ✅ Second model: 2×/4× ESPCN upscaler on the same runtime → "Image Upscaler" goes live | Reuses ORT plumbing; first planned registry tool |
+| 16 | features | ✅ 2×/4× output on the ESPCN x4 runtime → "Image Upscaler" goes live; 2× downsamples the x4 result | Reuses ORT plumbing; no separate native x2 model |
 | 17 | quality | ✅ Server-mode alpha matting for fine hair strands (guided filter refinement) | Decontamination shipped; matting refines hair/fur edges via guided filter |
 | 18 | api | ✅ Fetch-by-URL input for the inference API (with SSRF guards) | `POST /api/infer/remove-bg` and `/api/infer/upscale` both accept JSON `{"url": "https://…"}` via `fetchImageBytes()` |
 | 19 | performance | ⏳ WebGPU execution provider when available (jsep WASM build) | Requires client-side GPU hardware — not feasible in server-side sandbox; falls back to WASM |

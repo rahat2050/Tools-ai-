@@ -112,6 +112,17 @@ test('without a canonical origin no fake sitemap URL is advertised', async () =>
   } finally { await stop(child); }
 });
 
+test('downscaleRgba blends colour and alpha channels at the output pixel centre', async () => {
+  const { downscaleRgba } = await import('../server.js');
+  const input = Buffer.from([
+    0, 10, 20, 0,   100, 110, 120, 255,
+    200, 210, 220, 128,  50, 60, 70, 64,
+  ]);
+  const result = downscaleRgba(input, 2, 2, 2);
+  assert.deepEqual([result.w, result.h], [1, 1]);
+  assert.deepEqual([...result.rgba], [88, 98, 108, 112]);
+});
+
 test('real server inference accepts prepared PNG and correctly sized RGBA', { timeout: 120_000 }, async () => {
   const { encodePNG, decodePNG } = await import('../server.js');
   const { child, url } = await runServer('');
@@ -132,6 +143,19 @@ test('real server inference accepts prepared PNG and correctly sized RGBA', { ti
     const decoded = decodePNG(Buffer.from(await up.arrayBuffer()));
     assert.equal(decoded.rgba[3], 0, 'alpha is preserved');
     assert.notEqual(decoded.rgba[0], decoded.rgba[1], 'colour is not discarded');
+    const up2 = await fetch(`${url}/api/infer/upscale?scale=2`, {
+      method: 'POST', headers: { 'content-type': 'image/png' }, body: encodePNG(width, height, pixels),
+    });
+    assert.equal(up2.status, 200, await up2.clone().text());
+    assert.equal(up2.headers.get('x-upscale-width'), String(width * 2));
+    assert.equal(up2.headers.get('x-upscale-height'), String(height * 2));
+    const decoded2 = decodePNG(Buffer.from(await up2.arrayBuffer()));
+    assert.deepEqual([decoded2.w, decoded2.h], [width * 2, height * 2]);
+    assert.equal(decoded2.rgba[3], 0, '2× mode preserves alpha');
+    const invalidScale = await fetch(`${url}/api/infer/upscale?scale=3`, {
+      method: 'POST', headers: { 'content-type': 'image/png' }, body: encodePNG(width, height, pixels),
+    });
+    assert.equal(invalidScale.status, 400);
     const cutout = await fetch(`${url}/api/infer/remove-bg?w=${width}&h=${height}&matting=1&decontaminate=1`, {
       method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: pixels,
     });

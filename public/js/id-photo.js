@@ -6,7 +6,9 @@ import * as store from './store.js';
 import { decodeImage } from './image-input.js';
 import { batch, loadBatchFiles, renderBatchGrid, runBatch, downloadBatchZip } from './batch.js';
 import { getTelemetryEnabled, recordTelemetry, recordInferMs, registerSW } from './store.js';
+import { mountRocketProgress } from './rocket-progress.js';
 
+mountRocketProgress();
 const TOOL_ID = 'id-photo';
 let toolDef = null;
 

@@ -52,7 +52,7 @@ export default [
     "version": "v0.4",
     "subtitle": "মান · API · বিস্তার",
     "items": [
-      {"status":"done","category":"বৈশিষ্ট্য","title":"দ্বিতীয় model: একই runtime-এ ২×/৪× ESPCN upscaler → Image Upscaler চালু","detail":"ORT plumbing পুনর্ব্যবহার করে; registry-তে পরিকল্পিত প্রথম টুল ছিল।"},
+      {"status":"done","category":"বৈশিষ্ট্য","title":"ESPCN x4 runtime-এ ২×/৪× আউটপুট → Image Upscaler চালু","detail":"২×-এ x4 ফলের বিলিনিয়ার ডাউনস্যাম্পল হয়; আলাদা নেটিভ x2 মডেল নয়।"},
       {"status":"done","category":"মান","title":"সূক্ষ্ম চুলের জন্য server-mode alpha matting (guided filter refinement)","detail":"v0.3-এ decontamination এসেছে; server-এর guided filter চুল/লোমের প্রান্ত আরও নিখুঁত করে। ছবি পাঠাতে সম্মতি লাগে।"},
       {"status":"done","category":"API","title":"Inference API-তে URL থেকে ছবি আনা (SSRF guard-সহ)","detail":"v0.3-এ PNG decode এসেছে; URL input API ব্যবহারের শেষ সুবিধা যোগ করে।"},
       {"status":"done","category":"বৈশিষ্ট্য","title":"Server batch: headless pipeline-এর জন্য একাধিক ছবির ZIP endpoint","detail":"API ব্যবহারকারীর জন্য browser batch mode-এর সমতুল্য সুবিধা।"},

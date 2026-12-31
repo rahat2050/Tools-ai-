@@ -4,7 +4,8 @@ import * as store from './store.js';
 import { renderControls } from './controls.js';
 import { createSettingsHistory } from './settings-history.js';
 import { batch, resetBatch, renderBatchGrid, runBatch, downloadBatchZip, loadBatchFiles, revokeBatchUrls } from './batch.js';
-import { toast, setStatus, setProgress, sweepI18n, bootChrome, formatBytes } from './ui.js';
+import { toast, setStatus, setProgress, formatBytes } from './ui.js';
+import { bootChromeAndRegistry, buildSettings, wireImageInput, wireBatchButtons, mountSkeleton, clearSkeleton, bootError } from './tool-page.js';
 
 import { decodeImage } from './image-input.js';
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -31,10 +32,45 @@ function notifyStatus(key, vars) {
   toast(setStatus(key, vars), 'ok');
 }
 
+/* Sample a downscaled copy to detect any transparent pixels. */
+function hasTransparency(bitmap) {
+  try {
+    const s = 32;
+    const scale = Math.min(1, s / Math.max(bitmap.width, bitmap.height));
+    const cv = document.createElement('canvas');
+    cv.width = Math.max(1, Math.round(bitmap.width * scale));
+    cv.height = Math.max(1, Math.round(bitmap.height * scale));
+    const ctx = cv.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(bitmap, 0, 0, cv.width, cv.height);
+    const data = ctx.getImageData(0, 0, cv.width, cv.height).data;
+    for (let i = 3; i < data.length; i += 4) if (data[i] < 250) return true;
+  } catch { /* fall back to opaque recommendation */ }
+  return false;
+}
+
+/** Badge text = size + dimensions, so before/after is easy to compare (plan 4.2). */
+function sizeBadge(bytes, w, h) { return `${formatBytes(bytes)} · ${w}×${h}`; }
+
+/* Recommend WebP: it preserves transparency (JPEG flattens it) and is smaller than
+   JPEG for opaque photos. Only the available formats (jpeg/webp) are offered. */
+function showFormatRecommendation(bitmap) {
+  const rec = $('#formatRec'), txt = $('#formatRecText'), btn = $('#formatRecApply');
+  if (!rec || !txt || !btn || !bitmap) return;
+  if (state.settings.format === 'webp') {
+    txt.textContent = t('cc.recAlready');
+    btn.classList.add('hidden');
+  } else {
+    txt.textContent = hasTransparency(bitmap) ? t('cc.recTransparent') : t('cc.recPhoto');
+    btn.classList.remove('hidden');
+  }
+  rec.classList.remove('hidden');
+}
+
 /* ---------------------------------------------------------- load file */
 async function loadFile(file, loadId) {
   setProgress(0);
   setStatus('cc.loading');
+  $('#compareSlider')?.classList.add('hidden');
   const bitmap = await decodeImage(file);
   if (loadId !== state.loadId) { bitmap.close?.(); return; }
   state.bitmap?.close?.();
@@ -48,11 +84,13 @@ async function loadFile(file, loadId) {
 
   $('#originalImg').src = state.origUrl;
   $('#resultImg').src = state.origUrl;
-  document.getElementById('origSize').textContent = formatBytes(file.size);
-  document.getElementById('resultSize').textContent = formatBytes(file.size);
-  document.getElementById('viewOriginal').classList.remove('hidden');
+  const w = state.bitmap.width, h = state.bitmap.height;
+  document.getElementById('origSize').textContent = sizeBadge(file.size, w, h);
+  document.getElementById('resultSize').textContent = sizeBadge(file.size, w, h);
+  document.getElementById('compareSlider').classList.remove('hidden');
   document.getElementById('workspace').classList.remove('hidden');
   document.getElementById('downloadBtn').classList.add('hidden');
+  showFormatRecommendation(state.bitmap);
   setStatus('status.idle');
   setProgress(100);
 
@@ -89,6 +127,7 @@ async function loadFiles(fileList) {
   $('#batchZipBtn').classList.add('hidden');
   $('#dropzone').classList.remove('hidden');
   $('#workspace').classList.add('hidden');
+  $('#formatRec')?.classList.add('hidden');
   $('#batchPanel').classList.remove('hidden');
   renderBatchGrid($('#batchGrid'), { ext: extFor(state.settings.format) });
   notifyStatus('cc.batchLoaded', { n: items.length });
@@ -171,8 +210,8 @@ async function compressRender() {
     state.outBlob = blob;
     state.outUrl = URL.createObjectURL(blob);
     $('#resultImg').src = state.outUrl;
-    document.getElementById('resultSize').textContent = formatBytes(blob.size);
-    document.getElementById('viewResult').classList.remove('hidden');
+    document.getElementById('resultSize').textContent = sizeBadge(blob.size, drawW, drawH);
+    document.getElementById('compareSlider').classList.remove('hidden');
     document.getElementById('downloadBtn').classList.remove('hidden');
 
     const saving = ((state.origFile.size - blob.size) / state.origFile.size * 100);
@@ -249,14 +288,6 @@ function download() {
 }
 
 /* ---------------------------------------------------------- settings */
-function loadSettings() {
-  const s = state.settings;
-  { const _el = document.getElementById('qualitySlider'); if (_el) _el.value = s.quality; }
-  { const _el = document.getElementById('qualityVal'); if (_el) _el.textContent = s.quality + '%'; }
-  { const _el = document.getElementById('maxDimSelect'); if (_el) _el.value = s.maxDim; }
-  { const _el = document.getElementById('formatSelect'); if (_el) _el.value = s.format; }
-}
-
 /* ---------------------------------------------------------- keyboard shortcuts */
 window.addEventListener('keydown', (e) => {
   if (e.target.tagName === 'INPUT' && e.target.type === 'text') return;
@@ -277,53 +308,40 @@ function scheduleRender(fn) {
 
 function reportLoadError(error) { console.error(error); setStatus('status.error'); toast(t('batch.readError'), 'err'); }
 
+/* Draggable before/after compare: the result image is the base layer; the original
+   is overlaid on the left and clipped to the slider position via the --pos CSS var. */
+function setupCompareSlider() {
+  const slider = $('#compareSlider');
+  const range = $('#compareRange');
+  if (!slider || !range) return;
+  const apply = () => slider.style.setProperty('--pos', range.value + '%');
+  range.addEventListener('input', apply);
+  apply();
+}
+
 /* ---------------------------------------------------------- boot */
 async function boot() {
-  bootChrome();
-  state.registry = await store.getRegistry();
-  const tool = state.registry.tools.find(t => t.id === 'compress');
+  mountSkeleton();
+  const { tool } = await bootChromeAndRegistry('compress');
   state.tool = tool || null;
-  document.getElementById('toolName').textContent = tool?.name || 'Image Compressor';
-  document.getElementById('toolDesc').textContent = tool?.description || '';
-  document.title = `${tool?.name || 'Image Compressor'} — ${t('nav.tools')}`;
 
-  state.settings = {
-    quality: 85,
-    format: 'jpeg',
-    maxDim: 'original',
-  };
-  if (state.tool) Object.assign(state.settings, store.effectiveSettings(state.tool));
+  state.settings = buildSettings(tool);
 
   // renderControls(container, schema, values, opts) — the old call passed
   // (schema, container, values, callback) and threw "schema is not iterable" at boot.
   state.controls = renderControls($('#sideControls'), state.tool?.settings || [], state.settings, {
-    onChange: (key, val) => { state.settings[key] = val; store.setToolSetting('compress', key, val); scheduleRender(compressRender); },
+    onChange: (key, val) => {
+      state.settings[key] = val;
+      store.setToolSetting('compress', key, val);
+      if (key === 'format') showFormatRecommendation(state.bitmap);
+      scheduleRender(compressRender);
+    },
   });
 
   state.history = createSettingsHistory({ state, toolId: 'compress', render: compressRender, scheduleRender });
   state.history.reset();
 
-  $('#fileInput').addEventListener('change', (e) => {
-    if (e.target.files.length) void loadFiles(Array.from(e.target.files)).catch(reportLoadError);
-    e.target.value = '';
-  });
-
-  const dz = $('#dropzone');
-  dz.addEventListener('click', () => $('#fileInput').click());
-  dz.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('#fileInput').click(); } });
-  dz.addEventListener('dragover', (e) => { e.preventDefault(); dz.classList.add('drag'); });
-  dz.addEventListener('dragleave', () => dz.classList.remove('drag'));
-  dz.addEventListener('drop', (e) => {
-    e.preventDefault();
-    dz.classList.remove('drag');
-    if (e.dataTransfer.files.length) void loadFiles(e.dataTransfer.files).catch(reportLoadError);
-  });
-
-  window.addEventListener('paste', (e) => {
-    if (e.target?.closest?.('input, textarea, [contenteditable="true"]')) return;
-    const files = Array.from(e.clipboardData?.items || []).filter(item => item.type.startsWith('image/')).map(item => item.getAsFile()).filter(Boolean);
-    if (files.length) void loadFiles(files).catch(reportLoadError);
-  });
+  wireImageInput({ onFiles: loadFiles, onError: reportLoadError });
 
   $('#runBtn').addEventListener('click', compressRender);
   $('#downloadBtn').addEventListener('click', download);
@@ -333,13 +351,24 @@ async function boot() {
       store.setToolSetting('compress', setting.key, setting.default);
     }
     state.history?.record();
-    if (state.bitmap) compressRender();
+    if (state.bitmap) {
+      showFormatRecommendation(state.bitmap);
+      compressRender();
+    }
+  });
+
+  // Format recommendation: one click applies the suggested WebP format (plan 4.2).
+  $('#formatRecApply').addEventListener('click', () => {
+    if (!state.controls) return;
+    state.controls.setValue('format', 'webp');
+    store.setToolSetting('compress', 'format', 'webp');
+    showFormatRecommendation(state.bitmap);
+    scheduleRender(compressRender);
   });
 
   // Batch queue (the page rendered these controls but nothing was ever bound to them)
-  const runAll = document.getElementById('batchRunBtn');
-  if (runAll) {
-    runAll.addEventListener('click', async () => {
+  wireBatchButtons({
+    onRun: async () => {
       batch.mode = 'compress';
       batch.processFn = processBatchItem;
       batch.onProgress = (item) => {
@@ -354,18 +383,13 @@ async function boot() {
         renderBatchGrid($('#batchGrid'), { ext: extFor(state.settings.format) });
       };
       await runBatch();
-    });
-  }
-  document.getElementById('batchZipBtn')?.addEventListener('click', () => {
-    void downloadBatchZip('compressed-images.zip').catch(reportLoadError);
+    },
+    onZip: () => { void downloadBatchZip('compressed-images.zip').catch(reportLoadError); },
   });
+
+  setupCompareSlider();
+  clearSkeleton();
 }
 
-boot().catch((e) => { console.error(e); toast(t('err.loadTool'), 'err'); });
-  // The rest of the sidebar is schema-driven, so only these two static selects
-  // need explicit wiring. Every lookup is optional — a missing element cannot break boot.
-  const on = (id, ev, fn) => document.getElementById(id)?.addEventListener(ev, fn);
-  on('formatSelect', 'change', (e) => { state.settings.format = e.target.value; scheduleRender(compressRender); });
-  on('maxDimSelect', 'change', (e) => { state.settings.maxDim = e.target.value; scheduleRender(compressRender); });
-  loadSettings();
+boot().catch(bootError);
 

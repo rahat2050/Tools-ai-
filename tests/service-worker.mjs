@@ -21,6 +21,14 @@ test('service worker activation removes only old app-owned caches', async () => 
   assert.deepEqual(deleted,['toolsai-shell-v1']);
 });
 
+test('service worker precaches shared tool-shell and PDF page helpers', () => {
+  const source = readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8');
+  const shell = source.match(/const SHELL = \[([\s\S]*?)\];/)[1];
+  for (const asset of ['/js/tool-page.js', '/js/pdf-page-utils.js', '/js/rocket-progress.js']) {
+    assert.ok(shell.includes(`'${asset}'`), `${asset} must be available offline`);
+  }
+});
+
 test('browser model integrity constants match the server manifest', () => {
   const source = readFileSync(new URL('../public/js/store.js', import.meta.url),'utf8');
   const manifest = JSON.parse(readFileSync(new URL('../v1/manifest.json', import.meta.url)));

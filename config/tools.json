@@ -462,8 +462,8 @@
       "icon": "🔍",
       "name": "Image Upscaler",
       "nameBn": "ইমেজ আপস্কেলার",
-      "description": "4× upscale with ESPCN super-resolution, running server-side via ONNX Runtime.",
-      "descriptionBn": "ESPCN সুপার-রেজোলিউশন দিয়ে ৪× আপস্কেল, সার্ভারে ONNX রানটাইমের মাধ্যমে।",
+      "description": "2× or 4× upscaling with ESPCN, running server-side via ONNX Runtime. The 2× mode downsamples the x4 result.",
+      "descriptionBn": "ESPCN দিয়ে সার্ভারে ONNX রানটাইমের মাধ্যমে ২× বা ৪× আপস্কেল। ২×-এ x4 ফল ডাউনস্যাম্পল হয়।",
       "model": "espcn-x4",
       "tags": [
         "image",
@@ -489,8 +489,30 @@
               "labelBn": "৫১২ পিক্সেল"
             }
           ],
-          "hint": "Input is capped before 4× upscale; output = input × 4.",
-          "hintBn": "ইনপুট ক্যাপ করা হয় ৪× আপস্কেলের আগে; আউটপুট = ইনপুট × ৪।"
+          "hint": "Input is capped before upscaling; output = capped input × selected factor.",
+          "hintBn": "ইনপুট ক্যাপ করা হয় আপস্কেলের আগে; আউটপুট = ক্যাপ করা ইনপুট × নির্বাচিত ফ্যাক্টর।"
+        },
+        {
+          "key": "scale",
+          "group": "execution",
+          "type": "select",
+          "label": "Upscale factor",
+          "labelBn": "আপস্কেল ফ্যাক্টর",
+          "default": "4",
+          "options": [
+            {
+              "value": "4",
+              "label": "4× (native ESPCN)",
+              "labelBn": "৪× (নেটিভ ESPCN)"
+            },
+            {
+              "value": "2",
+              "label": "2× (4× + downsample)",
+              "labelBn": "২× (৪× + ডাউনস্যাম্পল)"
+            }
+          ],
+          "hint": "4× uses ESPCN directly. 2× uses the x4 model followed by bilinear downsampling.",
+          "hintBn": "৪× সরাসরি ESPCN ব্যবহার করে। ২×-এ x4 মডেলের পর বিলিনিয়ার ডাউনস্যাম্পল হয়।"
         }
       ],
       "page": "/tools/upscale.html"

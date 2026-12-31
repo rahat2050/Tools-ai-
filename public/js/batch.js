@@ -3,6 +3,7 @@ import { makeZip } from './zip.js';
 import { t } from './i18n.js';
 
 import { decodeImage } from './image-input.js';
+import { startRocketProgress, setRocketProgress, finishRocketProgress, cancelRocketProgress } from './rocket-progress.js';
 const MAX_BATCH = 12;
 let loadGeneration = 0;
 const batchDocuments = new WeakMap();
@@ -18,6 +19,7 @@ export const batch = {
 
 export function resetBatch() {
   if (batch.running) return;
+  cancelRocketProgress();
   loadGeneration++;
   revokeBatchUrls();
   for (const item of batch.items) item.bitmap?.close?.();
@@ -153,17 +155,30 @@ export function renderBatchGrid(container, opts = {}) {
 export async function runBatch() {
   if (batch.running || !batch.processFn || !batch.items.length) return;
   batch.running = true;
+  const total = batch.items.length;
+  let completed = 0;
   const controls = [...document.querySelectorAll('aside.side input, aside.side select, aside.side textarea, aside.side button, #batchRunBtn, #batchZipBtn')];
   const disabledStates = controls.map(el => el.disabled);
   const sidebar = document.querySelector('aside.side');
   const priorTabIndex = sidebar?.getAttribute('tabindex');
   sidebar?.setAttribute('tabindex', '0'); // remains keyboard-scrollable when controls are disabled
   controls.forEach(el => { el.disabled = true; });
+  startRocketProgress();
+  setRocketProgress(0);
   try {
-    for (const item of batch.items) {
+    for (let index = 0; index < total; index++) {
+      const item = batch.items[index];
+      setRocketProgress((index / total) * 100);
+      if (!item) {
+        completed++;
+        setRocketProgress((completed / total) * 100);
+        continue;
+      }
       if (!item.file && !item.bitmap) {
         item.status = 'error';
         if (batch.onProgress) batch.onProgress(item, 100);
+        completed++;
+        setRocketProgress((completed / total) * 100);
         continue;
       }
       if (item.blobUrl) URL.revokeObjectURL(item.blobUrl);
@@ -177,6 +192,8 @@ export async function runBatch() {
         // Decode only the current file; holding all full-size bitmaps can exhaust memory.
         if (item.file) item.bitmap = await decodeImage(item.file);
         const result = await batch.processFn(item, (p) => {
+          const itemPct = Math.max(0, Math.min(100, Number(p) || 0));
+          setRocketProgress(((index + itemPct / 100) / total) * 100);
           if (batch.onProgress) batch.onProgress(item, p);
         });
         if (result.blobUrl) {
@@ -195,13 +212,18 @@ export async function runBatch() {
       } finally {
         if (item.file) { item.bitmap?.close?.(); item.bitmap = null; }
       }
+      completed++;
+      setRocketProgress((completed / total) * 100);
       if (batch.onProgress) batch.onProgress(item, 100);
     }
   } finally {
     batch.running = false;
     controls.forEach((el, index) => { el.disabled = disabledStates[index]; });
     if (sidebar) { if (priorTabIndex === null) sidebar.removeAttribute('tabindex'); else sidebar.setAttribute('tabindex', priorTabIndex); }
-    if (batch.onComplete) batch.onComplete(batch.items.filter(i => i.status === 'done').length, batch.items.length);
+    const done = batch.items.filter(i => i.status === 'done').length;
+    if (done === total) finishRocketProgress();
+    else cancelRocketProgress();
+    if (batch.onComplete) batch.onComplete(done, total);
   }
 }
 

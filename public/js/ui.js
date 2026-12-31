@@ -4,6 +4,7 @@
    stays local to each tool. Covered by check-pages boot + check-browser. */
 import { t, setLang, getLang } from './i18n.js';
 import * as store from './store.js';
+import { mountRocketProgress, setRocketProgress } from './rocket-progress.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 let errorBoundaryInstalled = false;
@@ -58,6 +59,7 @@ export function setProgress(pct) {
   const prog = $('#progress');
   prog.setAttribute('aria-valuenow', Math.round(Math.max(0, Math.min(100, pct))));
   prog.setAttribute('aria-label', t('a11y.progress', { pct: Math.round(pct) }));
+  setRocketProgress(pct);
 }
 
 export function formatBytes(bytes, decimals = 1) {
@@ -79,6 +81,7 @@ export function sweepI18n() {
 }
 
 export function bootChrome() {
+  mountRocketProgress();
   store.loadAll();
   setLang(store.getGlobal('lang') || 'en');
   installErrorBoundary();

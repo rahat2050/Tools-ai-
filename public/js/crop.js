@@ -1,6 +1,7 @@
 /* Tools AI — Image Crop tool page (100% client-side) */
 import { t, pick, setLang, getLang } from './i18n.js';
 import * as store from './store.js';
+import { bootChromeAndRegistry, wireImageInput, mountSkeleton, clearSkeleton, bootError } from './tool-page.js';
 import { renderControls } from './controls.js';
 import { batch, resetBatch, renderBatchGrid, runBatch, downloadBatchZip, loadBatchFiles, revokeBatchUrls } from './batch.js';
 import { toast, setStatus, setProgress, sweepI18n, bootChrome, formatBytes } from './ui.js';
@@ -428,10 +429,10 @@ function reportLoadError(error) { console.error(error); setStatus('status.error'
 
 /* ---------------------------------------------------------- boot */
 async function boot() {
-  bootChrome();
-  state.registry = await store.getRegistry();
-  const tool = state.registry.tools.find(t => t.id === 'crop');
+  mountSkeleton();
+  const { tool, registry } = await bootChromeAndRegistry('crop');
   state.tool = tool || null;
+  state.registry = registry;
   document.getElementById('toolName').textContent = tool?.name || 'Image Crop';
   document.getElementById('toolDesc').textContent = tool?.description || '';
   document.title = `${tool?.name || 'Image Crop'} — ${t('nav.tools')}`;
@@ -467,27 +468,7 @@ async function boot() {
     document.getElementById('presetRow').appendChild(button);
   }
 
-  $('#fileInput').addEventListener('change', (e) => {
-    if (e.target.files.length) void loadFiles(Array.from(e.target.files)).catch(reportLoadError);
-    e.target.value = '';
-  });
-
-  const dz = $('#dropzone');
-  dz.addEventListener('click', () => $('#fileInput').click());
-  dz.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('#fileInput').click(); } });
-  dz.addEventListener('dragover', (e) => { e.preventDefault(); dz.classList.add('drag'); });
-  dz.addEventListener('dragleave', () => dz.classList.remove('drag'));
-  dz.addEventListener('drop', (e) => {
-    e.preventDefault();
-    dz.classList.remove('drag');
-    if (e.dataTransfer.files.length) void loadFiles(e.dataTransfer.files).catch(reportLoadError);
-  });
-
-  window.addEventListener('paste', (e) => {
-    if (e.target?.closest?.('input, textarea, [contenteditable="true"]')) return;
-    const files = Array.from(e.clipboardData?.items || []).filter(item => item.type.startsWith('image/')).map(item => item.getAsFile()).filter(Boolean);
-    if (files.length) void loadFiles(files).catch(reportLoadError);
-  });
+  wireImageInput({ onFiles: loadFiles, onError: reportLoadError });
 
   $('#runBtn').addEventListener('click', cropRender);
   $('#downloadBtn').addEventListener('click', download);
@@ -537,4 +518,4 @@ async function boot() {
   });
 }
 
-boot().catch((e) => { console.error(e); toast(t('err.loadTool'), 'err'); });
+boot().catch(bootError);

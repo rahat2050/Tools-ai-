@@ -185,8 +185,8 @@ export default [
       {
         "status": "done",
         "category": "features",
-        "title": "Second model: 2×/4× ESPCN upscaler on the same runtime → \"Image Upscaler\" tool goes live",
-        "detail": "Reuses the ORT plumbing; first planned tool from the registry."
+        "title": "2×/4× output on the ESPCN x4 runtime → \"Image Upscaler\" tool goes live",
+        "detail": "Reuses ORT plumbing; 2× bilinearly downsamples the x4 result rather than using a separate native x2 model."
       },
       {
         "status": "done",
